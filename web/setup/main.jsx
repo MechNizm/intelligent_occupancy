@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { api, applyTheme, applyDriverTheme, download, pageOutOfDate, params } from "../shared/api.js";
 import { bridgeMode } from "../shared/bridge.js";
 import "../shared/ui.css";
+import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
 import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice } from "./plan.jsx";

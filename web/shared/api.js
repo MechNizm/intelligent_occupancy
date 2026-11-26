@@ -31,6 +31,8 @@ const THEME_KEY = "io-theme";
 const DEFAULT_THEME = "dark";
 function storedTheme() { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } }
 export function applyTheme() {
+  // Night glass is the pages' look (web/shared/glass.css); ?look=flat on the address turns it off
+  if (params.get("look") !== "flat") document.documentElement.setAttribute("data-look", "night");
   const s = storedTheme() || params.get("theme");
   document.documentElement.setAttribute("data-theme", s === "light" || s === "dark" ? s : DEFAULT_THEME);
 }

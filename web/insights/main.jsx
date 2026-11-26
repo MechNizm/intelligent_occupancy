@@ -6,6 +6,7 @@ import { api, applyTheme, applyDriverTheme, pageOutOfDate } from "../shared/api.
 import "../shared/ui.css";
 import "../setup/setup.css";
 import "./insights.css";
+import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
 

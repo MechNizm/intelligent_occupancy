@@ -91,6 +91,10 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 
 Actions: **Look for devices again**, **Write the setup checks to the Lua log**, **Relearn from history**.
 
+## Look
+
+The pages use a frosted-glass look over a softly lit background (Night glass), dark by default with a light/dark switch on every page. Adding `look=flat` to a page's address shows the plain look instead, if a screen struggles with the blur.
+
 ## Navigator
 
 The driver's own button shows the plan with lights and sensors live, on touchscreens and in the app (also away from home). Nothing can be changed from there.
