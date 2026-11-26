@@ -1,0 +1,62 @@
+# Intelligent Occupancy (Control4 driver)
+
+Copyright 2026 MechNizm Creative Studios.
+
+A Control4 DriverWorks driver that learns how a household moves through the home, then lights the way ahead and turns lights off in empty rooms. The spec is the Claude Doc "Intelligent Occupancy: Driver Spec".
+
+This folder is self-contained (its own `package.json`, build, tests and pages), so it can move to its own repository as it is. It started from the battery-c4 template: `lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/` came from there, with the command prefix changed to `IO_`.
+
+## Phase 1 (this version, 0.1.0)
+
+- **Setup tab** (Composer): floors, rooms (rectangles or any shape), doors, archways and stairs, a background picture per floor, and lights and motion sensors placed on the plan. Undo and redo, snap to grid, zoom and pan.
+- **Devices** found in the project (`C4:GetDevices`, or `GetDevicesByC4iName` on older systems) plus the **Lights** and **Motion Sensors** properties. Their level and state variables are watched with variable listeners (read again every 5 minutes) and shown live on the plan.
+- **Checks** before Record: lights with no sensor, sensors that never reported, devices gone from the project, rooms cut off from the rest.
+- **Storage**: floorplan and settings each saved twice (project persist value and a file on the controller), the newer readable copy wins, an unreadable copy is never overwritten until the user saves. Undo last save. Backup and restore (floorplan, pictures, settings).
+- **Navigator**: the driver's button opens the plan read-only with lights and sensors live (Navigator bridge, so at home and away).
+- The driver **never sends a command to a light** in this version.
+
+## Build and test
+
+```bash
+npm install
+```
+
+```bash
+npm test
+```
+
+```bash
+npm run build
+```
+
+The build writes `dist/intelligent_occupancy.c4z` and a standalone copy of the page in `dist/pages/`.
+
+To try the page in a browser against the real driver.lua (run through fengari, with a sample home whose sensors and lights change every few seconds):
+
+```bash
+npm run build && node tests/sim_server.js
+```
+
+Then open http://localhost:8765/ (add `?view=1` for the touchscreen view). `EMPTY=1` starts with no floorplan, `STILL=1` stops the walking about, `FAIL_RATE=0.2` makes a fifth of requests fail.
+
+## Files
+
+| Path | What it is |
+| --- | --- |
+| `drivers/main/driver.lua` | The driver: settings, floorplan storage, devices, page API, commands |
+| `drivers/main/lib/floorplan.lua` | Checking what the page sends, the room graph, the setup checks |
+| `drivers/main/lib/devices.lua` | Finding lights and sensors, their variables and live state |
+| `drivers/main/lib/store.lua` | Saving a document in two places and loading the newer copy |
+| `build/driverxml.js` | driver.xml: properties, actions, events (append only) |
+| `build/make_icons.py` | Draws the icons in `build/assets` (committed; the build doesn't need Python) |
+| `web/setup/` | The Setup page (React): `plan.jsx` is the canvas, `geom.js` the geometry |
+| `tests/` | Lua tests (`test_*.lua`, run in Node through fengari), `c4mock.lua`, the simulator |
+| `docs/driver.md` | The driver's Documentation tab |
+
+## Not done yet
+
+- Record mode (phase 2): the event log, who-changed-it tagging and the learned model, with Mode, events, variables, conditionals and commands.
+- Shadow mode (phase 3) and Auto mode (phase 4).
+- The Live and Insights pages, and a separate button driver.
+- The driver's own web server for a plain browser (port 14741).
+- Confirm on a controller: `C4:GetDevices` with a `C4iNames` filter, the proxy names in the Lights and Motion Sensors properties, and the light and motion sensor variable ids (marked SDK CHECK in `lib/devices.lua` and `lib/c4io.lua`).

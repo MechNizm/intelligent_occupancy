@@ -1,0 +1,677 @@
+// Intelligent Occupancy: Setup page (Composer tab). Draw the home, place the lights and motion sensors, check
+// that everything reports, then save. Spec: "Floorplan setup page".
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { api, applyTheme, applyDriverTheme, download, pageOutOfDate, params } from "../shared/api.js";
+import { bridgeMode } from "../shared/bridge.js";
+import "../shared/ui.css";
+import { Diagnostics } from "../shared/Diagnostics.jsx";
+import { ThemeToggle } from "../shared/ThemeToggle.jsx";
+import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice } from "./plan.jsx";
+import { coveredRooms, newId } from "./geom.js";
+import "./setup.css";
+
+applyTheme();
+// Opened from the Navigator button (touchscreens, the app): the plan with live lights and sensors, nothing to edit
+const VIEW = params.get("view") === "1" || bridgeMode === "navigator";
+const clone = o => JSON.parse(JSON.stringify(o));
+const arr = x => (Array.isArray(x) ? x : []);
+const hm = t => { if (!t) return ""; const d = new Date(t * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const when = t => { if (!t) return "never"; const d = new Date(t * 1000); const today = new Date().toDateString() === d.toDateString(); return today ? hm(t) : `${d.toLocaleDateString()} ${hm(t)}`; };
+const ago = (t, now) => { if (!t) return ""; const s = Math.max(0, Math.round(now - t)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+
+const ROOM_TYPES = [["bedroom", "Bedroom"], ["bathroom", "Bathroom"], ["hall", "Hall or landing"], ["kitchen", "Kitchen"], ["living", "Living area"], ["outside", "Outside"], ["other", "Other"]];
+const OPENING_TYPES = [["door", "Door"], ["arch", "Open archway"], ["stairs", "Stairs"]];
+const LIGHT_TYPES = [["dimmer", "Dimmer"], ["switch", "Switch (on or off only)"], ["colour", "Colour or tunable white"]];
+const SECTIONS = [["plan", "Floorplan"], ["rooms", "Rooms"], ["devices", "Devices"], ["checks", "Checks"], ["settings", "Settings"], ["backup", "Backup"]];
+
+// Lua sends empty lists as {}: put the list fields back
+function normalise(fp) {
+  const p = clone(fp);
+  p.floors = arr(p.floors).map(f => ({ ...f, image: { on: false, opacity: 0.5, x: 0, y: 0, w: f.w, h: f.h, ...(f.image || {}) } }));
+  p.rooms = arr(p.rooms).map(r => ({ ...r, points: arr(r.points) }));
+  p.openings = arr(p.openings).map(o => ({ ...o, rooms: arr(o.rooms) }));
+  p.devices = arr(p.devices).map(d => ({ ...d, room: d.room || null, shared: arr(d.shared), covers: arr(d.covers) }));
+  return p;
+}
+
+function App() {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  const [fp, setFp] = useState(null);
+  const fpRef = useRef(null);
+  const past = useRef([]), future = useRef([]), dragBase = useRef(null);
+  const [, bump] = useState(0);
+  const [baseRev, setBaseRev] = useState(0);
+  const [savedJson, setSavedJson] = useState("");
+  const [section, setSection] = useState("plan");
+  const [floorId, setFloorId] = useState("f1");
+  const [sel, setSel] = useState(null);
+  const [tool, setTool] = useState("select");
+  const [live, setLive] = useState({});
+  const [checks, setChecks] = useState(null);
+  const [images, setImages] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [side, setSide] = useState("devices");
+  const liveKey = useRef(null);
+  const clockOffset = useRef(0);   // the controller's clock minus this computer's, for "2 min ago"
+
+  const say = useCallback((text, bad) => { setNotice({ text, bad }); clearTimeout(say.t); say.t = setTimeout(() => setNotice(null), bad ? 7000 : 3500); }, []);
+  const setPlan = p => { fpRef.current = p; setFp(p); };
+
+  // ---- load ----
+  const loaded = useCallback((s, keepEdits) => {
+    applyDriverTheme(s.settings && s.settings.ui);
+    if (pageOutOfDate(s.version)) return;
+    const p = normalise(s.floorplan);
+    if (s.now) clockOffset.current = s.now - Date.now() / 1000;
+    setData(s);
+    setChecks(s.checks);
+    setLive(s.live || {}); liveKey.current = s.live_key;
+    if (!keepEdits) { setPlan(p); past.current = []; future.current = []; setSavedJson(JSON.stringify(p)); setBaseRev(p.rev); }
+    setFloorId(f => (p.floors.some(x => x.id === f) ? f : p.floors[0].id));
+    for (const f of p.floors) if (f.image && f.image.on && !images[f.id]) api(`/api/floorplan/image?floor=${encodeURIComponent(f.id)}`).then(r => r.data && setImages(m => ({ ...m, [f.id]: r.data }))).catch(() => {});
+  }, [images]);
+  useEffect(() => { api("/api/state").then(s => loaded(s)).catch(e => setErr(e)); }, []);
+
+  // ---- live state: every 2 s while the page is visible; slower while the driver can't be reached ----
+  useEffect(() => {
+    let stop = false, timer, fails = 0, waiting = false;
+    const tick = async () => {
+      if (stop) return;
+      if (!document.hidden && !waiting && data) {
+        waiting = true;
+        try {
+          const r = await api(`/api/live?key=${liveKey.current ?? ""}`);
+          fails = 0;
+          if (!r.same) { setLive(r.live || {}); liveKey.current = r.key; if (r.checks) setChecks(r.checks); }
+        } catch (e) { fails = Math.min(fails + 1, 4); }
+        waiting = false;
+      }
+      timer = setTimeout(tick, 2000 * [1, 2, 3, 6, 10][fails]);
+    };
+    timer = setTimeout(tick, 2000);
+    return () => { stop = true; clearTimeout(timer); };
+  }, [!!data]);
+
+  // ---- editing with undo ----
+  const edit = useCallback(fn => {
+    const cur = fpRef.current, next = clone(cur);
+    fn(next);
+    past.current.push(cur); if (past.current.length > 100) past.current.shift();
+    future.current = [];
+    setPlan(next);
+  }, []);
+  const begin = useCallback(() => { dragBase.current = fpRef.current; }, []);
+  const preview = useCallback(fn => { const next = clone(fpRef.current); fn(next); setPlan(next); }, []);
+  const end = useCallback(() => {
+    const base = dragBase.current; dragBase.current = null;
+    if (base && base !== fpRef.current && JSON.stringify(base) !== JSON.stringify(fpRef.current)) { past.current.push(base); future.current = []; bump(x => x + 1); }
+  }, []);
+  const undo = () => { if (!past.current.length) return; future.current.push(fpRef.current); setPlan(past.current.pop()); };
+  const redo = () => { if (!future.current.length) return; past.current.push(fpRef.current); setPlan(future.current.pop()); };
+  const dirty = fp && JSON.stringify(fp) !== savedJson;
+
+  useEffect(() => {
+    const k = e => {
+      if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+      if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
+      if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+      if (section !== "plan" || mod) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); remove(sel); return; }
+      const t = { v: "select", r: "rect", p: "poly", d: "opening", h: "pan" }[e.key.toLowerCase()];
+      if (t) setTool(t);
+    };
+    const leave = e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("keydown", k); window.addEventListener("beforeunload", leave);
+    return () => { window.removeEventListener("keydown", k); window.removeEventListener("beforeunload", leave); };
+  });
+
+  function remove(s) {
+    if (s.kind === "room") edit(p => { p.rooms = p.rooms.filter(r => r.id !== s.id); p.openings = p.openings.filter(o => !o.rooms.includes(s.id)); settleAll(p); });
+    if (s.kind === "opening") edit(p => { p.openings = p.openings.filter(o => o.id !== s.id); });
+    if (s.kind === "device") edit(p => { p.devices = p.devices.filter(d => devKey(d) !== s.id); });
+    setSel(null);
+  }
+
+  // ---- saving ----
+  async function save(force) {
+    if (!fpRef.current || busy) return;
+    const p = fpRef.current;
+    const half = p.openings.filter(o => !o.rooms[1]);
+    if (half.length && !force) { setSheet({ kind: "half", n: half.length }); return; }
+    setBusy(true);
+    try {
+      const r = await api("/api/floorplan", { method: "PUT", body: { floorplan: p, base_rev: baseRev, force: force === "overwrite" } });
+      const np = normalise(r.floorplan);
+      setPlan(np); setSavedJson(JSON.stringify(np)); setBaseRev(r.rev); setChecks(r.checks);
+      if (r.live) { setLive(r.live); liveKey.current = r.live_key; }
+      setData(d => ({ ...d, saved: { floorplan: r.saved_at, has_prev: true }, issues: [] }));
+      say(r.checks && r.checks.ready ? "Saved. Ready for Record." : "Saved.");
+    } catch (e) {
+      if (e.status === 409) setSheet({ kind: "conflict" });
+      else say("Couldn't save: " + e.message, true);
+    } finally { setBusy(false); }
+  }
+  async function revert() {
+    setSheet(null); setBusy(true);
+    try { const s = await api("/api/floorplan/revert", { method: "POST" }); loaded(s); say("Back to the earlier save."); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  async function reloadFromDriver() {
+    setSheet(null);
+    try { const s = await api("/api/state"); loaded(s); say("Loaded the floorplan as last saved."); } catch (e) { say(e.message, true); }
+  }
+
+  if (err) return <div className="std page-error"><h1>Intelligent Occupancy</h1><p className="err">{String(err.message || err)}</p><Diagnostics error={err} /></div>;
+  if (!data || !fp) return null;
+  if (VIEW) return <LiveView fp={fp} data={data} live={live} floorId={floorId} setFloorId={setFloorId} images={images} />;
+
+  const devices = {};
+  for (const d of arr(data.devices)) devices[devKey(d)] = d;
+  const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
+  const now = Date.now() / 1000 + clockOffset.current;
+  const ctx = { fp, edit, devices, live, floor, sel, setSel, setSection, setFloorId, setTool, images, setImages, say, now, data, checks, setSheet };
+
+  return <div className="std app">
+    <aside className="nav">
+      <div className="brand"><Mark /><div><b>Intelligent Occupancy</b><small>Setup</small></div></div>
+      <nav>{SECTIONS.map(([id, label]) => <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => setSection(id)}>
+        {label}{id === "checks" && checks && <span className={"dot " + (checks.ready ? "ok" : "bad")} aria-label={checks.ready ? "ready" : "problems"} />}</button>)}</nav>
+      <div className="nav-foot"><ThemeToggle /><small className="muted num">v{data.version}</small></div>
+    </aside>
+    <main>
+      <header className="top">
+        <div className="pills">
+          <span className={"pill " + (dirty ? "warn" : "ok")}>{busy ? "Saving…" : dirty ? "Unsaved changes" : data.saved.floorplan ? `Saved ${when(data.saved.floorplan)}` : "Not saved yet"}</span>
+          {checks && <button type="button" className={"pill " + (checks.ready ? "ok" : "bad")} onClick={() => setSection("checks")} title="As last saved">{checks.summary}</button>}
+        </div>
+        <div className="row">
+          <button type="button" className="btn small" onClick={undo} disabled={!past.current.length} title="Undo (Ctrl+Z)">Undo</button>
+          <button type="button" className="btn small" onClick={redo} disabled={!future.current.length} title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button type="button" className="btn primary" onClick={() => save()} disabled={busy || !dirty}>Save</button>
+        </div>
+      </header>
+      {arr(data.issues).map((t, i) => <div key={i} className="banner bad">{t}</div>)}
+      {section === "plan" && <PlanSection {...ctx} tool={tool} begin={begin} preview={preview} end={end} side={side} setSide={setSide} remove={remove} snap={data.settings.setup.snap !== false} />}
+      {section === "rooms" && <RoomsSection {...ctx} />}
+      {section === "devices" && <DevicesSection {...ctx} loaded={loaded} />}
+      {section === "checks" && <ChecksSection {...ctx} dirty={dirty} />}
+      {section === "settings" && <SettingsSection {...ctx} setData={setData} />}
+      {section === "backup" && <BackupSection {...ctx} loaded={loaded} dirty={dirty} revert={() => setSheet({ kind: "revert" })} />}
+    </main>
+    {notice && <div className={"toast" + (notice.bad ? " bad" : "")} role="status">{notice.text}</div>}
+    {sheet && <Sheet onClose={() => setSheet(null)}>
+      {sheet.kind === "conflict" && <>
+        <h3>Saved from another page</h3>
+        <p className="muted">Someone saved the floorplan from another Setup tab since this one opened. Load their version (your changes here are lost), or save yours over it.</p>
+        <div className="row"><button className="btn" type="button" onClick={reloadFromDriver}>Load theirs</button>
+          <button className="btn danger" type="button" onClick={() => { setSheet(null); save("overwrite"); }}>Save mine over it</button></div>
+      </>}
+      {sheet.kind === "half" && <>
+        <h3>Stairs with nowhere to go</h3>
+        <p className="muted">{sheet.n === 1 ? "One set of stairs doesn't" : `${sheet.n} sets of stairs don't`} say which room they lead to, so {sheet.n === 1 ? "it" : "they"} won't be saved. Choose the room for each, or save without them.</p>
+        <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Go back</button>
+          <button className="btn danger" type="button" onClick={() => { setSheet(null); edit(p => { p.openings = p.openings.filter(o => o.rooms[1]); }); setTimeout(() => save(true), 0); }}>Save without them</button></div>
+      </>}
+      {sheet.kind === "revert" && <>
+        <h3>Go back to the earlier save?</h3>
+        <p className="muted">The floorplan goes back to how it was before the last save{dirty ? ", and the changes you haven't saved are lost" : ""}. You can only go back one save.</p>
+        <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button><button className="btn danger" type="button" onClick={revert}>Go back</button></div>
+      </>}
+      {sheet.kind === "restore" && sheet.node}
+      {sheet.kind === "delete-floor" && sheet.node}
+    </Sheet>}
+  </div>;
+}
+
+// Read-only plan for touchscreens and the app: what each light and sensor is doing now
+function LiveView({ fp, data, live, floorId, setFloorId, images }) {
+  const devices = {};
+  for (const d of arr(data.devices)) devices[devKey(d)] = d;
+  const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
+  const on = fp.devices.filter(d => d.kind === "light" && (live[d.id] || {}).level > 0).length;
+  const motion = fp.devices.filter(d => d.kind === "sensor" && (live[d.id] || {}).motion).length;
+  const none = () => {};
+  return <div className="std liveview">
+    <header className="top">
+      <div className="brand"><Mark /><b>Intelligent Occupancy</b></div>
+      <div className="floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>
+      <div className="row"><span className="pill">{on} light{on === 1 ? "" : "s"} on</span><span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion} place${motion === 1 ? "" : "s"}` : "No motion"}</span><ThemeToggle /></div>
+    </header>
+    {fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
+      : <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
+        edit={none} begin={none} preview={none} end={none} snap={false} image={images[floor.id]} onNotice={none} fitRooms />}
+  </div>;
+}
+
+function Mark() {
+  return <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" fill="var(--accent)" fillOpacity=".16" stroke="var(--accent)" strokeWidth="1.5" />
+    <path d="M9 23V13l7-5 7 5v10" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="16" cy="17" r="2.6" fill="var(--lamp)" /></svg>;
+}
+
+function Sheet({ children, onClose }) {
+  useEffect(() => { const k = e => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+  return <div className="sheet" onPointerDown={e => e.target === e.currentTarget && onClose()}><div className="box" role="dialog" aria-modal="true">{children}</div></div>;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Floorplan
+// ---------------------------------------------------------------------------------------------------------
+const TOOLS = [["select", "Select", "V"], ["rect", "Room", "R"], ["poly", "Room shape", "P"], ["opening", "Door or stairs", "D"], ["pan", "Move view", "H"]];
+function ToolIcon({ id }) {
+  const st = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
+  const d = { select: "M6 4l12 7-5 1.5L10.5 18z", rect: "M4 6h16v12H4z", poly: "M4 5h9v6h7v8H4z", opening: "M4 12h4M16 12h4M8 12a4 4 0 018 0", pan: "M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" }[id];
+  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={d} {...st} /></svg>;
+}
+
+function PlanSection(props) {
+  const { fp, edit, floor, setFloorId, tool, setTool, images, devices, live, sel, setSel, begin, preview, end, side, setSide, say, snap, setSheet } = props;
+  function addFloor() {
+    const id = newId("f");
+    const n = fp.floors.length;
+    edit(p => { p.floors.push({ id, name: ["Ground", "First", "Second", "Third", "Basement", "Outside", "Attic", "Floor 8"][n] || `Floor ${n + 1}`, w: floor.w, h: floor.h, image: { on: false, opacity: 0.5, x: 0, y: 0, w: floor.w, h: floor.h } }); });
+    setFloorId(id); setSel(null);
+  }
+  // the side panel shows what was just selected (it can still be switched back to Devices)
+  useEffect(() => { if (sel) setSide("inspect"); }, [sel && sel.kind, sel && sel.id]);
+  return <div className="plan-section">
+    <div className="floors" role="tablist">
+      {fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => { setFloorId(f.id); setSel(null); }}>{f.name}</button>)}
+      {fp.floors.length < 8 && <button type="button" className="add" onClick={addFloor} title="Add a floor">+ Floor</button>}
+      <span className="grow" />
+      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1 / 1.25 }))} aria-label="Zoom out">−</button>
+      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new Event("io-fit"))}>Fit</button>
+      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1.25 }))} aria-label="Zoom in">+</button>
+    </div>
+    <div className="plan-body">
+      <div className="tools" role="toolbar" aria-label="Drawing tools">
+        {TOOLS.map(([id, label, key]) => <button key={id} type="button" aria-pressed={tool === id} onClick={() => setTool(id)} title={`${label} (${key})`}>
+          <ToolIcon id={id} /><span>{label}</span></button>)}
+      </div>
+      <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
+        edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)} />
+      <div className="side">
+        <div className="subtabs" role="tablist">
+          <button type="button" role="tab" aria-selected={side === "devices"} onClick={() => setSide("devices")}>Devices</button>
+          <button type="button" role="tab" aria-selected={side === "inspect"} onClick={() => setSide("inspect")}>{sel ? "Selected" : "Floor"}</button>
+        </div>
+        {side === "devices" ? <DevicePalette {...props} /> : <Inspector {...props} />}
+      </div>
+    </div>
+  </div>;
+}
+
+
+function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel, floor, setFloorId, now }) {
+  const placed = new Map(fp.devices.map(d => [devKey(d), d]));
+  const [show, setShow] = useState("unplaced");
+  const list = Object.values(devices).filter(d => show === "all" || !placed.has(devKey(d)));
+  const group = kind => list.filter(d => d.kind === kind);
+  const item = d => {
+    const key = devKey(d), p = placed.get(key), l = live[d.id] || {};
+    const placing = typeof tool === "object" && tool.place === key;
+    return <li key={key} className={placing ? "placing" : ""} draggable onDragStart={e => { e.dataTransfer.setData("text/x-io-device", key); e.dataTransfer.effectAllowed = "copy"; }}>
+      <span className={"state " + d.kind + (d.kind === "light" ? ((l.level || 0) > 0 ? " on" : "") : (l.motion ? " on" : ""))} />
+      <span className="name"><b>{d.name}</b><small>{d.room_name || "No room in the project"}{d.kind === "light" ? ` · ${l.level ?? "–"}%` : l.motion ? " · motion" : l.seen ? ` · clear${l.t ? " " + ago(l.t, now) : ""}` : " · not heard yet"}</small></span>
+      {p ? <button type="button" className="btn small" onClick={() => { setFloorId(p.floor); setSel({ kind: "device", id: key }); }}>Show</button>
+        : <button type="button" className="btn small" aria-pressed={placing} onClick={() => setTool(placing ? "select" : { place: key })}>{placing ? "Cancel" : "Place"}</button>}
+    </li>;
+  };
+  const counts = { light: Object.values(devices).filter(d => d.kind === "light"), sensor: Object.values(devices).filter(d => d.kind === "sensor") };
+  return <div className="palette">
+    <div className="seg small" role="group" aria-label="Which devices">
+      <button type="button" aria-pressed={show === "unplaced"} onClick={() => setShow("unplaced")}>Not placed</button>
+      <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>All</button>
+    </div>
+    <p className="hint">Drag a device onto the plan, or press Place and click where it is.</p>
+    {[["light", "Lights"], ["sensor", "Motion sensors"]].map(([kind, label]) => <section key={kind}>
+      <h3>{label} <span className="muted num">{counts[kind].filter(d => placed.has(devKey(d))).length} of {counts[kind].length} placed</span></h3>
+      {group(kind).length ? <ul className="devs">{group(kind).map(item)}</ul>
+        : <p className="muted small-note">{counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
+    </section>)}
+  </div>;
+}
+
+function Field({ label, children, hint }) { return <label className="f"><span>{label}</span>{children}{hint && <small className="muted">{hint}</small>}</label>; }
+function Check({ label, checked, onChange, hint }) {
+  return <label className="check"><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} /><span>{label}{hint && <small className="muted">{hint}</small>}</span></label>;
+}
+
+function Inspector(props) {
+  const { fp, edit, sel, setSel, devices, live, floor, remove, now } = props;
+  if (!sel) return <FloorInspector {...props} />;
+  if (sel.kind === "room") {
+    const r = fp.rooms.find(x => x.id === sel.id);
+    if (!r) return <FloorInspector {...props} />;
+    const set = (k, v) => edit(p => { p.rooms.find(x => x.id === r.id)[k] = v; });
+    const lights = fp.devices.filter(d => d.kind === "light" && (d.room === r.id || arr(d.shared).includes(r.id)));
+    const sensors = fp.devices.filter(d => d.kind === "sensor" && arr(d.covers).includes(r.id));
+    const doors = fp.openings.filter(o => o.rooms.includes(r.id));
+    return <div className="inspect">
+      <h3>Room</h3>
+      <Field label="Name"><input type="text" value={r.name} maxLength={40} onChange={e => set("name", e.target.value)} /></Field>
+      <Field label="Type"><select value={r.type} onChange={e => set("type", e.target.value)}>{ROOM_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+      <div className="f"><span>Colour</span><div className="swatches">{ROOM_COLORS.map(c => <button key={c} type="button" style={{ background: c }} aria-label={c} aria-pressed={r.color === c} onClick={() => set("color", c)} />)}</div></div>
+      <Check label="Manual only" checked={r.manual_only} onChange={v => set("manual_only", v)} hint="The driver will never control this room's lights, so it needs no sensor." />
+      <Check label="Not connected" checked={r.island_ok} onChange={v => set("island_ok", v)} hint="This room really has no way through to the others (a garage reached from outside)." />
+      <dl className="facts">
+        <dt>Corners</dt><dd>{r.points.length}</dd>
+        <dt>Lights</dt><dd>{lights.length ? lights.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "None"}</dd>
+        <dt>Covered by</dt><dd>{sensors.length ? sensors.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "No sensor"}</dd>
+        <dt>Openings</dt><dd>{doors.length ? doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }).join(", ") : "None"}</dd>
+      </dl>
+      <p className="hint">Drag the room to move it with its lights and sensors. Drag a corner to reshape it, drag a small dot to add a corner, Shift-click a corner to remove it.</p>
+      <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete room</button>
+    </div>;
+  }
+  if (sel.kind === "opening") {
+    const o = fp.openings.find(x => x.id === sel.id);
+    if (!o) return <FloorInspector {...props} />;
+    const set = fn => edit(p => fn(p.openings.find(x => x.id === o.id)));
+    const a = fp.rooms.find(x => x.id === o.rooms[0]);
+    const others = fp.rooms.filter(x => x.id !== o.rooms[0] && (o.type === "stairs" || x.floor === o.floor));
+    const floorName = id => (fp.floors.find(f => f.id === id) || {}).name;
+    return <div className="inspect">
+      <h3>{OPENING_TYPES.find(t => t[0] === o.type)[1]}</h3>
+      <Field label="Type"><select value={o.type} onChange={e => set(x => { x.type = e.target.value; })}>{OPENING_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+      <Field label="From"><select value={o.rooms[0]} onChange={e => set(x => { x.rooms[0] = e.target.value; })}>{fp.rooms.filter(x => x.floor === o.floor).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+      <Field label={o.type === "stairs" ? "Leads to" : "To"} hint={!o.rooms[1] ? "Choose the room these stairs lead to." : null}>
+        <select value={o.rooms[1] || ""} onChange={e => set(x => { x.rooms[1] = e.target.value; })} className={!o.rooms[1] ? "bad" : ""}>
+          <option value="">Choose a room…</option>
+          {others.map(x => <option key={x.id} value={x.id}>{x.name}{x.floor !== o.floor ? ` (${floorName(x.floor)})` : ""}</option>)}
+        </select></Field>
+      <p className="hint">{o.type === "stairs" ? "Stairs join rooms on different floors, so the driver can follow someone up or down." : "People can walk through here, so the driver can predict a move between these rooms."}{a ? "" : ""}</p>
+      <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete</button>
+    </div>;
+  }
+  if (sel.kind === "device") {
+    const d = fp.devices.find(x => devKey(x) === sel.id);
+    if (!d) return <FloorInspector {...props} />;
+    const info = devices[sel.id], l = live[d.id] || {};
+    const set = fn => edit(p => { const x = p.devices.find(y => devKey(y) === sel.id); fn(x); settleDevice(p, x); });
+    const floorRooms = fp.rooms.filter(r => r.floor === d.floor);
+    const roomName = id => (fp.rooms.find(r => r.id === id) || {}).name || "?";
+    return <div className="inspect">
+      <h3>{d.kind === "light" ? "Light" : "Motion sensor"}</h3>
+      <p className="devname"><b>{info ? info.name : `Device ${d.id}`}</b><small className="muted">{info ? `${info.room_name || "No room"} in the project · id ${d.id}` : "Not in this project any more"}</small></p>
+      {!info && <p className="err small-note">This device isn't in the project any more. Remove it, or add it back in Composer.</p>}
+      {d.kind === "light" ? <>
+        <div className="livebox"><span className={"state light" + ((l.level || 0) > 0 ? " on" : "")} /><span>Now <b className="num">{l.level ?? "–"}%</b></span></div>
+        <Field label="In room">{<b className="plain">{d.room ? roomName(d.room) : "Not inside a room"}</b>}</Field>
+        <Field label="Kind of light"><select value={d.light_type} onChange={e => set(x => { x.light_type = e.target.value; })}>{LIGHT_TYPES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field>
+        <div className="f"><span>Also lights</span>
+          {floorRooms.filter(r => r.id !== d.room).length ? <div className="checks">{floorRooms.filter(r => r.id !== d.room).map(r => <Check key={r.id} label={r.name} checked={arr(d.shared).includes(r.id)}
+            onChange={v => set(x => { x.shared = v ? [...arr(x.shared), r.id] : arr(x.shared).filter(y => y !== r.id); })} />)}</div> : <small className="muted">No other rooms on this floor.</small>}
+          <small className="muted">For a light that lights more than one room, such as a landing light.</small></div>
+      </> : <>
+        <div className="livebox"><span className={"state sensor" + (l.motion ? " on" : "")} />
+          <span>{l.motion ? <b>Motion now</b> : l.seen ? <>Clear{l.t ? <> · last change {ago(l.t, now)}</> : null}</> : "Not heard from yet"}</span>
+          {l.raw !== undefined && <small className="muted num">reports {l.raw}</small>}</div>
+        <p className="hint">Walk past the sensor: it should light up here within a second or two.</p>
+        <Field label={`Range ${d.radius.toFixed(1)} m`}><input type="range" min="0.5" max="15" step="0.25" value={d.radius} onChange={e => set(x => { x.radius = Number(e.target.value); })} /></Field>
+        <Field label={(d.cone ?? 360) >= 360 ? "Sees all round" : `Field of view ${d.cone}°`}><input type="range" min="30" max="360" step="5" value={d.cone ?? 360} onChange={e => set(x => { x.cone = Number(e.target.value); })} /></Field>
+        {(d.cone ?? 360) < 360 && <Field label={`Facing ${d.dir || 0}°`}><input type="range" min="0" max="355" step="5" value={d.dir || 0} onChange={e => set(x => { x.dir = Number(e.target.value); })} /></Field>}
+        <div className="f"><span>Covers</span>
+          {floorRooms.length ? <div className="checks">{floorRooms.map(r => <Check key={r.id} label={r.name} checked={arr(d.covers).includes(r.id)}
+            onChange={v => set(x => { x.covers_auto = false; x.covers = v ? [...arr(x.covers), r.id] : arr(x.covers).filter(y => y !== r.id); })} />)}</div> : <small className="muted">Draw rooms first.</small>}
+          <small className="muted">{d.covers_auto !== false ? "Worked out from the range shown on the plan." : "Chosen by hand."}</small>
+          {d.covers_auto === false && <button type="button" className="btn small" onClick={() => set(x => { x.covers_auto = true; x.covers = coveredRooms(x, floorRooms); })}>Work it out from the range</button>}</div>
+        <Check label="Reports motion the other way round" checked={d.invert} onChange={v => set(x => { x.invert = v; })} hint="Tick this if the sensor shows motion when nobody is there. Takes effect when you save." />
+      </>}
+      <button type="button" className="btn danger small" onClick={() => remove(sel)}>Remove from the plan</button>
+    </div>;
+  }
+  return <FloorInspector {...props} />;
+}
+
+function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, setSheet }) {
+  const set = fn => edit(p => fn(p.floors.find(f => f.id === floor.id)));
+  const im = floor.image || {};
+  const file = useRef(null);
+  const [busy, setBusy] = useState(false);
+  async function pick(e) {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    setBusy(true);
+    try {
+      const url = await shrink(f);
+      await api(`/api/floorplan/image?floor=${encodeURIComponent(floor.id)}`, { method: "PUT", body: { data: url } });
+      setImages(m => ({ ...m, [floor.id]: url }));
+      const ratio = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i.height / i.width); i.src = url; });
+      set(x => { x.image = { on: true, opacity: 0.5, x: 0, y: 0, w: x.w, h: Math.round(x.w * ratio * 100) / 100 }; });
+      say("Picture added. Size it to the plan below, then save.");
+    } catch (x) { say("Couldn't add the picture: " + x.message, true); } finally { setBusy(false); }
+  }
+  async function drop() {
+    try { await api(`/api/floorplan/image?floor=${encodeURIComponent(floor.id)}`, { method: "PUT", body: { data: "" } }); } catch (x) {}
+    setImages(m => { const n = { ...m }; delete n[floor.id]; return n; });
+    set(x => { x.image = { ...x.image, on: false }; });
+  }
+  const rooms = fp.rooms.filter(r => r.floor === floor.id).length;
+  function del() {
+    setSheet({ kind: "delete-floor", node: <>
+      <h3>Delete {floor.name}?</h3>
+      <p className="muted">Its {rooms} room{rooms === 1 ? "" : "s"}, openings and placed devices are removed from the plan. You can undo this until you save.</p>
+      <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button>
+        <button className="btn danger" type="button" onClick={() => {
+          setSheet(null);
+          const gone = new Set(fp.rooms.filter(r => r.floor === floor.id).map(r => r.id));
+          edit(p => { p.floors = p.floors.filter(f => f.id !== floor.id); p.rooms = p.rooms.filter(r => !gone.has(r.id)); p.openings = p.openings.filter(o => o.floor !== floor.id && !o.rooms.some(x => gone.has(x))); p.devices = p.devices.filter(d => d.floor !== floor.id); settleAll(p); });
+          setFloorId(fp.floors.find(f => f.id !== floor.id).id);
+        }}>Delete floor</button></div></> });
+  }
+  return <div className="inspect">
+    <h3>Floor</h3>
+    <Field label="Name"><input type="text" value={floor.name} maxLength={40} onChange={e => set(x => { x.name = e.target.value; })} /></Field>
+    <div className="pair">
+      <Field label="Width (m)"><input type="number" min="2" max="200" step="0.5" value={floor.w} onChange={e => set(x => { x.w = Math.max(2, Math.min(200, Number(e.target.value) || 2)); })} /></Field>
+      <Field label="Depth (m)"><input type="number" min="2" max="200" step="0.5" value={floor.h} onChange={e => set(x => { x.h = Math.max(2, Math.min(200, Number(e.target.value) || 2)); })} /></Field>
+    </div>
+    <div className="f"><span>Background picture</span>
+      <small className="muted">A photo or export of the real plan to trace over. Shrunk to 1600 pixels before it's saved on the controller.</small>
+      <div className="row">
+        <button type="button" className="btn small" onClick={() => file.current.click()} disabled={busy}>{busy ? "Adding…" : images[floor.id] ? "Replace picture" : "Add picture"}</button>
+        {images[floor.id] && <button type="button" className="btn small" onClick={drop}>Remove</button>}
+        <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pick} />
+      </div></div>
+    {images[floor.id] && <>
+      <Check label="Show the picture" checked={im.on} onChange={v => set(x => { x.image.on = v; })} />
+      <Field label={`See-through ${Math.round((1 - im.opacity) * 100)}%`}><input type="range" min="0.1" max="1" step="0.05" value={im.opacity} onChange={e => set(x => { x.image.opacity = Number(e.target.value); })} /></Field>
+      <div className="pair">
+        <Field label="Picture width (m)"><input type="number" step="0.1" min="0.5" value={im.w} onChange={e => set(x => { const w = Math.max(0.5, Number(e.target.value) || 0.5); x.image.h = Math.round(x.image.h * (w / x.image.w) * 100) / 100; x.image.w = w; })} /></Field>
+        <Field label="Left, top (m)"><span className="row tight"><input type="number" step="0.1" value={im.x} onChange={e => set(x => { x.image.x = Number(e.target.value) || 0; })} />
+          <input type="number" step="0.1" value={im.y} onChange={e => set(x => { x.image.y = Number(e.target.value) || 0; })} /></span></Field>
+      </div>
+      <small className="muted">Measure one wall you know on the picture and set the width so it matches the grid (1 m squares).</small>
+    </>}
+    <Field label="Grid">
+      <select value={fp.grid} onChange={e => edit(p => { p.grid = Number(e.target.value); })}>
+        {[0.1, 0.25, 0.5, 1].map(g => <option key={g} value={g}>{g < 1 ? `${g * 100} cm` : "1 m"}</option>)}
+      </select></Field>
+    {fp.floors.length > 1 && <button type="button" className="btn danger small" onClick={del}>Delete this floor</button>}
+  </div>;
+}
+
+// make a picture small enough for the controller: at most 1600 px wide, JPEG
+function shrink(file) {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onerror = () => fail(new Error("The file couldn't be read"));
+    r.onload = () => {
+      const img = new Image();
+      img.onerror = () => fail(new Error("That isn't a picture this page can read"));
+      img.onload = () => {
+        let q = 0.72, scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+        for (let i = 0; i < 6; i++) {
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+          const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          const url = c.toDataURL("image/jpeg", q);
+          if (url.length <= 850000) return ok(url);
+          q = Math.max(0.4, q - 0.1); scale *= 0.8;
+        }
+        fail(new Error("The picture is too big even after shrinking it"));
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Rooms, Devices, Checks, Settings, Backup
+// ---------------------------------------------------------------------------------------------------------
+function Head({ title, children }) { return <div className="page-head"><h1>{title}</h1>{children && <p>{children}</p>}</div>; }
+
+function RoomsSection({ fp, edit, devices, setSection, setSel, setFloorId }) {
+  const show = r => { setFloorId(r.floor); setSel({ kind: "room", id: r.id }); setSection("plan"); };
+  return <div className="pad stack">
+    <Head title="Rooms">Every room on the plan, with what's in it. Names and types can be changed here too.</Head>
+    <div className="card table-card">
+      {fp.rooms.length === 0 ? <p className="muted">No rooms yet. Draw them on the Floorplan.</p> :
+        <table>
+          <thead><tr><th>Room</th><th>Floor</th><th>Type</th><th>Lights</th><th>Sensors</th><th>Openings</th><th>Manual only</th><th>Not connected</th><th /></tr></thead>
+          <tbody>{fp.rooms.map(r => {
+            const set = (k, v) => edit(p => { p.rooms.find(x => x.id === r.id)[k] = v; });
+            const lights = fp.devices.filter(d => d.kind === "light" && (d.room === r.id || arr(d.shared).includes(r.id))).length;
+            const sensors = fp.devices.filter(d => d.kind === "sensor" && arr(d.covers).includes(r.id)).length;
+            const doors = fp.openings.filter(o => o.rooms.includes(r.id)).length;
+            return <tr key={r.id}>
+              <td><span className="sw" style={{ background: r.color }} /><input type="text" value={r.name} maxLength={40} onChange={e => set("name", e.target.value)} aria-label="Room name" /></td>
+              <td>{(fp.floors.find(f => f.id === r.floor) || {}).name}</td>
+              <td><select value={r.type} onChange={e => set("type", e.target.value)} aria-label="Room type">{ROOM_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
+              <td className="num">{lights}</td>
+              <td className={"num" + (lights && !sensors && !r.manual_only ? " err" : "")}>{sensors}</td>
+              <td className="num">{doors}</td>
+              <td><input type="checkbox" checked={!!r.manual_only} onChange={e => set("manual_only", e.target.checked)} aria-label="Manual only" /></td>
+              <td><input type="checkbox" checked={!!r.island_ok} onChange={e => set("island_ok", e.target.checked)} aria-label="Not connected" /></td>
+              <td><button type="button" className="btn small" onClick={() => show(r)}>Show</button></td>
+            </tr>;
+          })}</tbody>
+        </table>}
+    </div>
+  </div>;
+}
+
+function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setSel, setFloorId, now }) {
+  const [busy, setBusy] = useState(false);
+  const placed = new Map(fp.devices.map(d => [devKey(d), d]));
+  const roomName = id => (fp.rooms.find(r => r.id === id) || {}).name;
+  async function refresh() {
+    setBusy(true);
+    try { const s = await api("/api/devices/refresh", { method: "POST" }); loaded(s, true); say(`Found ${arr(s.devices).length} lights and motion sensors.`); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  const missing = fp.devices.filter(d => !devices[devKey(d)]);
+  return <div className="pad stack">
+    <Head title="Devices">The lights and motion sensors the driver found in the project, and where each one is on the plan. Found using {data.discovery}.</Head>
+    <div className="row"><button type="button" className="btn" onClick={refresh} disabled={busy}>{busy ? "Looking…" : "Look for devices again"}</button>
+      <span className="muted small-note">Missing one? Add it to the driver's Lights or Motion Sensors property in Composer.</span></div>
+    {missing.length > 0 && <div className="banner bad">{missing.length} device{missing.length === 1 ? " on the plan isn't" : "s on the plan aren't"} in the project any more: {missing.map(d => d.id).join(", ")}.</div>}
+    {[["light", "Lights"], ["sensor", "Motion sensors"]].map(([kind, label]) => {
+      const list = Object.values(devices).filter(d => d.kind === kind);
+      return <div key={kind} className="card table-card">
+        <h2>{label} <span className="muted num">{list.length}</span></h2>
+        {list.length === 0 ? <p className="muted">None found.</p> : <table>
+          <thead><tr><th>Name</th><th>Project room</th><th>On the plan</th><th>Now</th><th>Variables</th><th>Found by</th><th /></tr></thead>
+          <tbody>{list.map(d => {
+            const key = devKey(d), p = placed.get(key), l = live[d.id] || {};
+            const vars = d.vars || {};
+            return <tr key={key}>
+              <td><b>{d.name}</b><br /><small className="muted num">id {d.id}</small></td>
+              <td>{d.room_name || <span className="muted">–</span>}</td>
+              <td>{p ? (p.kind === "light" ? (roomName(p.room) || "Outside any room") : (arr(p.covers).map(roomName).join(", ") || "Covers no room")) : <span className="muted">Not placed</span>}</td>
+              <td className="num">{kind === "light" ? `${l.level ?? "–"}%` : l.motion ? <b className="motion-word">Motion</b> : l.seen ? `Clear${l.t ? ", " + ago(l.t, now) : ""}` : <span className="muted">Not heard</span>}</td>
+              <td className="num small-note">{Object.entries(vars).map(([k, v]) => `${k} ${v}`).join(", ")}{d.vars_by_name ? "" : " (usual ids)"}</td>
+              <td className="small-note">{d.found ? "Project" : ""}{d.found && d.selected ? " + " : ""}{d.selected ? "Composer property" : ""}</td>
+              <td>{p && <button type="button" className="btn small" onClick={() => { setFloorId(p.floor); setSel({ kind: "device", id: key }); setSection("plan"); }}>Show</button>}</td>
+            </tr>;
+          })}</tbody>
+        </table>}
+      </div>;
+    })}
+  </div>;
+}
+
+function ChecksSection({ checks, dirty, fp, setSection, setSel, setFloorId }) {
+  if (!checks) return null;
+  const go = x => {
+    if (x.room) { const r = fp.rooms.find(y => y.id === x.room); if (r) { setFloorId(r.floor); setSel({ kind: "room", id: r.id }); setSection("plan"); } }
+    else if (x.device) { const d = fp.devices.find(y => y.id === x.device); if (d) { setFloorId(d.floor); setSel({ kind: "device", id: devKey(d) }); setSection("plan"); } }
+  };
+  const c = checks.counts || {};
+  return <div className="pad stack">
+    <Head title="Checks">What has to be right before the driver can start recording. Checked on the plan as last saved{dirty ? " (you have unsaved changes)" : ""}, and again whenever a sensor reports.</Head>
+    <div className={"card verdict " + (checks.ready ? "ok" : "bad")}><b>{checks.summary}</b>
+      <span className="muted num">{c.floors} floor{c.floors === 1 ? "" : "s"} · {c.rooms} rooms · {c.openings} openings · {c.lights} lights · {c.sensors} sensors placed</span></div>
+    {arr(checks.blocks).length > 0 && <div className="card"><h2>To fix</h2><ul className="checklist">{arr(checks.blocks).map((b, i) => <li key={i} className="bad"><span>{b.text}</span>{(b.room || b.device) && <button type="button" className="btn small" onClick={() => go(b)}>Show</button>}</li>)}</ul></div>}
+    {arr(checks.warnings).length > 0 && <div className="card"><h2>Worth a look</h2><ul className="checklist">{arr(checks.warnings).map((b, i) => <li key={i} className="warn"><span>{b.text}</span>{(b.room || b.device) && <button type="button" className="btn small" onClick={() => go(b)}>Show</button>}</li>)}</ul></div>}
+    {checks.ready && <div className="card"><h2>Next</h2><p className="muted">Record mode arrives in the next version of the driver. Until then, keep the plan up to date as lights and sensors change.</p></div>}
+  </div>;
+}
+
+function SettingsSection({ data, setData, say }) {
+  const s = data.settings;
+  async function put(patch) {
+    try { const r = await api("/api/settings", { method: "PUT", body: patch }); setData(d => ({ ...d, settings: r })); say("Saved."); } catch (e) { say(e.message, true); }
+  }
+  return <div className="pad stack">
+    <Head title="Settings">These save straight away. The floorplan saves with the Save button.</Head>
+    <div className="card form-grid">
+      <Field label="Snap to the grid" hint="Corners, lights and sensors line up with the grid while you draw.">
+        <select value={s.setup.snap !== false ? "on" : "off"} onChange={e => put({ setup: { snap: e.target.value === "on" } })}><option value="on">On</option><option value="off">Off</option></select></Field>
+      <Field label="Debug level" hint="Also the Debug Level property in Composer. Info or Debug writes more to the Lua log.">
+        <select value={s.debug} onChange={e => put({ debug: e.target.value })}>{["Error", "Info", "Debug"].map(x => <option key={x}>{x}</option>)}</select></Field>
+    </div>
+    <div className="card"><h2>Coming next</h2><p className="muted">Mode (Record, Shadow, Auto), path levels, vacancy timers and the other settings in the spec arrive with Record mode.</p></div>
+  </div>;
+}
+
+function BackupSection({ data, loaded, say, setSheet, revert, dirty }) {
+  const file = useRef(null);
+  const [busy, setBusy] = useState(false);
+  async function take() {
+    setBusy(true);
+    try { const b = await api("/api/backup"); const d = new Date(); download(`intelligent-occupancy-${d.toISOString().slice(0, 10)}.json`, JSON.stringify(b)); say("Backup downloaded."); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  function pick(e) {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      let b;
+      try { b = JSON.parse(r.result); } catch (x) { say("That file isn't a backup.", true); return; }
+      if (!b || b.kind !== "intelligent-occupancy-backup") { say("That file isn't an Intelligent Occupancy backup.", true); return; }
+      const rooms = arr(b.floorplan && b.floorplan.rooms).length;
+      setSheet({ kind: "restore", node: <>
+        <h3>Restore this backup?</h3>
+        <p className="muted">From {b.saved_at ? new Date(b.saved_at * 1000).toLocaleString() : "an unknown date"} (driver {b.version}): {rooms} rooms, {arr(b.floorplan && b.floorplan.devices).length} placed devices. It replaces the floorplan, its pictures and the settings{dirty ? ", and your unsaved changes" : ""}.</p>
+        <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button>
+          <button className="btn danger" type="button" onClick={async () => {
+            setSheet(null); setBusy(true);
+            try { const s = await api("/api/backup", { method: "PUT", body: b }); loaded(s); say("Backup restored."); } catch (x) { say(x.message, true); } finally { setBusy(false); }
+          }}>Restore</button></div></> });
+    };
+    r.readAsText(f);
+  }
+  return <div className="pad stack">
+    <Head title="Backup">A backup holds the floorplan, its background pictures and the settings. Keep one after any big change.</Head>
+    <div className="card"><h2>Back up and restore</h2>
+      <div className="row"><button type="button" className="btn primary" onClick={take} disabled={busy}>Download a backup</button>
+        <button type="button" className="btn" onClick={() => file.current.click()} disabled={busy}>Restore from a file…</button>
+        <input ref={file} type="file" accept="application/json,.json" hidden onChange={pick} /></div></div>
+    <div className="card"><h2>Undo the last save</h2>
+      <p className="muted">The driver keeps the floorplan as it was before the last save.</p>
+      <button type="button" className="btn" disabled={!data.saved.has_prev || busy} onClick={revert}>Go back to the earlier save</button></div>
+  </div>;
+}
+
+createRoot(document.getElementById("root")).render(<App />);

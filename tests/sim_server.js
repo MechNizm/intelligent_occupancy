@@ -1,0 +1,70 @@
+// Runs the real driver.lua (through fengari, against tests/c4mock.lua and a sample project) behind the Setup page,
+// for checking the page in a browser:  node tests/sim_server.js [port]   then open http://localhost:8765/
+//   ?view=1   the read-only Navigator view
+//   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
+// People "walk" through the sample home every few seconds, so sensors and lights change.
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require("fengari");
+
+const root = path.resolve(__dirname, "..").replace(/\\/g, "/");
+const port = Number(process.argv[2]) || 8765;
+const FAIL = Number(process.env.FAIL_RATE || 0);
+const L = lauxlib.luaL_newstate();
+lualib.luaL_openlibs(L);
+function run(code) {
+  if (lauxlib.luaL_dostring(L, to_luastring(code)) !== 0) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  const v = lua.lua_type(L, -1) === lua.LUA_TSTRING ? to_jsstring(lua.lua_tostring(L, -1)) : null;
+  lua.lua_settop(L, 0);
+  return v;
+}
+run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package.path
+  mock = require("c4mock")
+  X = require("fixtures")
+  X.project(mock)
+  mock.clock = os.time()
+  ${process.env.EMPTY ? "" : `
+  -- start from the sample plan, as if it had been saved before
+  local St = require("lib.store")
+  local FP = require("lib.floorplan")
+  St.save("floorplan", FP.clean(X.plan()), mock.clock - 3600)`}
+  mock.boot()
+  require("lib.c4io").now = function() return os.time() end`);
+
+const page = () => fs.readFileSync(path.join(root, "dist/pages/setup.html"), "utf8");
+// the page talks to the driver through window.IOBridge (bridge.js, transport 1): POST /sim/api here
+const shim = `<script>window.IOBridge=async function(m,p,b){const r=await fetch("/sim/api",{method:"POST",body:JSON.stringify({m:m,p:p,b:b||""})});if(!r.ok)throw new Error("sim "+r.status);return r.text();};</script>`;
+
+http.createServer((req, res) => {
+  if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html")) {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(page().replace("<head>", "<head>" + shim));
+    return;
+  }
+  if (req.url === "/sim/api" && req.method === "POST") {
+    let body = "";
+    req.on("data", c => body += c);
+    req.on("end", () => {
+      if (FAIL && Math.random() < FAIL) { res.writeHead(503); res.end("injected failure"); return; }
+      const q = JSON.parse(body);
+      lua.lua_pushstring(L, to_luastring(q.b)); lua.lua_setglobal(L, to_luastring("SIM_BODY"));
+      const out = run(`return UIRequest("IO_API", { METHOD = ${JSON.stringify(q.m)}, PATH = ${JSON.stringify(q.p)}, BODY = SIM_BODY })`);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(out);
+    });
+    return;
+  }
+  res.writeHead(404); res.end("not found");
+}).listen(port, () => console.log(`Setup page with the simulated driver: http://localhost:${port}/`));
+
+// someone walks hall -> kitchen -> living room -> hall -> landing, turning lights on and off
+const steps = [
+  ["s", 301, 1], ["l", 201, 80], ["s", 301, 0], ["s", 302, 1], ["l", 202, 100], ["s", 302, 0],
+  ["l", 203, 100], ["l", 202, 0], ["s", 301, 1], ["l", 203, 0], ["s", 303, 1], ["l", 204, 40], ["s", 301, 0], ["s", 303, 0], ["l", 201, 0], ["l", 204, 0],
+];
+let i = 0;
+if (!process.env.STILL) setInterval(() => {
+  const [k, id, v] = steps[i++ % steps.length];
+  run(`mock.set_var(${id}, ${k === "s" ? 1000 : 1001}, "${v}")`);
+}, 2500);

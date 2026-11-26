@@ -1,0 +1,117 @@
+// Generates driver.xml from one description, so Composer properties, actions, commands, events and conditionals
+// always match what driver.lua handles. Packaging rules from CLAUDE.md section 2: no <?xml?> line, pure ASCII,
+// headers in Control4's order, <version> as an integer.
+
+// XML-escape; non-ASCII as character references so driver.xml is plain ASCII
+const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+  .replace(/[^\x00-\x7f]/gu, c => `&#${c.codePointAt(0)};`);
+const tag = (name, value) => `<${name}>${esc(value)}</${name}>`;
+
+const P = {
+  label: name => ({ name, type: "LABEL", def: name }),
+  ro: (name, def = "") => ({ name, type: "STRING", def, ro: true }),
+  list: (name, items, def) => ({ name, type: "LIST", items, def: def ?? items[0] }),
+  int: (name, min, max, def) => ({ name, type: "RANGED_INTEGER", min, max, def }),
+  // multi: several devices (the value is a comma-separated list of device ids)
+  devices: (name, c4i, multi) => ({ name, type: "DEVICE_SELECTOR", items: [].concat(c4i), def: "", multi }),
+};
+
+function propertyXml(p) {
+  let x = `<property>${tag("name", p.name)}${tag("type", p.type)}`;
+  if (p.type === "LIST" || p.type === "DEVICE_SELECTOR") x += `<items>${p.items.map(i => tag("item", i)).join("")}</items>`;
+  if (p.type === "DEVICE_SELECTOR") x += tag("multiselect", p.multi ? "true" : "false");
+  if (p.min !== undefined) x += tag("minimum", p.min) + tag("maximum", p.max);
+  x += tag("default", p.def) + tag("readonly", p.ro || p.type === "LABEL" ? "true" : "false");
+  return x + "</property>";
+}
+const actionXml = a => `<action>${tag("name", a.label)}${tag("command", a.name)}</action>`;
+// events keep their ids: new ones are only ever added at the end of the list
+const eventXml = (e, i) => `<event>${tag("id", i + 1)}${tag("name", e)}${tag("description", "NAME: " + e)}</event>`;
+
+function deviceXml(d) {
+  return `<devicedata>
+  ${tag("copyright", d.copyright)}
+  ${tag("manufacturer", d.manufacturer)}
+  ${tag("name", d.name)}
+  ${tag("model", d.model)}
+  ${tag("creator", d.creator)}
+  ${tag("created", d.date)}
+  ${tag("modified", d.date)}
+  ${tag("version", d.version)}
+  <control>lua_gen</control>
+  <controlmethod>IP</controlmethod>
+  <driver>DriverWorks</driver>
+  <minimum_os_version>3.0.0</minimum_os_version>
+  <small image_source="c4z">icons/device_sm.png</small>
+  <large image_source="c4z">icons/device_lg.png</large>
+  <proxies>
+    <proxy proxybindingid="5001" name="${esc(d.name)}" primary="True" image_source="c4z" large_image="icons/device_lg.png" small_image="icons/device_sm.png">uibutton</proxy>
+  </proxies>
+  <capabilities>${d.capabilities}</capabilities>
+  <connections>${d.connections}</connections>
+  <config>
+    <script file="driver.lua"/>
+    <documentation file="www/documentation.html"/>
+    <tabs>
+${d.tabs.map(t => `      <tab file="${esc(t.file)}" name="${esc(t.name)}"/>`).join("\n")}
+    </tabs>
+    <properties>
+      ${d.properties.map(propertyXml).join("\n      ")}
+    </properties>
+    <actions>
+      ${d.actions.map(actionXml).join("\n      ")}
+    </actions>
+    <commands>
+    </commands>
+  </config>
+  <events>
+    ${d.events.map(eventXml).join("\n    ")}
+  </events>
+  <conditionals>
+  </conditionals>
+</devicedata>
+`;
+}
+
+// The driver's folder on the controller is its .c4z name.
+const FOLDER = "intelligent_occupancy";
+const EVENTS = [];   // phase 2 adds Mode Changed, Room Occupied ... (append only)
+
+function mainDriver(meta) {
+  return deviceXml({
+    ...meta, name: "Intelligent Occupancy", model: "Intelligent Occupancy", manufacturer: "MechNizm Creative Studios",
+    // the driver's own Navigator button opens the plan read-only (the live view): touchscreens and the app use
+    // the Navigator bridge, so this works at home and away
+    capabilities: `
+    <web_view_url proxybindingid="5001">controller://driver/${FOLDER}/setup.html?view=1</web_view_url>
+    <mobile_web_view_enabled>true</mobile_web_view_enabled>
+    <navigator_display_option proxybindingid="5001">
+      <display_icons>
+${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">controller://driver/${FOLDER}/icons/device/experience_${n}.png</Icon>`).join("\n")}
+      </display_icons>
+    </navigator_display_option>
+  `,
+    connections: `
+    <connection>
+      <id>5001</id><facing>6</facing><connectionname>UIBUTTON</connectionname><type>2</type>
+      <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
+      <classes><class><classname>UIBUTTON</classname></class></classes>
+    </connection>`,
+    tabs: [{ file: "setup.html", name: "Setup" }],
+    properties: [
+      P.label("Devices"),
+      P.devices("Lights", ["light_v2.c4i", "light.c4i"], true),
+      P.devices("Motion Sensors", ["contactsingle_motionsensor_c4.c4i"], true),
+      P.ro("Devices", "Looking for lights and motion sensors"),
+      P.label("Setup"),
+      P.ro("Status", "Starting"), P.ro("Setup Checks", ""), P.ro("Floorplan Saved", ""), P.ro("Settings Saved", ""),
+      P.label("Driver"),
+      P.list("Debug Level", ["Error", "Info", "Debug"]),
+      P.ro("Driver Version", meta.versionLabel),
+    ],
+    actions: [{ label: "Look for devices again", name: "REFRESH_DEVICES" }, { label: "Write the setup checks to the Lua log", name: "CHECK_SETUP" }],
+    events: EVENTS,
+  });
+}
+
+module.exports = { mainDriver, FOLDER };

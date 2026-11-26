@@ -1,0 +1,114 @@
+// Floorplan geometry, in metres. Rooms are polygons [[x, y], ...]; y grows downwards (as on screen).
+export const snapTo = (v, g) => Math.round(v / g) * g;
+export const round = v => Math.round(v * 1000) / 1000;
+
+export function inPolygon([x, y], pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export function area(pts) {
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]);
+  return Math.abs(a / 2);
+}
+
+export function centroid(pts) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const f = pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+    a += f; cx += (pts[j][0] + pts[i][0]) * f; cy += (pts[j][1] + pts[i][1]) * f;
+  }
+  if (Math.abs(a) < 1e-9) { const n = pts.length; return [pts.reduce((s, p) => s + p[0], 0) / n, pts.reduce((s, p) => s + p[1], 0) / n]; }
+  a *= 3;
+  const c = [cx / a, cy / a];
+  if (inPolygon(c, pts)) return c;
+  // an L-shaped room's centroid can fall outside it: use the middle of the widest row through the room
+  const ys = pts.map(p => p[1]); const y = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const xs = [];
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [x1, y1] = pts[j], [x2, y2] = pts[i];
+    if ((y1 > y) !== (y2 > y)) xs.push(x1 + ((y - y1) * (x2 - x1)) / (y2 - y1));
+  }
+  xs.sort((p, q) => p - q);
+  let best = null;
+  for (let i = 0; i + 1 < xs.length; i += 2) if (!best || xs[i + 1] - xs[i] > best[1] - best[0]) best = [xs[i], xs[i + 1]];
+  return best ? [(best[0] + best[1]) / 2, y] : c;
+}
+
+// nearest point on segment ab to p, and the distance
+export function nearestOnSegment(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  let t = len2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  const q = [a[0] + t * dx, a[1] + t * dy];
+  return { point: q, dist: Math.hypot(p[0] - q[0], p[1] - q[1]), t, angle: Math.atan2(dy, dx) };
+}
+
+// nearest point on a room's walls
+export function nearestWall(p, pts) {
+  let best = null;
+  for (let i = 0; i < pts.length; i++) {
+    const r = nearestOnSegment(p, pts[i], pts[(i + 1) % pts.length]);
+    if (!best || r.dist < best.dist) best = { ...r, edge: i };
+  }
+  return best;
+}
+
+export function roomAt(p, rooms) {
+  // the smallest room containing the point (a room drawn inside a bigger one wins)
+  let best = null;
+  for (const r of rooms) if (inPolygon(p, r.points) && (!best || area(r.points) < area(best.points))) best = r;
+  return best;
+}
+
+// rooms whose walls pass within tol of p, nearest first
+export function roomsNear(p, rooms, tol) {
+  return rooms.map(r => ({ room: r, wall: nearestWall(p, r.points) }))
+    .filter(x => x.wall.dist <= tol || inPolygon(p, x.room.points) && x.wall.dist <= tol * 2)
+    .sort((a, b) => a.wall.dist - b.wall.dist);
+}
+
+// is point p inside a sensor's coverage (circle, or a cone of `cone` degrees facing `dir` degrees)
+export function inCoverage(p, s) {
+  const dx = p[0] - s.x, dy = p[1] - s.y;
+  const d = Math.hypot(dx, dy);
+  if (d > s.radius) return false;
+  if ((s.cone ?? 360) >= 360 || d < 1e-6) return true;
+  const a = (Math.atan2(dy, dx) * 180) / Math.PI;
+  let diff = Math.abs(((a - (s.dir || 0)) % 360 + 540) % 360 - 180);
+  return diff <= s.cone / 2;
+}
+
+// rooms a sensor covers: at least 1 m2 of the room, or a quarter of a small room, lies in its coverage
+export function coveredRooms(s, rooms) {
+  const step = 0.2, cell = step * step, out = [];
+  for (const r of rooms) {
+    const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
+    const x0 = Math.max(Math.min(...xs), s.x - s.radius), x1 = Math.min(Math.max(...xs), s.x + s.radius);
+    const y0 = Math.max(Math.min(...ys), s.y - s.radius), y1 = Math.min(Math.max(...ys), s.y + s.radius);
+    if (x0 >= x1 || y0 >= y1) continue;
+    let hit = 0;
+    for (let x = x0 + step / 2; x < x1; x += step) for (let y = y0 + step / 2; y < y1; y += step) {
+      if (inCoverage([x, y], s) && inPolygon([x, y], r.points)) hit += cell;
+    }
+    if (hit >= Math.min(1, area(r.points) * 0.25)) out.push(r.id);
+  }
+  return out;
+}
+
+// the path of a sensor's coverage, in metres, for an svg path (scaled by the caller)
+export function coveragePath(s, k = 1) {
+  const r = s.radius * k, cx = s.x * k, cy = s.y * k;
+  if ((s.cone ?? 360) >= 360) return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+  const a0 = ((s.dir - s.cone / 2) * Math.PI) / 180, a1 = ((s.dir + s.cone / 2) * Math.PI) / 180;
+  const p0 = [cx + r * Math.cos(a0), cy + r * Math.sin(a0)], p1 = [cx + r * Math.cos(a1), cy + r * Math.sin(a1)];
+  return `M${cx} ${cy}L${p0[0]} ${p0[1]}A${r} ${r} 0 ${s.cone > 180 ? 1 : 0} 1 ${p1[0]} ${p1[1]}z`;
+}
+
+export const newId = prefix => prefix + Math.random().toString(36).slice(2, 8);

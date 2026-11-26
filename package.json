@@ -1,0 +1,17 @@
+{
+  "name": "intelligent-occupancy-c4",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Control4 driver that learns how a household moves through the home and lights the way: floorplan setup, recording, prediction and automatic lighting",
+  "scripts": {
+    "test": "node tests/run.js",
+    "build": "node build/build.js",
+    "sim": "node tests/sim_server.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.23.1",
+    "fengari": "0.1.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

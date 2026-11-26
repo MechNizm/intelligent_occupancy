@@ -1,0 +1,347 @@
+// The floorplan canvas: draws one floor (picture, grid, rooms, openings, lights, sensors and their live state)
+// and turns pointer input into edits. All coordinates are metres; the view is { x, y, z } with z pixels per metre.
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, coveragePath, newId, inPolygon } from "./geom.js";
+
+export const ROOM_COLORS = ["#6c8ebf", "#82b366", "#d79b00", "#b85450", "#9673a6", "#3d9c9c", "#c27ba0", "#8c8c3c"];
+export const devKey = d => `${d.kind}:${d.id}`;
+
+// where a light belongs and what a sensor covers, after it moved or the rooms changed
+export function settleDevice(fp, d) {
+  const rooms = fp.rooms.filter(r => r.floor === d.floor);
+  if (d.kind === "light") { const r = roomAt([d.x, d.y], rooms); d.room = r ? r.id : null; d.shared = (d.shared || []).filter(id => fp.rooms.some(x => x.id === id) && id !== d.room); }
+  else if (d.covers_auto !== false) d.covers = coveredRooms(d, rooms);
+  return d;
+}
+export function settleAll(fp) { for (const d of fp.devices) settleDevice(fp, d); return fp; }
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms }) {
+  const wrap = useRef(null), svg = useRef(null);
+  const [size, setSize] = useState({ w: 800, h: 560 });
+  const [view, setView] = useState(null);
+  const [draft, setDraft] = useState(null);     // room being drawn: { kind: rect|poly, pts, cur }
+  const [hover, setHover] = useState(null);     // pointer position (m), for the poly preview and the readout
+  const drag = useRef(null);
+  const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
+  const rooms = fp.rooms.filter(r => r.floor === floor.id);
+  const openings = fp.openings.filter(o => o.floor === floor.id);
+  const placed = fp.devices.filter(d => d.floor === floor.id);
+  const g = fp.grid || 0.25;
+  const sn = v => (snap ? round(snapTo(v, g)) : round(v));
+
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    const ro = new ResizeObserver(() => setSize({ w: Math.max(200, el.clientWidth), h: Math.max(200, el.clientHeight) }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // fit the floor when it changes (or on first show)
+  // the whole floor, or (fitRooms, the read-only view) just the rooms drawn on it
+  const fit = () => {
+    let x0 = 0, y0 = 0, x1 = floor.w, y1 = floor.h;
+    const pts = fitRooms ? fp.rooms.filter(r => r.floor === floor.id).flatMap(r => r.points) : [];
+    if (pts.length) { x0 = Math.min(...pts.map(p => p[0])) - 0.5; x1 = Math.max(...pts.map(p => p[0])) + 0.5; y0 = Math.min(...pts.map(p => p[1])) - 0.5; y1 = Math.max(...pts.map(p => p[1])) + 0.5; }
+    const z = clamp(Math.min((size.w - 40) / (x1 - x0), (size.h - 40) / (y1 - y0)), 6, 300);
+    setView({ x: (x0 + x1) / 2 - size.w / 2 / z, y: (y0 + y1) / 2 - size.h / 2 / z, z });
+  };
+  const moved = useRef(false);
+  useEffect(() => { moved.current = false; fit(); }, [floor.id]);
+  useEffect(() => { if (!moved.current) fit(); }, [size.w, size.h]);
+  useEffect(() => { const f = () => { moved.current = false; fit(); }; window.addEventListener("io-fit", f); return () => window.removeEventListener("io-fit", f); });
+  useEffect(() => { setDraft(null); }, [tool, floor.id]);
+
+  const v = view || { x: 0, y: 0, z: 40 };
+  const px = 1 / v.z;   // one screen pixel in metres
+  const toWorld = e => {
+    const r = svg.current.getBoundingClientRect();
+    return [v.x + (e.clientX - r.left) / v.z, v.y + (e.clientY - r.top) / v.z];
+  };
+  const zoomAt = (factor, cx, cy) => { moved.current = true; setView(o => {
+    const z = clamp(o.z * factor, 6, 300);
+    const r = svg.current.getBoundingClientRect();
+    const mx = o.x + (cx - r.left) / o.z, my = o.y + (cy - r.top) / o.z;
+    return { x: mx - (cx - r.left) / z, y: my - (cy - r.top) / z, z };
+  }); };
+  useEffect(() => {
+    const el = svg.current;
+    const onWheel = e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    const onZoom = e => { const r = el.getBoundingClientRect(); zoomAt(e.detail, r.left + r.width / 2, r.top + r.height / 2); };
+    window.addEventListener("io-zoom", onZoom);
+    return () => { el.removeEventListener("wheel", onWheel); window.removeEventListener("io-zoom", onZoom); };
+  }, []);
+
+  // ---- editing helpers ----
+  function nextRoomName() { let n = fp.rooms.length + 1; while (fp.rooms.some(r => r.name === `Room ${n}`)) n++; return `Room ${n}`; }
+  function addRoom(pts) {
+    const id = newId("r");
+    edit(p => {
+      p.rooms.push({ id, floor: floor.id, name: nextRoomName(), type: "other", color: ROOM_COLORS[p.rooms.length % ROOM_COLORS.length], points: pts, manual_only: false, island_ok: false });
+      settleAll(p);
+    });
+    setSel({ kind: "room", id });
+  }
+  function addOpening(pt) {
+    const near = roomsNear(pt, rooms, Math.max(0.35, 10 * px));
+    if (near.length === 0) { onNotice("Click on a wall between two rooms to add a door or archway."); return; }
+    const id = newId("o");
+    const a = near[0], b = near.find(x => x.room.id !== a.room.id);
+    const at = a.wall.point;
+    edit(p => { p.openings.push({ id, type: b ? "door" : "stairs", floor: floor.id, x: round(at[0]), y: round(at[1]), rooms: [a.room.id, b ? b.room.id : ""] }); });
+    setSel({ kind: "opening", id });
+    if (!b) onNotice("Only one room here, so this is stairs. Choose the room they lead to on the right.");
+  }
+  function placeDevice(key, pt) {
+    const d = devices[key];
+    if (!d) return;
+    edit(p => {
+      p.devices = p.devices.filter(x => devKey(x) !== key);
+      const x = d.kind === "light"
+        ? { id: d.id, kind: "light", floor: floor.id, x: round(pt[0]), y: round(pt[1]), light_type: "dimmer", shared: [] }
+        : { id: d.id, kind: "sensor", floor: floor.id, x: round(pt[0]), y: round(pt[1]), radius: 4, cone: 360, dir: 0, covers: [], covers_auto: true, invert: false };
+      p.devices.push(settleDevice(p, x));
+    });
+    setSel({ kind: "device", id: key });
+    setTool("select");
+  }
+
+  // ---- pointer input ----
+  function down(e, target) {
+    if (e.button === 2) return;
+    const pt = toWorld(e);
+    svg.current.setPointerCapture(e.pointerId);
+    if (tool === "pan" || e.button === 1 || (target.kind === "bg" && tool === "select")) {
+      if (target.kind === "bg" && tool === "select") setSel(null);
+      drag.current = { kind: "pan", sx: e.clientX, sy: e.clientY, v0: v };
+      return;
+    }
+    if (tool === "rect") { const s = [sn(pt[0]), sn(pt[1])]; setDraft({ kind: "rect", pts: [s], cur: s }); drag.current = { kind: "rect" }; return; }
+    if (tool === "poly") {
+      const s = [sn(pt[0]), sn(pt[1])];
+      // (worked out here, not in a setDraft updater: React may run an updater twice, which made two rooms)
+      const pts = draft && draft.kind === "poly" ? draft.pts : [];
+      if (pts.length >= 3 && Math.hypot(pts[0][0] - s[0], pts[0][1] - s[1]) < Math.max(g * 0.6, 8 * px)) { setDraft(null); addRoom(pts); setTool("select"); return; }
+      if (pts.length && pts[pts.length - 1][0] === s[0] && pts[pts.length - 1][1] === s[1]) return;
+      setDraft({ kind: "poly", pts: [...pts, s], cur: s });
+      return;
+    }
+    if (tool === "opening") { addOpening(pt); setTool("select"); return; }
+    if (typeof tool === "object" && tool.place) { placeDevice(tool.place, [sn(pt[0]), sn(pt[1])]); return; }
+    // select tool on something
+    if (target.kind === "vertex") {
+      const room = fp.rooms.find(r => r.id === target.room);
+      if (e.shiftKey || e.altKey) {
+        if (room.points.length > 3) edit(p => { const r = p.rooms.find(x => x.id === target.room); r.points.splice(target.i, 1); settleAll(p); });
+        else onNotice("A room needs at least three corners.");
+        return;
+      }
+      begin(); drag.current = { kind: "vertex", room: target.room, i: target.i };
+      return;
+    }
+    if (target.kind === "mid") {
+      begin();
+      const s = [sn(pt[0]), sn(pt[1])];
+      preview(p => { p.rooms.find(x => x.id === target.room).points.splice(target.i + 1, 0, s); });
+      drag.current = { kind: "vertex", room: target.room, i: target.i + 1 };
+      return;
+    }
+    if (target.kind === "radius" || target.kind === "dir") { begin(); drag.current = { kind: target.kind, key: target.key }; return; }
+    setSel({ kind: target.kind, id: target.id });
+    begin();
+    drag.current = { kind: "move", what: target.kind, id: target.id, start: pt, moved: false, orig: JSON.parse(JSON.stringify(fp)) };
+  }
+  function move(e) {
+    const pt = toWorld(e);
+    setHover(pt);
+    const d = drag.current;
+    if (!d) { if (draft && draft.kind === "poly") setDraft({ ...draft, cur: [sn(pt[0]), sn(pt[1])] }); return; }
+    if (d.kind === "pan") { moved.current = true; setView({ ...d.v0, x: d.v0.x - (e.clientX - d.sx) / d.v0.z, y: d.v0.y - (e.clientY - d.sy) / d.v0.z }); return; }
+    if (d.kind === "rect") { setDraft(x => x && { ...x, cur: [sn(pt[0]), sn(pt[1])] }); return; }
+    if (d.kind === "vertex") { preview(p => { p.rooms.find(x => x.id === d.room).points[d.i] = [sn(pt[0]), sn(pt[1])]; }); return; }
+    if (d.kind === "radius") { preview(p => { const s = p.devices.find(x => devKey(x) === d.key); s.radius = round(clamp(Math.hypot(pt[0] - s.x, pt[1] - s.y), 0.5, 30)); settleDevice(p, s); }); return; }
+    if (d.kind === "dir") { preview(p => { const s = p.devices.find(x => devKey(x) === d.key); s.dir = Math.round(((Math.atan2(pt[1] - s.y, pt[0] - s.x) * 180) / Math.PI + 360) % 360); settleDevice(p, s); }); return; }
+    if (d.kind === "move") {
+      let dx = pt[0] - d.start[0], dy = pt[1] - d.start[1];
+      if (!d.moved && Math.hypot(dx, dy) < 4 * px) return;
+      d.moved = true;
+      if (snap && d.what === "room") { dx = snapTo(dx, g); dy = snapTo(dy, g); }
+      preview(p => {
+        const o = d.orig;
+        if (d.what === "room") {
+          const r = p.rooms.find(x => x.id === d.id), r0 = o.rooms.find(x => x.id === d.id);
+          r.points = r0.points.map(([x, y]) => [round(x + dx), round(y + dy)]);
+          // lights and sensors inside it move with it
+          const inside = o.devices.filter(x => x.floor === r0.floor && inPolygon([x.x, x.y], r0.points)).map(devKey);
+          for (const x of p.devices) if (inside.includes(devKey(x))) { const x0 = o.devices.find(y => devKey(y) === devKey(x)); x.x = round(x0.x + dx); x.y = round(x0.y + dy); }
+          settleAll(p);
+        } else if (d.what === "device") {
+          const x = p.devices.find(y => devKey(y) === d.id), x0 = o.devices.find(y => devKey(y) === d.id);
+          x.x = sn(x0.x + dx); x.y = sn(x0.y + dy); settleDevice(p, x);
+        } else if (d.what === "opening") {
+          const x = p.openings.find(y => y.id === d.id);
+          const r = p.rooms.find(y => y.id === x.rooms[0]);
+          const w = r ? nearestWall([pt[0], pt[1]], r.points) : null;
+          const q = w && w.dist < 1 ? w.point : pt;
+          x.x = round(q[0]); x.y = round(q[1]);
+        }
+      });
+    }
+  }
+  function up(e) {
+    const d = drag.current;
+    drag.current = null;
+    try { svg.current.releasePointerCapture(e.pointerId); } catch (x) {}
+    if (!d) return;
+    if (d.kind === "rect") {
+      const dr = draft; setDraft(null);
+      if (!dr) return;
+      const [a, b] = [dr.pts[0], dr.cur];
+      const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+      if (x1 - x0 < Math.max(g, 0.3) || y1 - y0 < Math.max(g, 0.3)) { onNotice("Drag across the floor to draw a room."); return; }
+      addRoom([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+      setTool("select");
+      return;
+    }
+    if (["vertex", "radius", "dir", "move"].includes(d.kind)) end();
+  }
+  function dbl(e) { if (tool === "poly" && draft && draft.pts.length >= 3) { const pts = draft.pts; setDraft(null); addRoom(pts); setTool("select"); } }
+  useEffect(() => {
+    const k = e => {
+      if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
+      if (e.key === "Escape") { setDraft(null); setTool("select"); }
+      if (e.key === "Enter" && draft && draft.kind === "poly" && draft.pts.length >= 3) { const pts = draft.pts; setDraft(null); addRoom(pts); setTool("select"); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+
+  // ---- drawing ----
+  const vb = `${v.x} ${v.y} ${size.w / v.z} ${size.h / v.z}`;
+  const fs = 12 * px;
+  const isSel = (kind, id) => sel && sel.kind === kind && sel.id === id;
+  const selRoom = sel && sel.kind === "room" ? fp.rooms.find(r => r.id === sel.id && r.floor === floor.id) : null;
+  const cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : "crosshair";
+  const showLabels = v.z >= 22;
+
+  return <div ref={wrap} className="plan-wrap" onContextMenu={e => e.preventDefault()}>
+    <svg ref={svg} className="plan" viewBox={vb} width={size.w} height={size.h} style={{ cursor }}
+      onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={dbl}
+      onPointerDown={e => { if (e.target === svg.current || e.target.dataset.bg) down(e, { kind: "bg" }); }}
+      onDragOver={e => e.preventDefault()}
+      onDrop={e => { e.preventDefault(); const key = e.dataTransfer.getData("text/x-io-device"); if (key) { const pt = toWorld(e); placeDevice(key, [sn(pt[0]), sn(pt[1])]); } }}
+      role="application" aria-label={`Floorplan of ${floor.name}`}>
+      <defs>
+        <pattern id="grid-minor" width={g} height={g} patternUnits="userSpaceOnUse">
+          <path d={`M${g} 0H0V${g}`} fill="none" className="grid-minor" strokeWidth={px} />
+        </pattern>
+        <pattern id="grid-major" width="1" height="1" patternUnits="userSpaceOnUse">
+          <rect width="1" height="1" fill={g < 1 && v.z * g >= 8 ? "url(#grid-minor)" : "none"} />
+          <path d="M1 0H0V1" fill="none" className="grid-major" strokeWidth={px} />
+        </pattern>
+        <radialGradient id="glow"><stop offset="0" stopColor="var(--lamp)" stopOpacity="0.75" /><stop offset="1" stopColor="var(--lamp)" stopOpacity="0" /></radialGradient>
+      </defs>
+      <rect data-bg="1" x={v.x} y={v.y} width={size.w / v.z} height={size.h / v.z} fill="transparent" />
+      {image && floor.image && floor.image.on && <image href={image} x={floor.image.x} y={floor.image.y} width={floor.image.w} height={floor.image.h}
+        opacity={floor.image.opacity} preserveAspectRatio="none" style={{ pointerEvents: "none" }} />}
+      <rect data-bg="1" x="0" y="0" width={floor.w} height={floor.h} fill="url(#grid-major)" className="floor-edge" strokeWidth={1.5 * px} />
+
+      {rooms.map(r => {
+        // the name sits in the room's top-left corner (a light is often in the middle); the middle if that corner is outside it
+        const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
+        const corner = [Math.min(...xs) + 6 * px, Math.min(...ys) + 6 * px + fs];
+        const topLeft = inPolygon(corner, r.points) && Math.max(...xs) - Math.min(...xs) > 50 * px;
+        const c = topLeft ? corner : centroid(r.points);
+        const selected = isSel("room", r.id);
+        return <g key={r.id} className={"room" + (selected ? " sel" : "")}>
+          <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={r.color} fillOpacity={selected ? 0.3 : 0.18} stroke={r.color}
+            strokeWidth={(selected ? 3 : 2) * px} strokeLinejoin="round" onPointerDown={e => { e.stopPropagation(); down(e, { kind: "room", id: r.id }); }} />
+          <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className="room-label" strokeWidth={3 * px} textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>{r.name}</text>
+          {r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>manual only</text>}
+        </g>;
+      })}
+
+      {openings.map(o => {
+        const r = fp.rooms.find(x => x.id === o.rooms[0]);
+        const w = r ? nearestWall([o.x, o.y], r.points) : { angle: 0 };
+        const deg = (w.angle * 180) / Math.PI;
+        const len = o.type === "stairs" ? 1.0 : 0.9;
+        const incomplete = !o.rooms[1];
+        return <g key={o.id} className={"opening " + o.type + (isSel("opening", o.id) ? " sel" : "") + (incomplete ? " incomplete" : "")}
+          transform={`translate(${o.x} ${o.y}) rotate(${deg})`} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "opening", id: o.id }); }}>
+          <title>{o.type === "stairs" ? "Stairs" : o.type === "arch" ? "Archway" : "Door"}</title>
+          <rect x={-len / 2} y={-Math.max(0.11, 5 * px)} width={len} height={2 * Math.max(0.11, 5 * px)} rx={2 * px} strokeWidth={1.5 * px} strokeDasharray={o.type === "arch" ? `${3 * px} ${2 * px}` : undefined} />
+          {o.type === "stairs" && [-0.3, -0.1, 0.1, 0.3].map(x => <line key={x} x1={x} x2={x} y1={-Math.max(0.11, 5 * px)} y2={Math.max(0.11, 5 * px)} strokeWidth={px} />)}
+          {o.type === "door" && <path d={`M${-len / 2} 0A${len} ${len} 0 0 1 ${len / 2 - len} ${-len}`} fill="none" strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />}
+        </g>;
+      })}
+
+      {placed.filter(d => d.kind === "sensor").map(d => {
+        const key = devKey(d), l = live[d.id] || {}, known = devices[key];
+        const selected = isSel("device", key);
+        return <g key={key} className={"sensor" + (l.motion ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}>
+          <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
+          {l.motion && <circle cx={d.x} cy={d.y} r={d.radius} className="pulse" strokeWidth={2 * px} />}
+          <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
+            <rect x={d.x - 8 * px} y={d.y - 8 * px} width={16 * px} height={16 * px} rx={4 * px} className="sensor-icon" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} />
+            <path d={`M${d.x - 3 * px} ${d.y + 2 * px}a${4 * px} ${4 * px} 0 0 1 ${6 * px} 0M${d.x - 5 * px} ${d.y - 1 * px}a${7 * px} ${7 * px} 0 0 1 ${10 * px} 0`} className="sensor-waves" strokeWidth={1.4 * px} fill="none" />
+            <title>{(known && known.name) || `Sensor ${d.id}`}{l.motion ? " (motion)" : ""}</title>
+          </g>
+          {(showLabels || selected) && <text x={d.x} y={d.y + 18 * px} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle">{(known && known.name) || `Sensor ${d.id}`}</text>}
+          {selected && <>
+            <circle cx={d.x + d.radius * Math.cos(((d.dir || 0) + ((d.cone ?? 360) >= 360 ? 0 : d.cone / 2)) * Math.PI / 180)} cy={d.y + d.radius * Math.sin(((d.dir || 0) + ((d.cone ?? 360) >= 360 ? 0 : d.cone / 2)) * Math.PI / 180)}
+              r={6 * px} className="handle" strokeWidth={1.5 * px} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "radius", key }); }}><title>Drag to change how far it sees</title></circle>
+            {(d.cone ?? 360) < 360 && <circle cx={d.x + d.radius * 0.6 * Math.cos((d.dir || 0) * Math.PI / 180)} cy={d.y + d.radius * 0.6 * Math.sin((d.dir || 0) * Math.PI / 180)}
+              r={6 * px} className="handle dir" strokeWidth={1.5 * px} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "dir", key }); }}><title>Drag to turn it</title></circle>}
+          </>}
+        </g>;
+      })}
+
+      {placed.filter(d => d.kind === "light").map(d => {
+        const key = devKey(d), l = live[d.id] || {}, known = devices[key];
+        const lvl = l.level || 0, selected = isSel("device", key);
+        return <g key={key} className={"light" + (lvl > 0 ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}
+          onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
+          {lvl > 0 && <circle cx={d.x} cy={d.y} r={0.5 + 1.3 * (lvl / 100)} fill="url(#glow)" style={{ pointerEvents: "none" }} />}
+          <circle cx={d.x} cy={d.y} r={8 * px} className="bulb" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} style={{ fillOpacity: lvl > 0 ? 0.35 + 0.65 * lvl / 100 : 0 }} />
+          {d.light_type === "switch" ? <rect x={d.x - 2.5 * px} y={d.y - 2.5 * px} width={5 * px} height={5 * px} className="bulb-core" />
+            : <circle cx={d.x} cy={d.y} r={2.5 * px} className="bulb-core" />}
+          <title>{(known && known.name) || `Light ${d.id}`}{` (${lvl}%)`}</title>
+          {(showLabels || selected) && <text x={d.x} y={d.y + 18 * px} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle">{(known && known.name) || `Light ${d.id}`}</text>}
+        </g>;
+      })}
+
+      {selRoom && tool === "select" && <g className="handles">
+        {selRoom.points.map((p, i) => {
+          const q = selRoom.points[(i + 1) % selRoom.points.length];
+          return <g key={i}>
+            <circle cx={(p[0] + q[0]) / 2} cy={(p[1] + q[1]) / 2} r={4 * px} className="handle mid" strokeWidth={1.2 * px}
+              onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mid", room: selRoom.id, i }); }}><title>Drag to add a corner</title></circle>
+            <circle cx={p[0]} cy={p[1]} r={6 * px} className="handle" strokeWidth={1.5 * px}
+              onPointerDown={e => { e.stopPropagation(); down(e, { kind: "vertex", room: selRoom.id, i }); }}><title>Drag to move this corner; Shift-click to remove it</title></circle>
+          </g>;
+        })}
+      </g>}
+
+      {draft && draft.kind === "rect" && (() => {
+        const [a, b] = [draft.pts[0], draft.cur];
+        return <g><rect x={Math.min(a[0], b[0])} y={Math.min(a[1], b[1])} width={Math.abs(b[0] - a[0])} height={Math.abs(b[1] - a[1])} className="draft" strokeWidth={2 * px} />
+          <text x={(a[0] + b[0]) / 2} y={(a[1] + b[1]) / 2} fontSize={fs} textAnchor="middle" dominantBaseline="middle" className="draft-label">
+            {Math.abs(b[0] - a[0]).toFixed(2)} × {Math.abs(b[1] - a[1]).toFixed(2)} m</text></g>;
+      })()}
+      {draft && draft.kind === "poly" && <g>
+        <polyline points={[...draft.pts, draft.cur].map(p => p.join(",")).join(" ")} className="draft" fill="none" strokeWidth={2 * px} />
+        {draft.pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={(i === 0 ? 6 : 4) * px} className={"handle" + (i === 0 ? " first" : "")} strokeWidth={1.5 * px} />)}
+      </g>}
+    </svg>
+    <div className="plan-readout num" aria-hidden="true">
+      {hover ? `${hover[0].toFixed(2)}, ${hover[1].toFixed(2)} m` : ""}
+      <span className="scale"><i style={{ width: v.z }} />1 m</span>
+    </div>
+    {tool === "poly" && <div className="plan-hint">Click each corner. Click the first corner, double-click or press Enter to finish. Esc cancels.</div>}
+    {tool === "rect" && <div className="plan-hint">Drag across the floor to draw a rectangular room.</div>}
+    {tool === "opening" && <div className="plan-hint">Click on the wall between two rooms. On a room's edge with no room beside it, it becomes stairs.</div>}
+    {typeof tool === "object" && tool.place && <div className="plan-hint">Click where {(devices[tool.place] || {}).name || "the device"} is. Esc cancels.</div>}
+  </div>;
+}
