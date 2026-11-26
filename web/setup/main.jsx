@@ -167,7 +167,9 @@ function App() {
     try { const s = await api("/api/state"); loaded(s); say("Loaded the floorplan as last saved."); } catch (e) { say(e.message, true); }
   }
 
-  if (err) return <div className="std page-error"><h1>Intelligent Occupancy</h1><p className="err">{String(err.message || err)}</p><Diagnostics error={err} /></div>;
+  if (err) return <div className="std page-error"><h1>Intelligent Occupancy</h1><p className="err">{String(err.message || err)}</p>
+    {/didn't answer/.test(String(err.message)) && <p className="muted">Composer passed the request on, but the driver never replied. It has usually stopped with an error at start-up: open the driver's Lua tab in Composer and look for a red error line, then send it with the report below.</p>}
+    <Diagnostics error={err} /></div>;
   if (!data || !fp) return null;
   if (VIEW) return <LiveView fp={fp} data={data} live={live} floorId={floorId} setFloorId={setFloorId} images={images} />;
 

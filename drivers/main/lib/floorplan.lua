@@ -1,4 +1,4 @@
---[[
+--[=[
   The floorplan: floors, rooms (polygons in metres), openings between rooms (doors, archways, stairs) and the
   lights and motion sensors placed on it. The Setup page edits the whole document and saves it in one piece;
   this module checks what arrives (clean) and works out whether Record mode could start (checks).
@@ -13,7 +13,7 @@
   }
   Room, floor and opening ids are strings made by the page and never reused, so programming that names a room
   (phase 2) keeps working when rooms are renamed or reordered.
-]]
+]=]
 local J = require("lib.json")
 
 local F = {}

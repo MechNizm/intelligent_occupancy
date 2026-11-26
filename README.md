@@ -6,7 +6,7 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
-## Phase 1 (this version, 0.1.1)
+## Phase 1 (this version, 0.1.2)
 
 - **Setup tab** (Composer): floors, rooms (rectangles or any shape), doors, archways and stairs, a background picture per floor, and lights and motion sensors placed on the plan. Undo and redo, snap to grid, zoom and pan.
 - **Devices** found in the project (`C4:GetDevices`, or `GetDevicesByC4iName` on older systems) plus the **Lights** and **Motion Sensors** properties. Their level and state variables are watched with variable listeners (read again every 5 minutes) and shown live on the plan.
@@ -28,6 +28,8 @@ npm test
 ```bash
 npm run build
 ```
+
+`npm test` runs the Lua tests in Node (fengari, Lua 5.3) and again under real Lua 5.1, the controller's version, when `lua5.1` is installed (`apt-get install lua5.1`). Lua 5.3 accepts things 5.1 refuses, so the 5.1 run matters.
 
 The build writes `dist/intelligent_occupancy.c4z` and a standalone copy of the page in `dist/pages/`.
 
