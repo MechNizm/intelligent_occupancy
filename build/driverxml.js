@@ -77,8 +77,15 @@ ${d.tabs.map(t => `      <tab file="${esc(t.file)}" name="${esc(t.name)}"/>`).jo
 const FOLDER = "intelligent_occupancy";
 const EVENTS = [];   // phase 2 adds Mode Changed, Room Occupied ... (append only)
 
+// Composer refuses a driver with two properties of the same name (labels count too): check it here
+function uniqueNames(d) {
+  const seen = new Set();
+  for (const p of d.properties) { if (seen.has(p.name)) throw new Error(`driver.xml: two properties named "${p.name}"`); seen.add(p.name); }
+  return d;
+}
+
 function mainDriver(meta) {
-  return deviceXml({
+  return deviceXml(uniqueNames({
     ...meta, name: "Intelligent Occupancy", model: "Intelligent Occupancy", manufacturer: "MechNizm Creative Studios",
     // the driver's own Navigator button opens the plan read-only (the live view): touchscreens and the app use
     // the Navigator bridge, so this works at home and away
@@ -99,7 +106,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
     </connection>`,
     tabs: [{ file: "setup.html", name: "Setup" }],
     properties: [
-      P.label("Devices"),
+      P.label("Lights and Sensors"),
       P.devices("Lights", ["light_v2.c4i", "light.c4i"], true),
       P.devices("Motion Sensors", ["contactsingle_motionsensor_c4.c4i"], true),
       P.ro("Devices", "Looking for lights and motion sensors"),
@@ -111,7 +118,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
     ],
     actions: [{ label: "Look for devices again", name: "REFRESH_DEVICES" }, { label: "Write the setup checks to the Lua log", name: "CHECK_SETUP" }],
     events: EVENTS,
-  });
+  }));
 }
 
 module.exports = { mainDriver, FOLDER };

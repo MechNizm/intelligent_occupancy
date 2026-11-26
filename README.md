@@ -6,7 +6,7 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 This folder is self-contained (its own `package.json`, build, tests and pages), so it can move to its own repository as it is. It started from the battery-c4 template: `lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/` came from there, with the command prefix changed to `IO_`.
 
-## Phase 1 (this version, 0.1.0)
+## Phase 1 (this version, 0.1.1)
 
 - **Setup tab** (Composer): floors, rooms (rectangles or any shape), doors, archways and stairs, a background picture per floor, and lights and motion sensors placed on the plan. Undo and redo, snap to grid, zoom and pan.
 - **Devices** found in the project (`C4:GetDevices`, or `GetDevicesByC4iName` on older systems) plus the **Lights** and **Motion Sensors** properties. Their level and state variables are watched with variable listeners (read again every 5 minutes) and shown live on the plan.
