@@ -17,6 +17,15 @@ export function settleDevice(fp, d) {
 }
 export function settleAll(fp) { for (const d of fp.devices) settleDevice(fp, d); return fp; }
 
+// take a corner out of a room (a room keeps at least three). Returns false when it can't.
+export function removeCorner(edit, fp, roomId, i, notice) {
+  const room = fp.rooms.find(r => r.id === roomId);
+  if (!room || i == null || i >= room.points.length) return false;
+  if (room.points.length <= 3) { notice("A room needs at least three corners. Delete the room instead, if it isn't wanted."); return false; }
+  edit(p => { const r = p.rooms.find(x => x.id === roomId); r.points.splice(i, 1); settleAll(p); });
+  return true;
+}
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit }) {
@@ -26,6 +35,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
   const [draft, setDraft] = useState(null);     // room being drawn: { kind: rect|poly, pts, cur }
   const [hover, setHover] = useState(null);     // pointer position (m), for the poly preview and the readout
   const drag = useRef(null);
+  const lastCorner = useRef(null);
   const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
   const rooms = fp.rooms.filter(r => r.floor === floor.id);
   const openings = fp.openings.filter(o => o.floor === floor.id);
@@ -145,12 +155,12 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     if (typeof tool === "object" && tool.place) { placeDevice(tool.place, [sn(pt[0]), sn(pt[1])]); return; }
     // select tool on something
     if (target.kind === "vertex") {
-      const room = fp.rooms.find(r => r.id === target.room);
-      if (e.shiftKey || e.altKey) {
-        if (room.points.length > 3) edit(p => { const r = p.rooms.find(x => x.id === target.room); r.points.splice(target.i, 1); settleAll(p); });
-        else onNotice("A room needs at least three corners.");
-        return;
-      }
+      const again = lastCorner.current && lastCorner.current.room === target.room && lastCorner.current.i === target.i && Date.now() - lastCorner.current.t < 450;
+      lastCorner.current = { room: target.room, i: target.i, t: Date.now() };
+      // a double-click on a corner removes it (handled here: the plan holds the pointer while a corner is pressed)
+      if (again) { lastCorner.current = null; if (removeCorner(edit, fp, target.room, target.i, onNotice)) setSel({ kind: "room", id: target.room }); return; }
+      if (e.shiftKey || e.altKey) { if (removeCorner(edit, fp, target.room, target.i, onNotice)) setSel({ kind: "room", id: target.room }); return; }
+      setSel({ kind: "room", id: target.room, corner: target.i });   // selected: Delete or Remove corner takes it out
       begin(); drag.current = { kind: "vertex", room: target.room, i: target.i };
       return;
     }
@@ -158,6 +168,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       begin();
       const s = [sn(pt[0]), sn(pt[1])];
       preview(p => { p.rooms.find(x => x.id === target.room).points.splice(target.i + 1, 0, s); });
+      setSel({ kind: "room", id: target.room, corner: target.i + 1 });
       drag.current = { kind: "vertex", room: target.room, i: target.i + 1 };
       return;
     }
@@ -369,8 +380,9 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
           return <g key={i}>
             <circle cx={(p[0] + q[0]) / 2} cy={(p[1] + q[1]) / 2} r={4 * px} className="handle mid" strokeWidth={1.2 * px}
               onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mid", room: selRoom.id, i }); }}><title>Drag to add a corner</title></circle>
-            <circle cx={p[0]} cy={p[1]} r={6 * px} className="handle" strokeWidth={1.5 * px}
-              onPointerDown={e => { e.stopPropagation(); down(e, { kind: "vertex", room: selRoom.id, i }); }}><title>Drag to move this corner; Shift-click to remove it</title></circle>
+            <circle cx={p[0]} cy={p[1]} r={(sel.corner === i ? 7.5 : 6) * px} className={"handle" + (sel.corner === i ? " corner-sel" : "")} strokeWidth={1.5 * px}
+              onPointerDown={e => { e.stopPropagation(); down(e, { kind: "vertex", room: selRoom.id, i }); }}>
+              <title>Drag to move this corner. Double-click it, or select it and press Delete, to remove it</title></circle>
           </g>;
         })}
       </g>}

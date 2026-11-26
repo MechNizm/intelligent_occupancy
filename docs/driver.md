@@ -22,7 +22,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 
 | Page | What it's for |
 | --- | --- |
-| Floorplan | Draw floors, rooms, openings; place lights and sensors; see them live. Ctrl+Z undoes, Ctrl+S saves. |
+| Floorplan | Draw floors, rooms, openings; place lights and sensors; see them live. Hover over a tool to see what it does. To remove a room's corner, double-click it, or click it and press Delete (or Remove corner on the right). Ctrl+Z undoes, Ctrl+S saves. |
 | Rooms | Every room with its lights, sensors and openings. Manual only and Not connected are set here or on the plan. |
 | Devices | What the driver found, the variables it watches, and where each device is on the plan. |
 | Checks | What must be right before Record mode can start. |

@@ -8,7 +8,7 @@ import "../shared/ui.css";
 import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
-import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth } from "./plan.jsx";
+import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner } from "./plan.jsx";
 import { coveredRooms, newId, round, snapTo, splitPolygon } from "./geom.js";
 import { findRooms } from "./autorooms.js";
 import "./setup.css";
@@ -124,7 +124,13 @@ function App() {
       if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
       if (section !== "plan" || mod) return;
-      if ((e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); remove(sel); return; }
+      if ((e.key === "Delete" || e.key === "Backspace") && sel) {
+        e.preventDefault();
+        // a selected corner goes on its own; otherwise the room, opening or device
+        if (sel.kind === "room" && sel.corner != null) { if (removeCorner(edit, fpRef.current, sel.id, sel.corner, t => say(t))) setSel({ kind: "room", id: sel.id }); }
+        else remove(sel);
+        return;
+      }
       const t = { v: "select", r: "rect", p: "poly", d: "opening", h: "pan", m: "measure" }[e.key.toLowerCase()];
       if (t) setTool(t);
     };
@@ -196,9 +202,9 @@ function App() {
           {data.mode === "Record" && <span className="pill ok" title="Changes to the plan are used for learning as soon as they're saved">Recording</span>}
         </div>
         <div className="row">
-          <button type="button" className="btn small" onClick={undo} disabled={!past.current.length} title="Undo (Ctrl+Z)">Undo</button>
-          <button type="button" className="btn small" onClick={redo} disabled={!future.current.length} title="Redo (Ctrl+Shift+Z)">Redo</button>
-          <button type="button" className="btn primary" onClick={() => save()} disabled={busy || !dirty}>Save</button>
+          <button type="button" className="btn small" onClick={undo} disabled={!past.current.length} data-tip="Undo the last change  ·  Ctrl+Z">Undo</button>
+          <button type="button" className="btn small" onClick={redo} disabled={!future.current.length} data-tip="Redo  ·  Ctrl+Shift+Z">Redo</button>
+          <button type="button" className="btn primary" onClick={() => save()} disabled={busy || !dirty} data-tip="Save the floorplan to the driver  ·  Ctrl+S">Save</button>
         </div>
       </header>
       {arr(data.issues).map((t, i) => <div key={i} className="banner bad">{t}</div>)}
@@ -269,6 +275,15 @@ function Sheet({ children, onClose }) {
 // Floorplan
 // ---------------------------------------------------------------------------------------------------------
 const TOOLS = [["select", "Select", "V"], ["rect", "Room", "R"], ["poly", "Room shape", "P"], ["opening", "Door or stairs", "D"], ["pan", "Move view", "H"], ["measure", "Set the scale", "M"]];
+// what each tool does, for its tooltip
+const TOOL_TIPS = {
+  select: "Click a room, door, light or sensor to change it on the right. Drag to move it. On a selected room, drag a corner to reshape it, or double-click a corner to remove it.",
+  rect: "Drag across the floor to draw a rectangular room.",
+  poly: "Click each corner of an L-shaped or angled room. Click the first corner again, double-click or press Enter to finish.",
+  opening: "Click the wall between two rooms to add a door. On an outside edge it becomes stairs to another floor.",
+  pan: "Drag to move around the plan. The mouse wheel zooms in and out.",
+  measure: "Click both ends of a wall you know the length of (or drag along it), then type its real length. The picture is resized to match.",
+};
 function ToolIcon({ id }) {
   const st = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
   const d = { select: "M6 4l12 7-5 1.5L10.5 18z", rect: "M4 6h16v12H4z", poly: "M4 5h9v6h7v8H4z", opening: "M4 12h4M16 12h4M8 12a4 4 0 018 0", pan: "M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5",
@@ -320,15 +335,16 @@ function PlanSection(props) {
       {fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => { setFloorId(f.id); setSel(null); }}>{f.name}</button>)}
       {fp.floors.length < 8 && <button type="button" className="add" onClick={addFloor} title="Add a floor">+ Floor</button>}
       <span className="grow" />
-      <button type="button" className="btn small" aria-pressed={showCard} title="Add, change or remove this floor's floorplan picture"
+      <button type="button" className="btn small" aria-pressed={showCard} data-tip="Add, change or remove this floor's floorplan picture, set its scale, or find the rooms in it."
         onClick={() => { setTool("select"); setCard(c => ({ ...c, [floor.id]: showCard ? "closed" : "open" })); }}>Picture</button>
-      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1 / 1.25 }))} aria-label="Zoom out">−</button>
-      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new Event("io-fit"))}>Fit</button>
-      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1.25 }))} aria-label="Zoom in">+</button>
+      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1 / 1.25 }))} aria-label="Zoom out" data-tip="Zoom out (or the mouse wheel)">−</button>
+      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new Event("io-fit"))} data-tip="Show the whole floor">Fit</button>
+      <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1.25 }))} aria-label="Zoom in" data-tip="Zoom in (or the mouse wheel)">+</button>
     </div>
     <div className="plan-body">
       <div className="tools" role="toolbar" aria-label="Drawing tools">
-        {TOOLS.map(([id, label, key]) => <button key={id} type="button" aria-pressed={tool === id} onClick={() => setTool(id)} title={`${label} (${key})`}>
+        {TOOLS.map(([id, label, key]) => <button key={id} type="button" aria-pressed={tool === id} onClick={() => setTool(id)} aria-label={`${label} (${key})`} data-tool={id}
+          data-tip={`${label}  ·  key ${key}\n${TOOL_TIPS[id]}`} data-tip-side="right">
           <ToolIcon id={id} /><span>{label}</span></button>)}
       </div>
       <div className="plan-stage">
@@ -441,7 +457,13 @@ function Inspector(props) {
         <dt>Covered by</dt><dd>{sensors.length ? sensors.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "No sensor"}</dd>
         <dt>Openings</dt><dd>{doors.length ? doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }).join(", ") : "None"}</dd>
       </dl>
-      <p className="hint">Drag the room to move it with its lights and sensors. Drag a corner to reshape it, drag a small dot to add a corner, Shift-click a corner to remove it.</p>
+      {sel.corner != null && sel.corner < r.points.length && <div className="livebox">
+        <span>Corner {sel.corner + 1} of {r.points.length} selected</span>
+        <button type="button" className="btn small danger" disabled={r.points.length <= 3}
+          onClick={() => { if (removeCorner(edit, fp, r.id, sel.corner, t => props.say(t))) setSel({ kind: "room", id: r.id }); }}>Remove corner</button>
+        {r.points.length <= 3 && <small className="muted">A room needs at least three corners.</small>}
+      </div>}
+      <p className="hint">Drag the room to move it with its lights and sensors. Drag a corner to reshape it, or drag a small dot between corners to add one. To remove a corner, double-click it, or click it and press Delete.</p>
       <div className="row"><button type="button" className="btn small" onClick={() => props.setTool({ split: r.id })}>Split room…</button>
         <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete room</button></div>
     </div>;
