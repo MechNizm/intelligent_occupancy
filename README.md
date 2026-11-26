@@ -4,7 +4,7 @@ Copyright 2026 MechNizm Creative Studios.
 
 A Control4 DriverWorks driver that learns how a household moves through the home, then lights the way ahead and turns lights off in empty rooms. The spec is the Claude Doc "Intelligent Occupancy: Driver Spec".
 
-This folder is self-contained (its own `package.json`, build, tests and pages), so it can move to its own repository as it is. It started from the battery-c4 template: `lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/` came from there, with the command prefix changed to `IO_`.
+It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
 ## Phase 1 (this version, 0.1.1)
 
