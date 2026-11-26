@@ -310,11 +310,17 @@ function PlanSection(props) {
   }
   // the side panel shows what was just selected (it can still be switched back to Devices)
   useEffect(() => { if (sel) setSide("inspect"); }, [sel && sel.kind, sel && sel.id]);
+  // the floorplan picture card: shown by itself on an empty floor (until closed), and again from Picture
+  const [card, setCard] = useState({});
+  const empty = !images[floor.id] && !fp.rooms.some(r => r.floor === floor.id);
+  const showCard = tool === "select" && (card[floor.id] === "open" || (empty && card[floor.id] !== "closed"));
   return <div className="plan-section">
     <div className="floors" role="tablist">
       {fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => { setFloorId(f.id); setSel(null); }}>{f.name}</button>)}
       {fp.floors.length < 8 && <button type="button" className="add" onClick={addFloor} title="Add a floor">+ Floor</button>}
       <span className="grow" />
+      <button type="button" className="btn small" aria-pressed={showCard} title="Add, change or remove this floor's floorplan picture"
+        onClick={() => { setTool("select"); setCard(c => ({ ...c, [floor.id]: showCard ? "closed" : "open" })); }}>Picture</button>
       <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1 / 1.25 }))} aria-label="Zoom out">−</button>
       <button type="button" className="btn small" onClick={() => window.dispatchEvent(new Event("io-fit"))}>Fit</button>
       <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1.25 }))} aria-label="Zoom in">+</button>
@@ -328,11 +334,9 @@ function PlanSection(props) {
         <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
           onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} />
-        {!images[floor.id] && !fp.rooms.some(r => r.floor === floor.id) && tool === "select" && <div className="empty-start">
-          <h3>Start {floor.name}</h3>
-          <p>Add a picture of the floorplan and the driver can find the rooms and doorways in it for you to check. Or draw the rooms yourself with the tools on the left.</p>
-          <button type="button" className="btn primary" onClick={() => { setSel(null); setSide("inspect"); setTimeout(() => window.dispatchEvent(new Event("io-pick-picture")), 50); }}>Add a floorplan picture</button>
-        </div>}
+        {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}
+          go={(ev, after) => { setCard(c => ({ ...c, [floor.id]: "closed" })); setSel(null); setSide("inspect"); setTimeout(() => { if (ev) window.dispatchEvent(new Event(ev)); if (after) after(); }, 50); }}
+          measure={() => { setCard(c => ({ ...c, [floor.id]: "closed" })); setTool("measure"); }} />}
       </div>
       <div className="side">
         <div className="subtabs" role="tablist">
@@ -345,6 +349,38 @@ function PlanSection(props) {
   </div>;
 }
 
+
+// Start a floor from a picture, or change the picture it has. Closing it (or Esc) leaves the floor to draw by hand.
+function PictureCard({ floor, image, close, go, measure }) {
+  const [sure, setSure] = useState(false);
+  useEffect(() => { const k = e => e.key === "Escape" && close(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+  const findRooms = () => go(null, () => { const el = document.querySelector(".findrooms"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  return <div className="empty-start" role="dialog" aria-label={`Floorplan picture for ${floor.name}`}>
+    <button type="button" className="card-close" onClick={close} aria-label="Close" title="Close (Esc)">×</button>
+    {image ? <>
+      <h3>{floor.name}: floorplan picture</h3>
+      <img src={image} alt="" className="card-thumb" />
+      <p>Replace or remove the picture, set its scale from a wall you know, or find the rooms in it again.</p>
+      <div className="row">
+        <button type="button" className="btn primary small" onClick={() => go("io-pick-picture")}>Replace picture</button>
+        <button type="button" className="btn small" onClick={measure}>Set the scale</button>
+        <button type="button" className="btn small" onClick={findRooms}>Find rooms…</button>
+        <button type="button" className="btn small danger" onClick={() => setSure(true)}>Remove picture…</button>
+      </div>
+      {sure && <div className="row confirm"><span>Remove the picture from the controller? The rooms stay. This can't be undone.</span>
+        <button type="button" className="btn small" onClick={() => setSure(false)}>Keep it</button>
+        <button type="button" className="btn small danger" onClick={() => go("io-drop-picture")}>Remove</button></div>}
+    </> : <>
+      <h3>Start {floor.name}</h3>
+      <p>Add a picture of the floorplan and the driver can find the rooms and doorways in it for you to check. Or draw the rooms yourself with the tools on the left.</p>
+      <div className="row">
+        <button type="button" className="btn primary" onClick={() => go("io-pick-picture")}>Add a floorplan picture</button>
+        <button type="button" className="btn" onClick={close}>Draw it myself</button>
+      </div>
+    </>}
+    <small className="muted">The Picture button above the plan opens this again.</small>
+  </div>;
+}
 
 function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel, floor, setFloorId, now }) {
   const placed = new Map(fp.devices.map(d => [devKey(d), d]));
@@ -475,6 +511,9 @@ function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, s
   const file = useRef(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { const f = () => file.current && file.current.click(); window.addEventListener("io-pick-picture", f); return () => window.removeEventListener("io-pick-picture", f); }, []);
+  const dropRef = useRef(null);
+  dropRef.current = () => drop();
+  useEffect(() => { const f = () => dropRef.current(); window.addEventListener("io-drop-picture", f); return () => window.removeEventListener("io-drop-picture", f); }, []);
   async function pick(e) {
     const f = e.target.files && e.target.files[0];
     e.target.value = "";
@@ -493,6 +532,7 @@ function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, s
     try { await api(`/api/floorplan/image?floor=${encodeURIComponent(floor.id)}`, { method: "PUT", body: { data: "" } }); } catch (x) {}
     setImages(m => { const n = { ...m }; delete n[floor.id]; return n; });
     set(x => { x.image = { ...x.image, on: false }; });
+    say("Picture removed. The rooms drawn over it stay.");
   }
   const rooms = fp.rooms.filter(r => r.floor === floor.id).length;
   function del() {
