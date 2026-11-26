@@ -8,7 +8,10 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 
 1. Add the driver to the project.
 2. Open the driver's **Setup** tab. The driver looks for the project's lights and motion sensors by itself. If one is missing, add it to the **Lights** or **Motion Sensors** property, and it appears on the Setup tab.
-3. On the **Floorplan**, draw each room: **Room** drags out a rectangle, **Room shape** places corners one click at a time. Name each room and choose its type.
+3. On the **Floorplan**, start from a picture of the plan, or draw it:
+    - **From a picture:** press **Add a floorplan picture** (or Add picture on the Floor panel). Use **Set the scale**: click both ends of a wall you know the length of and type its length. Then press **Find rooms**: the driver traces the rooms and doorways in the picture and adds them as ordinary rooms, which you then name, reshape or delete. Undo takes them all away again.
+    - **By hand:** **Room** drags out a rectangle, **Room shape** places corners one click at a time.
+    - Name each room and choose its type. **Split room** (on a selected room) cuts a room in two along a line and puts an archway between the halves, for an open-plan area or an archway the picture joined up.
 4. Add the doors, archways and stairs between rooms with **Door or stairs**: click on the wall between two rooms. A click on a room's edge with no room beside it makes stairs; choose the room they lead to on the right.
 5. Drag each light and motion sensor from the **Devices** list onto the plan, or press **Place** and click where it is. Set each sensor's range (and its field of view, if it only looks one way); the rooms it covers are worked out from that.
 6. Walk around the home. Each sensor lights up on the plan when it sees you, and lights glow at their level.
@@ -25,7 +28,9 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 | Settings | Snap to the grid, Debug level. |
 | Backup | Download or restore a backup (floorplan, pictures, settings); go back to the save before the last one. |
 
-A background picture (a photo or export of the real plan) can be added to each floor to trace over. It is shrunk to 1600 pixels and saved on the controller.
+A background picture (a photo or export of the real plan) can be added to each floor. It is shrunk to 1600 pixels and saved on the controller.
+
+**Find rooms** works best on a plain plan with dark walls. Its settings: **Widest doorway to close** (0.8 m): gaps up to this wide are doorways; wider openings join rooms together (split them afterwards), and a hall narrower than this is lost. **Ignore thin lines** drops furniture, dimensions and hatching drawn in thin lines. **Square up corners** makes walls within 12 degrees of level or upright exactly so.
 
 ## Checks before Record
 

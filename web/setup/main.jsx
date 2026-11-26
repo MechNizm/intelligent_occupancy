@@ -8,7 +8,8 @@ import "../shared/ui.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
 import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice } from "./plan.jsx";
-import { coveredRooms, newId } from "./geom.js";
+import { coveredRooms, newId, round, snapTo, splitPolygon } from "./geom.js";
+import { findRooms } from "./autorooms.js";
 import "./setup.css";
 
 applyTheme();
@@ -123,7 +124,7 @@ function App() {
       if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
       if (section !== "plan" || mod) return;
       if ((e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); remove(sel); return; }
-      const t = { v: "select", r: "rect", p: "poly", d: "opening", h: "pan" }[e.key.toLowerCase()];
+      const t = { v: "select", r: "rect", p: "poly", d: "opening", h: "pan", m: "measure" }[e.key.toLowerCase()];
       if (t) setTool(t);
     };
     const leave = e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
@@ -177,7 +178,7 @@ function App() {
   for (const d of arr(data.devices)) devices[devKey(d)] = d;
   const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
   const now = Date.now() / 1000 + clockOffset.current;
-  const ctx = { fp, edit, devices, live, floor, sel, setSel, setSection, setFloorId, setTool, images, setImages, say, now, data, checks, setSheet };
+  const ctx = { fp, edit, devices, live, floor, sel, setSel, setSection, setFloorId, setTool, images, setImages, say, now, data, checks, setSheet, setSide };
 
   return <div className="std app">
     <aside className="nav">
@@ -226,6 +227,7 @@ function App() {
         <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button><button className="btn danger" type="button" onClick={revert}>Go back</button></div>
       </>}
       {sheet.kind === "restore" && sheet.node}
+      {sheet.kind === "measure" && <MeasureSheet {...sheet} fp={fp} edit={edit} close={() => setSheet(null)} say={say} />}
       {sheet.kind === "delete-floor" && sheet.node}
     </Sheet>}
   </div>;
@@ -264,10 +266,11 @@ function Sheet({ children, onClose }) {
 // ---------------------------------------------------------------------------------------------------------
 // Floorplan
 // ---------------------------------------------------------------------------------------------------------
-const TOOLS = [["select", "Select", "V"], ["rect", "Room", "R"], ["poly", "Room shape", "P"], ["opening", "Door or stairs", "D"], ["pan", "Move view", "H"]];
+const TOOLS = [["select", "Select", "V"], ["rect", "Room", "R"], ["poly", "Room shape", "P"], ["opening", "Door or stairs", "D"], ["pan", "Move view", "H"], ["measure", "Set the scale", "M"]];
 function ToolIcon({ id }) {
   const st = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
-  const d = { select: "M6 4l12 7-5 1.5L10.5 18z", rect: "M4 6h16v12H4z", poly: "M4 5h9v6h7v8H4z", opening: "M4 12h4M16 12h4M8 12a4 4 0 018 0", pan: "M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" }[id];
+  const d = { select: "M6 4l12 7-5 1.5L10.5 18z", rect: "M4 6h16v12H4z", poly: "M4 5h9v6h7v8H4z", opening: "M4 12h4M16 12h4M8 12a4 4 0 018 0", pan: "M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5",
+    measure: "M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2" }[id];
   return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={d} {...st} /></svg>;
 }
 
@@ -278,6 +281,31 @@ function PlanSection(props) {
     const n = fp.floors.length;
     edit(p => { p.floors.push({ id, name: ["Ground", "First", "Second", "Third", "Basement", "Outside", "Attic", "Floor 8"][n] || `Floor ${n + 1}`, w: floor.w, h: floor.h, image: { on: false, opacity: 0.5, x: 0, y: 0, w: floor.w, h: floor.h } }); });
     setFloorId(id); setSel(null);
+  }
+  // cut a room in two along a line; the original keeps its id (and later its learning), the new half gets an archway to it
+  function split(roomId, a, b) {
+    const r = fp.rooms.find(x => x.id === roomId);
+    if (!r) return;
+    const dx = b[0] - a[0], dy = b[1] - a[1], k = 1000;   // the line runs on across the whole room
+    const cut = splitPolygon(r.points, [a[0] - dx * k, a[1] - dy * k], [b[0] + dx * k, b[1] + dy * k]);
+    if (!cut) { say("That line doesn't cut the room in two. Click on one wall, then the wall opposite.", true); return; }
+    const [one, two, [c0, c1]] = cut;
+    const id = newId("r");
+    let name = `${r.name} 2`, i = 2;
+    while (fp.rooms.some(x => x.name === name)) name = `${r.name} ${++i}`;
+    const dist = (o, h) => Math.min(...h.map((q, j) => { const n = h[(j + 1) % h.length], ex = n[0] - q[0], ey = n[1] - q[1];
+      const t = Math.max(0, Math.min(1, ((o.x - q[0]) * ex + (o.y - q[1]) * ey) / ((ex * ex + ey * ey) || 1))); return Math.hypot(o.x - q[0] - t * ex, o.y - q[1] - t * ey); }));
+    edit(p => {
+      const x = p.rooms.find(y => y.id === roomId);
+      x.points = one;
+      p.rooms.push({ ...JSON.parse(JSON.stringify(x)), id, name, points: two, color: ROOM_COLORS[(ROOM_COLORS.indexOf(x.color) + 3) % ROOM_COLORS.length] });
+      // openings to other rooms go with whichever half they now touch
+      for (const o of p.openings) if (o.rooms.includes(roomId) && dist(o, two) < dist(o, one)) o.rooms = o.rooms.map(y => (y === roomId ? id : y));
+      p.openings.push({ id: newId("o"), type: "arch", floor: x.floor, x: round((c0[0] + c1[0]) / 2), y: round((c0[1] + c1[1]) / 2), rooms: [roomId, id] });
+      settleAll(p);
+    });
+    setSel({ kind: "room", id });
+    say(`Split in two: ${r.name} and ${name}, with an archway between them. Change it to a door, or move it, if that's wrong.`);
   }
   // the side panel shows what was just selected (it can still be switched back to Devices)
   useEffect(() => { if (sel) setSide("inspect"); }, [sel && sel.kind, sel && sel.id]);
@@ -295,8 +323,16 @@ function PlanSection(props) {
         {TOOLS.map(([id, label, key]) => <button key={id} type="button" aria-pressed={tool === id} onClick={() => setTool(id)} title={`${label} (${key})`}>
           <ToolIcon id={id} /><span>{label}</span></button>)}
       </div>
-      <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
-        edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)} />
+      <div className="plan-stage">
+        <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
+          edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
+          onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} />
+        {!images[floor.id] && !fp.rooms.some(r => r.floor === floor.id) && tool === "select" && <div className="empty-start">
+          <h3>Start {floor.name}</h3>
+          <p>Add a picture of the floorplan and the driver can find the rooms and doorways in it for you to check. Or draw the rooms yourself with the tools on the left.</p>
+          <button type="button" className="btn primary" onClick={() => { setSel(null); setSide("inspect"); setTimeout(() => window.dispatchEvent(new Event("io-pick-picture")), 50); }}>Add a floorplan picture</button>
+        </div>}
+      </div>
       <div className="side">
         <div className="subtabs" role="tablist">
           <button type="button" role="tab" aria-selected={side === "devices"} onClick={() => setSide("devices")}>Devices</button>
@@ -368,7 +404,8 @@ function Inspector(props) {
         <dt>Openings</dt><dd>{doors.length ? doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }).join(", ") : "None"}</dd>
       </dl>
       <p className="hint">Drag the room to move it with its lights and sensors. Drag a corner to reshape it, drag a small dot to add a corner, Shift-click a corner to remove it.</p>
-      <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete room</button>
+      <div className="row"><button type="button" className="btn small" onClick={() => props.setTool({ split: r.id })}>Split room…</button>
+        <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete room</button></div>
     </div>;
   }
   if (sel.kind === "opening") {
@@ -431,11 +468,12 @@ function Inspector(props) {
   return <FloorInspector {...props} />;
 }
 
-function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, setSheet }) {
+function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, setSheet, setTool }) {
   const set = fn => edit(p => fn(p.floors.find(f => f.id === floor.id)));
   const im = floor.image || {};
   const file = useRef(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { const f = () => file.current && file.current.click(); window.addEventListener("io-pick-picture", f); return () => window.removeEventListener("io-pick-picture", f); }, []);
   async function pick(e) {
     const f = e.target.files && e.target.files[0];
     e.target.value = "";
@@ -446,8 +484,8 @@ function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, s
       await api(`/api/floorplan/image?floor=${encodeURIComponent(floor.id)}`, { method: "PUT", body: { data: url } });
       setImages(m => ({ ...m, [floor.id]: url }));
       const ratio = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i.height / i.width); i.src = url; });
-      set(x => { x.image = { on: true, opacity: 0.5, x: 0, y: 0, w: x.w, h: Math.round(x.w * ratio * 100) / 100 }; });
-      say("Picture added. Size it to the plan below, then save.");
+      set(x => { x.image = { on: true, opacity: 0.5, x: 0, y: 0, w: x.w, h: Math.round(x.w * ratio * 100) / 100 }; x.h = Math.max(x.h, Math.ceil(x.w * ratio)); });
+      say("Picture added. Now use Set the scale on one wall you know the length of, then Find rooms.");
     } catch (x) { say("Couldn't add the picture: " + x.message, true); } finally { setBusy(false); }
   }
   async function drop() {
@@ -490,7 +528,9 @@ function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, s
         <Field label="Left, top (m)"><span className="row tight"><input type="number" step="0.1" value={im.x} onChange={e => set(x => { x.image.x = Number(e.target.value) || 0; })} />
           <input type="number" step="0.1" value={im.y} onChange={e => set(x => { x.image.y = Number(e.target.value) || 0; })} /></span></Field>
       </div>
-      <small className="muted">Measure one wall you know on the picture and set the width so it matches the grid (1 m squares).</small>
+      <button type="button" className="btn small" onClick={() => setTool("measure")}>Set the scale from a wall…</button>
+      <small className="muted">Click both ends of a wall you know the length of, and type its length. The picture (and anything already drawn on it) is resized to match.</small>
+      <FindRooms fp={fp} edit={edit} floor={floor} image={images[floor.id]} say={say} />
     </>}
     <Field label="Grid">
       <select value={fp.grid} onChange={e => edit(p => { p.grid = Number(e.target.value); })}>
@@ -498,6 +538,107 @@ function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, s
       </select></Field>
     {fp.floors.length > 1 && <button type="button" className="btn danger small" onClick={del}>Delete this floor</button>}
   </div>;
+}
+
+// The rooms and doorways the driver can see in the floor's picture, added as ordinary rooms to check and edit
+function FindRooms({ fp, edit, floor, image, say }) {
+  const [door, setDoor] = useState(0.8);
+  const [thin, setThin] = useState(true);
+  const [square, setSquare] = useState(true);
+  const [replace, setReplace] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const existing = fp.rooms.filter(r => r.floor === floor.id).length;
+  async function run() {
+    setBusy(true);
+    try {
+      const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error("The picture couldn't be read")); i.src = image; });
+      // work at about 1.5 cm a pixel (no more than 1400 pixels across), so walls are a few pixels thick
+      const im = floor.image;
+      const scale = Math.min(1, 1400 / img.width, (im.w / 0.015) / img.width);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      const px = g.getImageData(0, 0, c.width, c.height);
+      const kx = im.w / c.width, ky = im.h / c.height;
+      await new Promise(r => setTimeout(r, 30));   // let "Finding…" show
+      const found = findRooms(px, { mPerPx: (kx + ky) / 2, door, thin, square });
+      if (!found.rooms.length) { say("No rooms found. Check the scale, or try a wider doorway or Ignore thin lines off.", true); return; }
+      const g2 = fp.grid || 0.25, fine = Math.min(0.05, g2);
+      const toM = ([x, y]) => [round(snapTo(im.x + x * kx, fine)), round(snapTo(im.y + y * ky, fine))];
+      edit(p => {
+        if (replace) {
+          const gone = new Set(p.rooms.filter(r => r.floor === floor.id).map(r => r.id));
+          p.rooms = p.rooms.filter(r => !gone.has(r.id));
+          p.openings = p.openings.filter(o => !o.rooms.some(x => gone.has(x)));
+        }
+        let n = p.rooms.length;
+        const ids = found.rooms.map(() => newId("r"));
+        found.rooms.forEach((r, k) => {
+          let name; do { n++; name = `Room ${n}`; } while (p.rooms.some(x => x.name === name));
+          p.rooms.push({ id: ids[k], floor: floor.id, name, type: "other", color: ROOM_COLORS[p.rooms.length % ROOM_COLORS.length], points: r.points.map(toM), manual_only: false, island_ok: false });
+        });
+        for (const o of found.openings) {
+          const [x, y] = toM([o.x, o.y]);
+          p.openings.push({ id: newId("o"), type: o.width > 1.4 ? "arch" : "door", floor: floor.id, x, y, rooms: [ids[o.a], ids[o.b]] });
+        }
+        settleAll(p);
+      });
+      say(`Found ${found.rooms.length} room${found.rooms.length === 1 ? "" : "s"} and ${found.openings.length} doorway${found.openings.length === 1 ? "" : "s"}. Name them and check their shapes; Undo takes them all away.`);
+    } catch (e) { say("Couldn't look for rooms: " + e.message, true); } finally { setBusy(false); }
+  }
+  return <div className="findrooms">
+    <h3>Find rooms in the picture</h3>
+    <p className="hint">Works best on a plain plan with dark walls. Set the scale first. Gaps up to the width below are treated as doorways; wider openings join rooms together (use Split room on the result), and a hall narrower than it is lost.</p>
+    <Field label="Widest doorway to close (m)"><input type="number" min="0.5" max="2.5" step="0.1" value={door} onChange={e => setDoor(Math.max(0.5, Math.min(2.5, Number(e.target.value) || 0.8)))} /></Field>
+    <Check label="Ignore thin lines" checked={thin} onChange={setThin} hint="Furniture, dimensions and hatching drawn in thin lines." />
+    <Check label="Square up corners" checked={square} onChange={setSquare} hint="Walls within 12° of level or upright are made exactly so." />
+    {existing > 0 && <Check label={`Replace the ${existing} room${existing === 1 ? "" : "s"} already on ${floor.name}`} checked={replace} onChange={setReplace} />}
+    <button type="button" className="btn primary small" onClick={run} disabled={busy}>{busy ? "Finding…" : "Find rooms"}</button>
+  </div>;
+}
+
+// Resize the floor's picture (and what's drawn on it) so the wall just measured is its real length
+function MeasureSheet({ a, b, floorId, fp, edit, close, say }) {
+  const onPlan = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [real, setReal] = useState(onPlan.toFixed(2));
+  const drawn = fp.rooms.some(r => r.floor === floorId) || fp.devices.some(d => d.floor === floorId);
+  const [all, setAll] = useState(drawn);
+  function apply() {
+    const f = Number(real) / onPlan;
+    if (!(f > 0.05 && f < 20)) { say("Type the wall's real length in metres.", true); return; }
+    const sx = v => round(a[0] + (v - a[0]) * f), sy = v => round(a[1] + (v - a[1]) * f);
+    edit(p => {
+      const fl = p.floors.find(x => x.id === floorId);
+      const im = fl.image;
+      im.x = sx(im.x); im.y = sy(im.y); im.w = round(im.w * f); im.h = round(im.h * f);
+      if (all) {
+        for (const r of p.rooms) if (r.floor === floorId) r.points = r.points.map(([x, y]) => [sx(x), sy(y)]);
+        for (const o of p.openings) if (o.floor === floorId) { o.x = sx(o.x); o.y = sy(o.y); }
+        for (const d of p.devices) if (d.floor === floorId) { d.x = sx(d.x); d.y = sy(d.y); }
+      }
+      // shift everything so the picture starts at the floor's corner, and make the floor big enough for it
+      const dx = Math.min(0, im.x), dy = Math.min(0, im.y);
+      if (dx || dy) {
+        im.x = round(im.x - dx); im.y = round(im.y - dy);
+        for (const r of p.rooms) if (r.floor === floorId) r.points = r.points.map(([x, y]) => [round(x - dx), round(y - dy)]);
+        for (const o of p.openings) if (o.floor === floorId) { o.x = round(o.x - dx); o.y = round(o.y - dy); }
+        for (const d of p.devices) if (d.floor === floorId) { d.x = round(d.x - dx); d.y = round(d.y - dy); }
+      }
+      fl.w = Math.min(200, Math.max(fl.w, Math.ceil(im.x + im.w)));
+      fl.h = Math.min(200, Math.max(fl.h, Math.ceil(im.y + im.h)));
+      settleAll(p);
+    });
+    close();
+    window.dispatchEvent(new Event("io-fit"));
+    say(`Scale set: the picture is now ${round(fp.floors.find(x => x.id === floorId).image.w * f).toFixed(1)} m wide.`);
+  }
+  return <>
+    <h3>How long is that wall?</h3>
+    <p className="muted">It measures {onPlan.toFixed(2)} m on the plan now. Type its real length and the picture is resized to match.</p>
+    <Field label="Real length (m)"><input type="number" min="0.1" step="0.01" value={real} autoFocus onChange={e => setReal(e.target.value)} onKeyDown={e => e.key === "Enter" && apply()} /></Field>
+    {drawn && <Check label="Resize the rooms and devices on this floor too" checked={all} onChange={setAll} hint="Leave this on if they were drawn over the picture." />}
+    <div className="row" style={{ marginTop: 12 }}><button className="btn" type="button" onClick={close}>Cancel</button><button className="btn primary" type="button" onClick={apply}>Set the scale</button></div>
+  </>;
 }
 
 // make a picture small enough for the controller: at most 1600 px wide, JPEG

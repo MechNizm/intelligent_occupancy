@@ -17,7 +17,7 @@ export function settleAll(fp) { for (const d of fp.devices) settleDevice(fp, d);
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -128,6 +128,17 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       return;
     }
     if (tool === "opening") { addOpening(pt); setTool("select"); return; }
+    if (typeof tool === "object" && tool.split) {
+      const q = [sn(pt[0]), sn(pt[1])];
+      if (draft && draft.kind === "split") { const a = draft.pts[0]; setDraft(null); setTool("select"); onSplit(tool.split, a, q); return; }
+      setDraft({ kind: "split", pts: [q], cur: q });
+      return;
+    }
+    if (tool === "measure") {
+      if (draft && draft.kind === "measure") { const a = draft.pts[0]; setDraft(null); setTool("select"); if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) > 0.05) onMeasure(a, pt); return; }
+      setDraft({ kind: "measure", pts: [pt], cur: pt });
+      return;
+    }
     if (typeof tool === "object" && tool.place) { placeDevice(tool.place, [sn(pt[0]), sn(pt[1])]); return; }
     // select tool on something
     if (target.kind === "vertex") {
@@ -156,7 +167,12 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     const pt = toWorld(e);
     setHover(pt);
     const d = drag.current;
-    if (!d) { if (draft && draft.kind === "poly") setDraft({ ...draft, cur: [sn(pt[0]), sn(pt[1])] }); return; }
+    if (!d) {
+      if (draft && draft.kind === "poly") setDraft({ ...draft, cur: [sn(pt[0]), sn(pt[1])] });
+      if (draft && draft.kind === "measure") setDraft({ ...draft, cur: pt });
+      if (draft && draft.kind === "split") setDraft({ ...draft, cur: [sn(pt[0]), sn(pt[1])] });
+      return;
+    }
     if (d.kind === "pan") { moved.current = true; setView({ ...d.v0, x: d.v0.x - (e.clientX - d.sx) / d.v0.z, y: d.v0.y - (e.clientY - d.sy) / d.v0.z }); return; }
     if (d.kind === "rect") { setDraft(x => x && { ...x, cur: [sn(pt[0]), sn(pt[1])] }); return; }
     if (d.kind === "vertex") { preview(p => { p.rooms.find(x => x.id === d.room).points[d.i] = [sn(pt[0]), sn(pt[1])]; }); return; }
@@ -330,6 +346,16 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
           <text x={(a[0] + b[0]) / 2} y={(a[1] + b[1]) / 2} fontSize={fs} textAnchor="middle" dominantBaseline="middle" className="draft-label">
             {Math.abs(b[0] - a[0]).toFixed(2)} × {Math.abs(b[1] - a[1]).toFixed(2)} m</text></g>;
       })()}
+      {draft && draft.kind === "measure" && <g className="measure">
+        <line x1={draft.pts[0][0]} y1={draft.pts[0][1]} x2={draft.cur[0]} y2={draft.cur[1]} strokeWidth={2 * px} />
+        <circle cx={draft.pts[0][0]} cy={draft.pts[0][1]} r={4 * px} />
+        <text x={(draft.pts[0][0] + draft.cur[0]) / 2} y={(draft.pts[0][1] + draft.cur[1]) / 2 - 8 * px} fontSize={fs} textAnchor="middle" className="draft-label" strokeWidth={3 * px}>
+          {Math.hypot(draft.cur[0] - draft.pts[0][0], draft.cur[1] - draft.pts[0][1]).toFixed(2)} m on the plan</text>
+      </g>}
+      {draft && draft.kind === "split" && <g className="measure">
+        <line x1={draft.pts[0][0]} y1={draft.pts[0][1]} x2={draft.cur[0]} y2={draft.cur[1]} strokeWidth={2 * px} strokeDasharray={`${6 * px} ${4 * px}`} />
+        <circle cx={draft.pts[0][0]} cy={draft.pts[0][1]} r={4 * px} />
+      </g>}
       {draft && draft.kind === "poly" && <g>
         <polyline points={[...draft.pts, draft.cur].map(p => p.join(",")).join(" ")} className="draft" fill="none" strokeWidth={2 * px} />
         {draft.pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={(i === 0 ? 6 : 4) * px} className={"handle" + (i === 0 ? " first" : "")} strokeWidth={1.5 * px} />)}
@@ -341,6 +367,8 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     </div>
     {tool === "poly" && <div className="plan-hint">Click each corner. Click the first corner, double-click or press Enter to finish. Esc cancels.</div>}
     {tool === "rect" && <div className="plan-hint">Drag across the floor to draw a rectangular room.</div>}
+    {typeof tool === "object" && tool.split && <div className="plan-hint">Click on one wall, then on the opposite wall, where the room should be cut in two. Esc cancels.</div>}
+    {tool === "measure" && <div className="plan-hint">Click both ends of a wall whose real length you know, such as an outside wall with a dimension on the drawing.</div>}
     {tool === "opening" && <div className="plan-hint">Click on the wall between two rooms. On a room's edge with no room beside it, it becomes stairs.</div>}
     {typeof tool === "object" && tool.place && <div className="plan-hint">Click where {(devices[tool.place] || {}).name || "the device"} is. Esc cancels.</div>}
   </div>;

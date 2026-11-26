@@ -6,9 +6,9 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
-## Phase 1 (this version, 0.1.2)
+## Phase 1 (this version, 0.1.3)
 
-- **Setup tab** (Composer): floors, rooms (rectangles or any shape), doors, archways and stairs, a background picture per floor, and lights and motion sensors placed on the plan. Undo and redo, snap to grid, zoom and pan.
+- **Setup tab** (Composer): floors, rooms (rectangles, any shape, or found in a floorplan picture: Set the scale, Find rooms, Split room), doors, archways and stairs, a background picture per floor, and lights and motion sensors placed on the plan. Undo and redo, snap to grid, zoom and pan.
 - **Devices** found in the project (`C4:GetDevices`, or `GetDevicesByC4iName` on older systems) plus the **Lights** and **Motion Sensors** properties. Their level and state variables are watched with variable listeners (read again every 5 minutes) and shown live on the plan.
 - **Checks** before Record: lights with no sensor, sensors that never reported, devices gone from the project, rooms cut off from the rest.
 - **Storage**: floorplan and settings each saved twice (project persist value and a file on the controller), the newer readable copy wins, an unreadable copy is never overwritten until the user saves. Undo last save. Backup and restore (floorplan, pictures, settings).
@@ -29,7 +29,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs the Lua tests in Node (fengari, Lua 5.3) and again under real Lua 5.1, the controller's version, when `lua5.1` is installed (`apt-get install lua5.1`). Lua 5.3 accepts things 5.1 refuses, so the 5.1 run matters.
+`npm test` runs the page's geometry and room-finding tests (`tests/*.test.mjs`) and the Lua tests in Node (fengari, Lua 5.3) and again under real Lua 5.1, the controller's version, when `lua5.1` is installed (`apt-get install lua5.1`). Lua 5.3 accepts things 5.1 refuses, so the 5.1 run matters.
 
 The build writes `dist/intelligent_occupancy.c4z` and a standalone copy of the page in `dist/pages/`.
 
@@ -51,7 +51,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view). `EMPT
 | `drivers/main/lib/store.lua` | Saving a document in two places and loading the newer copy |
 | `build/driverxml.js` | driver.xml: properties, actions, events (append only) |
 | `build/make_icons.py` | Draws the icons in `build/assets` (committed; the build doesn't need Python) |
-| `web/setup/` | The Setup page (React): `plan.jsx` is the canvas, `geom.js` the geometry |
+| `web/setup/` | The Setup page (React): `plan.jsx` is the canvas, `geom.js` the geometry, `autorooms.js` finds rooms and doorways in a picture |
 | `tests/` | Lua tests (`test_*.lua`, run in Node through fengari), `c4mock.lua`, the simulator |
 | `docs/driver.md` | The driver's Documentation tab |
 

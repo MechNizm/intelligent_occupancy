@@ -112,3 +112,49 @@ export function coveragePath(s, k = 1) {
 }
 
 export const newId = prefix => prefix + Math.random().toString(36).slice(2, 8);
+
+// Cut a room in two along the line through a and b. Returns [first, second, [cutStart, cutEnd]] or null when the
+// line doesn't cross the room in exactly two places.
+export function splitPolygon(pts, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  if (Math.hypot(dx, dy) < 1e-6) return null;
+  const side = p => dx * (p[1] - a[1]) - dy * (p[0] - a[0]);
+  const hits = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    const sp = side(p), sq = side(q);
+    if ((sp < 0 && sq > 0) || (sp > 0 && sq < 0)) {
+      const t = sp / (sp - sq);
+      hits.push({ i, pt: [round(p[0] + t * (q[0] - p[0])), round(p[1] + t * (q[1] - p[1]))] });
+    } else if (sp === 0 && sq !== 0) hits.push({ i: (i - 1 + pts.length) % pts.length, pt: p.slice(), at: true });
+  }
+  if (hits.length !== 2) return null;
+  const [h1, h2] = hits;
+  const walk = (from, to) => {   // from after hit `from` round to hit `to`
+    const out = [from.pt];
+    let k = (from.i + 1) % pts.length;
+    while (true) {
+      if (!(to.at && pts[k][0] === to.pt[0] && pts[k][1] === to.pt[1]) && !(from.at && pts[k][0] === from.pt[0] && pts[k][1] === from.pt[1])) out.push(pts[k]);
+      if (k === to.i) break;
+      k = (k + 1) % pts.length;
+    }
+    out.push(to.pt);
+    return out;
+  };
+  const one = tidy(walk(h1, h2)), two = tidy(walk(h2, h1));
+  if (one.length < 3 || two.length < 3 || area(one) < 0.25 || area(two) < 0.25) return null;   // a sliver of a room is no room
+  return [one, two, [h1.pt, h2.pt]];
+}
+
+// drop corners that lie on a straight line (or double back on it), and repeated points
+export function tidy(pts) {
+  let out = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.abs(p[0] - q[0]) > 1e-9 || Math.abs(p[1] - q[1]) > 1e-9; });
+  for (let changed = true; changed && out.length > 3;) {
+    changed = false;
+    for (let i = 0; i < out.length; i++) {
+      const a = out[(i - 1 + out.length) % out.length], b = out[i], c = out[(i + 1) % out.length];
+      if (Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) < 1e-9) { out.splice(i, 1); changed = true; break; }
+    }
+  }
+  return out;
+}
