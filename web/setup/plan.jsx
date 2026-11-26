@@ -137,6 +137,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     if (tool === "measure") {
       if (draft && draft.kind === "measure") { const a = draft.pts[0]; setDraft(null); setTool("select"); if (Math.hypot(pt[0] - a[0], pt[1] - a[1]) > 0.05) onMeasure(a, pt); return; }
       setDraft({ kind: "measure", pts: [pt], cur: pt });
+      drag.current = { kind: "measure", sx: e.clientX, sy: e.clientY };   // a drag to the other end works too
       return;
     }
     if (typeof tool === "object" && tool.place) { placeDevice(tool.place, [sn(pt[0]), sn(pt[1])]); return; }
@@ -175,6 +176,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     }
     if (d.kind === "pan") { moved.current = true; setView({ ...d.v0, x: d.v0.x - (e.clientX - d.sx) / d.v0.z, y: d.v0.y - (e.clientY - d.sy) / d.v0.z }); return; }
     if (d.kind === "rect") { setDraft(x => x && { ...x, cur: [sn(pt[0]), sn(pt[1])] }); return; }
+    if (d.kind === "measure") { setDraft(x => x && { ...x, cur: pt }); return; }
     if (d.kind === "vertex") { preview(p => { p.rooms.find(x => x.id === d.room).points[d.i] = [sn(pt[0]), sn(pt[1])]; }); return; }
     if (d.kind === "radius") { preview(p => { const s = p.devices.find(x => devKey(x) === d.key); s.radius = round(clamp(Math.hypot(pt[0] - s.x, pt[1] - s.y), 0.5, 30)); settleDevice(p, s); }); return; }
     if (d.kind === "dir") { preview(p => { const s = p.devices.find(x => devKey(x) === d.key); s.dir = Math.round(((Math.atan2(pt[1] - s.y, pt[0] - s.x) * 180) / Math.PI + 360) % 360); settleDevice(p, s); }); return; }
@@ -218,6 +220,15 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       if (x1 - x0 < Math.max(g, 0.3) || y1 - y0 < Math.max(g, 0.3)) { onNotice("Drag across the floor to draw a room."); return; }
       addRoom([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
       setTool("select");
+      return;
+    }
+    if (d.kind === "measure") {
+      // let go after a drag: that's the other end; a plain click waits for the second click
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8) {
+        const pt = toWorld(e), dr = draft;
+        setDraft(null); setTool("select");
+        if (dr && Math.hypot(pt[0] - dr.pts[0][0], pt[1] - dr.pts[0][1]) > 0.05) onMeasure(dr.pts[0], pt);
+      }
       return;
     }
     if (["vertex", "radius", "dir", "move"].includes(d.kind)) end();
@@ -368,7 +379,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     {tool === "poly" && <div className="plan-hint">Click each corner. Click the first corner, double-click or press Enter to finish. Esc cancels.</div>}
     {tool === "rect" && <div className="plan-hint">Drag across the floor to draw a rectangular room.</div>}
     {typeof tool === "object" && tool.split && <div className="plan-hint">Click on one wall, then on the opposite wall, where the room should be cut in two. Esc cancels.</div>}
-    {tool === "measure" && <div className="plan-hint">Click both ends of a wall whose real length you know, such as an outside wall with a dimension on the drawing.</div>}
+    {tool === "measure" && <div className="plan-hint">Click both ends of a wall whose real length you know (or drag from one end to the other), such as an outside wall with a dimension on the drawing.</div>}
     {tool === "opening" && <div className="plan-hint">Click on the wall between two rooms. On a room's edge with no room beside it, it becomes stairs.</div>}
     {typeof tool === "object" && tool.place && <div className="plan-hint">Click where {(devices[tool.place] || {}).name || "the device"} is. Esc cancels.</div>}
   </div>;
