@@ -24,6 +24,15 @@ function C4:AddVariable(n, v) mock.vars[n] = v end
 function C4:SetVariable(n, v) mock.vars[n] = v end
 function C4:DeleteVariable(n) mock.vars[n] = nil end
 function C4:FireEvent(n) mock.events[#mock.events + 1] = n end
+mock.dyn, mock.dyn_deleted = {}, {}
+function C4:AddEvent(id, name) mock.dyn[id] = name end
+function C4:DeleteEvent(id) mock.dyn[id] = nil; mock.dyn_deleted[#mock.dyn_deleted + 1] = id end
+function mock.count_event(name) local n = 0 for _, e in ipairs(mock.events) do if e == name then n = n + 1 end end return n end
+--- jump the clock forward without running every repeating timer in between (timers start again from now)
+function mock.jump(seconds)
+  mock.clock = mock.clock + seconds
+  for _, t in ipairs(mock.timers) do if t.active then t.due = mock.clock + t.ms / 1000 end end
+end
 function C4:SendToProxy(id, cmd, params) mock.proxy_out[#mock.proxy_out + 1] = { id = id, cmd = cmd, params = params } end
 function C4:SendDataToUI(cmd, params) mock.dataui[#mock.dataui + 1] = { cmd = cmd, params = params } end
 function C4:PersistGetValue(k) return mock.persist[k] end
@@ -116,7 +125,7 @@ end
 --- A fresh driver: clears the driver's globals and loads driver.lua again (the persist values and files stay,
 --- like a controller reboot, unless the test clears them).
 function mock.boot()
-  for _, k in ipairs({ "S", "OnDriverLateInit", "ExecuteCommand", "UIRequest", "OnWatchedVariableChanged", "OnPropertyChanged" }) do _G[k] = nil end
+  for _, k in ipairs({ "S", "OnDriverLateInit", "ExecuteCommand", "UIRequest", "OnWatchedVariableChanged", "OnPropertyChanged", "TestCondition", "OnDriverDestroyed" }) do _G[k] = nil end
   for k in pairs(package.loaded) do if k:match("^lib%.") or k == "driver" then package.loaded[k] = nil end end
   mock.timers = {}
   mock.listening = {}

@@ -1,0 +1,165 @@
+--[[
+  Turns the raw events (motion on a sensor, a light's level and who changed it) into what people did, room by
+  room, using the floorplan: which room someone is in, moves between rooms, how long a room stays still before
+  someone moves again, and when a room has been left. The same code runs live and when relearning from the log.
+
+  What it reports, to sink (all optional):
+    sink.move(prev, from, to, t)            someone went from one room to the next through an opening
+    sink.still(room, gap, t)                motion again in a room after gap seconds of none
+    sink.leave(room, visit, t)              the room is empty; visit = { t0, last, on = { [light] = level },
+                                            before = { [light] = true } (already on when they came in), lights }
+    sink.off(room, light, gap, t)           a person turned a light off, gap seconds after the room's last motion
+    sink.occupied(room, on, t)              the room became occupied (true) or vacant (false)
+    sink.sensor(sensor, room, agree, t)     a motion start, whether another sensor in that room saw motion in the
+                                            last 20 s (for a new sensor's learning)
+  timer(room, t) gives how long a room may stay still before it counts as empty.
+]]
+local T = {}
+
+T.MOVE_WINDOW = 30     -- s: motion in the next room this soon after the last motion here is a move
+T.LIGHT_WINDOW = 60    -- s: a light turned on this soon after motion in its room was turned on for that visit
+T.AGREE_WINDOW = 20
+
+--- fp: the floorplan (lib/floorplan.lua). levels: { [light id] = level } where the lights are now.
+function T.new(fp, sink, timer, levels)
+  local tr = { sink = sink or {}, timer = timer or function() return 300 end,
+    covers = {}, rooms_of = {}, adj = {}, names = {}, kind = {},
+    occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {} }
+  for _, r in ipairs(fp.rooms) do tr.adj[r.id] = {}; tr.names[r.id] = r.name end
+  for _, o in ipairs(fp.openings) do
+    local a, b = o.rooms[1], o.rooms[2]
+    if tr.adj[a] and tr.adj[b] then tr.adj[a][b] = true; tr.adj[b][a] = true end
+  end
+  for _, d in ipairs(fp.devices) do
+    tr.kind[d.id] = d.kind
+    if d.kind == "sensor" then tr.covers[d.id] = d.covers or {}
+    else
+      local rs = {}
+      if d.room and d.room ~= "" and tr.adj[d.room] then rs[#rs + 1] = d.room end
+      for _, x in ipairs(d.shared or {}) do if tr.adj[x] then rs[#rs + 1] = x end end
+      tr.rooms_of[d.id] = rs
+    end
+  end
+  for id, v in pairs(levels or {}) do tr.levels[tonumber(id)] = tonumber(v) or 0 end
+  return tr
+end
+
+local function call(tr, name, ...) local f = tr.sink[name]; if f then f(...) end end
+
+local function lights_in(tr, room)
+  local out = {}
+  for id, rs in pairs(tr.rooms_of) do for _, r in ipairs(rs) do if r == room then out[#out + 1] = id end end end
+  return out
+end
+
+local function enter(tr, room, t)
+  if tr.occupied[room] then return end
+  tr.occupied[room] = true
+  local before = {}
+  for _, l in ipairs(lights_in(tr, room)) do if (tr.levels[l] or 0) > 0 then before[l] = true end end
+  tr.visit[room] = { t0 = t, last = t, on = {}, before = before, lights = lights_in(tr, room) }
+  call(tr, "occupied", room, true, t)
+end
+
+local function leave(tr, room, t)
+  if not tr.occupied[room] then return end
+  tr.occupied[room] = false
+  local v = tr.visit[room]
+  tr.visit[room] = nil
+  if v then call(tr, "leave", room, v, t) end
+  call(tr, "occupied", room, false, t)
+  if tr.cur == room then tr.cur = nil end
+end
+
+-- someone is in room (motion just started there)
+local function here(tr, room, t)
+  local cur = tr.cur
+  if cur ~= room then
+    if cur and tr.adj[cur] and tr.adj[cur][room] and tr.last[cur] and t - tr.last[cur] <= T.MOVE_WINDOW then
+      call(tr, "move", tr.prev, cur, room, t)
+      tr.prev = cur
+    else
+      tr.prev = nil
+    end
+    tr.cur = room
+  end
+  if tr.occupied[room] and tr.last[room] and t - tr.last[room] > 5 then call(tr, "still", room, t - tr.last[room], t) end
+  enter(tr, room, t)
+  tr.last[room] = t
+  if tr.visit[room] then tr.visit[room].last = t end
+end
+
+function T.motion(tr, t, sensor, on)
+  local covers = tr.covers[sensor]
+  if not covers or #covers == 0 then return end
+  if on then
+    if tr.active[sensor] then return end
+    tr.active[sensor] = true
+    -- a sensor seeing more than one room: the one someone is in already, or one next to it
+    local room = covers[1]
+    for _, r in ipairs(covers) do if r == tr.cur then room = r end end
+    if room ~= tr.cur and tr.cur then for _, r in ipairs(covers) do if tr.adj[tr.cur] and tr.adj[tr.cur][r] then room = r; break end end end
+    tr.chosen[sensor] = room
+    -- did another sensor covering this room see motion just now?
+    local agree, others = false, false
+    for s, cs in pairs(tr.covers) do
+      if s ~= sensor then for _, r in ipairs(cs) do if r == room then
+        others = true
+        if tr.active[s] or (tr.started[s] and t - tr.started[s] <= T.AGREE_WINDOW) then agree = true end
+      end end end
+    end
+    tr.started[sensor] = t
+    here(tr, room, t)
+    call(tr, "sensor", sensor, room, others and agree or nil, t)
+  else
+    if not tr.active[sensor] then return end
+    tr.active[sensor] = nil
+    local room = tr.chosen[sensor]
+    if room and tr.occupied[room] then tr.last[room] = t; if tr.visit[room] then tr.visit[room].last = t end end
+  end
+end
+
+function T.light(tr, t, light, level, prev, who)
+  level, prev = tonumber(level) or 0, tonumber(prev) or tr.levels[light] or 0
+  tr.levels[light] = level
+  if who ~= "person" then return end
+  for _, room in ipairs(tr.rooms_of[light] or {}) do
+    local v = tr.visit[room]
+    if level > 0 then
+      -- turned on (or changed) during a visit: what they wanted in this room
+      if v and tr.last[room] and t - tr.last[room] <= T.LIGHT_WINDOW then v.on[light] = level end
+    elseif prev > 0 then
+      -- (turned off on the way out still counts as turned on for this visit)
+      if tr.last[room] then call(tr, "off", room, light, t - tr.last[room], t) end
+    end
+  end
+end
+
+-- is a sensor still showing motion in this room?
+local function busy(tr, room)
+  for s in pairs(tr.active) do if tr.chosen[s] == room then return true end end
+  return false
+end
+
+--- every few seconds: rooms still long enough are empty
+function T.tick(tr, t)
+  for room, occ in pairs(tr.occupied) do
+    if occ and not busy(tr, room) and tr.last[room] and t - tr.last[room] > tr.timer(room, t) then leave(tr, room, t) end
+  end
+end
+
+--- one event from the log (or live)
+function T.event(tr, ev)
+  T.tick(tr, ev.t)   -- rooms that went empty before this
+  if ev.s then T.motion(tr, ev.t, tonumber(ev.s), ev.m == 1 or ev.m == true)
+  elseif ev.l then T.light(tr, ev.t, tonumber(ev.l), ev.v, ev.p, ev.w) end
+end
+
+function T.occupied_rooms(tr)
+  local out = {}
+  for r, on in pairs(tr.occupied) do if on then out[#out + 1] = r end end
+  table.sort(out)
+  return out
+end
+
+return T

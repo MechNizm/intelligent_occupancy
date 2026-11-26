@@ -25,6 +25,18 @@ function propertyXml(p) {
   return x + "</property>";
 }
 const actionXml = a => `<action>${tag("name", a.label)}${tag("command", a.name)}</action>`;
+function paramXml(p) {
+  let x = `<param>${tag("name", p.name)}${tag("type", p.type)}`;
+  if (p.items) x += `<items>${p.items.map(i => tag("item", i)).join("")}</items>`;
+  return x + "</param>";
+}
+const commandXml = c => `<command>${tag("name", c.name)}${tag("description", c.desc)}<params>${(c.params || []).map(paramXml).join("")}</params></command>`;
+function conditionalXml(c, i) {
+  let x = `<conditional>${tag("id", i + 1)}${tag("name", c.name)}${tag("type", c.type)}${tag("condition_statement", c.text)}${tag("description", "NAME " + c.text)}`;
+  if (c.items) x += `<items>${c.items.map(it => tag("item", it)).join("")}</items>`;
+  if (c.min !== undefined) x += tag("minimum", c.min) + tag("maximum", c.max);
+  return x + "</conditional>";
+}
 // events keep their ids: new ones are only ever added at the end of the list
 const eventXml = (e, i) => `<event>${tag("id", i + 1)}${tag("name", e)}${tag("description", "NAME: " + e)}</event>`;
 
@@ -62,12 +74,14 @@ ${d.tabs.map(t => `      <tab file="${esc(t.file)}" name="${esc(t.name)}"/>`).jo
       ${d.actions.map(actionXml).join("\n      ")}
     </actions>
     <commands>
+      ${(d.commands || []).map(commandXml).join("\n      ")}
     </commands>
   </config>
   <events>
     ${d.events.map(eventXml).join("\n    ")}
   </events>
   <conditionals>
+    ${(d.conditionals || []).map(conditionalXml).join("\n    ")}
   </conditionals>
 </devicedata>
 `;
@@ -75,7 +89,11 @@ ${d.tabs.map(t => `      <tab file="${esc(t.file)}" name="${esc(t.name)}"/>`).jo
 
 // The driver's folder on the controller is its .c4z name.
 const FOLDER = "intelligent_occupancy";
-const EVENTS = [];   // phase 2 adds Mode Changed, Room Occupied ... (append only)
+// The same list, in the same order, as EVENTS in driver.lua. Only ever add to the end: programming refers to events
+// by id. Each room's own Occupied / Vacant events are added by the driver (ids from 1000).
+const EVENTS = ["Mode Changed", "Automation Paused", "Automation Resumed", "Home Occupied", "Home Vacant", "Learning Ready",
+  "Override Detected", "New Device Found", "Device Ready"];
+const MODES = ["Setup", "Record"];   // Shadow and Auto arrive in phases 3 and 4
 
 // Composer refuses a driver with two properties of the same name (labels count too): check it here
 function uniqueNames(d) {
@@ -104,7 +122,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
       <classes><class><classname>UIBUTTON</classname></class></classes>
     </connection>`,
-    tabs: [{ file: "setup.html", name: "Setup" }],
+    tabs: [{ file: "setup.html", name: "Setup" }, { file: "insights.html", name: "Insights" }],
     properties: [
       P.label("Lights and Sensors"),
       P.devices("Lights", ["light_v2.c4i", "light.c4i"], true),
@@ -112,11 +130,27 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.ro("Devices", "Looking for lights and motion sensors"),
       P.label("Setup"),
       P.ro("Status", "Starting"), P.ro("Setup Checks", ""), P.ro("Floorplan Saved", ""), P.ro("Settings Saved", ""),
+      P.label("Learning"),
+      P.list("Mode", MODES),
+      P.int("Learning Fade (days)", 7, 120, 30),
+      P.ro("Learning Progress", "Not started"), P.ro("Recording Since", "Not started"), P.ro("Events Logged Today", "0"), P.ro("Model Saved", ""),
       P.label("Driver"),
       P.list("Debug Level", ["Error", "Info", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),
     ],
-    actions: [{ label: "Look for devices again", name: "REFRESH_DEVICES" }, { label: "Write the setup checks to the Lua log", name: "CHECK_SETUP" }],
+    actions: [{ label: "Look for devices again", name: "REFRESH_DEVICES" }, { label: "Write the setup checks to the Lua log", name: "CHECK_SETUP" },
+      { label: "Relearn from history", name: "RELEARN_FROM_HISTORY" }],
+    commands: [
+      { name: "SET_MODE", desc: "Set the mode to PARAM{Mode}", params: [{ name: "Mode", type: "LIST", items: MODES }] },
+      { name: "FORGET_ROOM_LEARNING", desc: "Forget what was learned for room PARAM{Room}", params: [{ name: "Room", type: "STRING" }] },
+      { name: "FORGET_ALL_LEARNING", desc: "Forget everything learned (type FORGET in PARAM{Confirm})", params: [{ name: "Confirm", type: "STRING" }] },
+      { name: "RELEARN_FROM_HISTORY", desc: "Rebuild what was learned from the event log", params: [] },
+    ],
+    conditionals: [
+      { name: "MODE_IS", type: "LIST", text: "Mode is", items: MODES },
+      { name: "HOME_OCCUPIED", type: "BOOL", text: "Someone is home (motion recently)" },
+      { name: "LEARNING_PROGRESS", type: "NUMBER", text: "Learning progress (%)", min: 0, max: 100 },
+    ],
     events: EVENTS,
   }));
 }

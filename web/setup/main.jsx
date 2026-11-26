@@ -192,6 +192,7 @@ function App() {
         <div className="pills">
           <span className={"pill " + (dirty ? "warn" : "ok")}>{busy ? "Saving…" : dirty ? "Unsaved changes" : data.saved.floorplan ? `Saved ${when(data.saved.floorplan)}` : "Not saved yet"}</span>
           {checks && <button type="button" className={"pill " + (checks.ready ? "ok" : "bad")} onClick={() => setSection("checks")} title="As last saved">{checks.summary}</button>}
+          {data.mode === "Record" && <span className="pill ok" title="Changes to the plan are used for learning as soon as they're saved">Recording</span>}
         </div>
         <div className="row">
           <button type="button" className="btn small" onClick={undo} disabled={!past.current.length} title="Undo (Ctrl+Z)">Undo</button>
@@ -742,7 +743,7 @@ function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setS
   </div>;
 }
 
-function ChecksSection({ checks, dirty, fp, setSection, setSel, setFloorId }) {
+function ChecksSection({ checks, dirty, fp, setSection, setSel, setFloorId, data }) {
   if (!checks) return null;
   const go = x => {
     if (x.room) { const r = fp.rooms.find(y => y.id === x.room); if (r) { setFloorId(r.floor); setSel({ kind: "room", id: r.id }); setSection("plan"); } }
@@ -755,7 +756,7 @@ function ChecksSection({ checks, dirty, fp, setSection, setSel, setFloorId }) {
       <span className="muted num">{c.floors} floor{c.floors === 1 ? "" : "s"} · {c.rooms} rooms · {c.openings} openings · {c.lights} lights · {c.sensors} sensors placed</span></div>
     {arr(checks.blocks).length > 0 && <div className="card"><h2>To fix</h2><ul className="checklist">{arr(checks.blocks).map((b, i) => <li key={i} className="bad"><span>{b.text}</span>{(b.room || b.device) && <button type="button" className="btn small" onClick={() => go(b)}>Show</button>}</li>)}</ul></div>}
     {arr(checks.warnings).length > 0 && <div className="card"><h2>Worth a look</h2><ul className="checklist">{arr(checks.warnings).map((b, i) => <li key={i} className="warn"><span>{b.text}</span>{(b.room || b.device) && <button type="button" className="btn small" onClick={() => go(b)}>Show</button>}</li>)}</ul></div>}
-    {checks.ready && <div className="card"><h2>Next</h2><p className="muted">Record mode arrives in the next version of the driver. Until then, keep the plan up to date as lights and sensors change.</p></div>}
+    {checks.ready && <div className="card"><h2>Next</h2><p className="muted">{data.mode === "Record" ? "Recording. See what the driver is learning on the Insights tab." : "Start recording from the Insights tab (Overview, Mode: Record), or with the Mode property in Composer."}</p></div>}
   </div>;
 }
 
@@ -772,7 +773,7 @@ function SettingsSection({ data, setData, say }) {
       <Field label="Debug level" hint="Also the Debug Level property in Composer. Info or Debug writes more to the Lua log.">
         <select value={s.debug} onChange={e => put({ debug: e.target.value })}>{["Error", "Info", "Debug"].map(x => <option key={x}>{x}</option>)}</select></Field>
     </div>
-    <div className="card"><h2>Coming next</h2><p className="muted">Mode (Record, Shadow, Auto), path levels, vacancy timers and the other settings in the spec arrive with Record mode.</p></div>
+    <div className="card"><h2>Learning</h2><p className="muted">The mode, the times of day and how learning fades are on the Insights tab. Path levels and the other Auto mode settings come with Auto mode.</p></div>
   </div>;
 }
 

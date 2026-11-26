@@ -1,0 +1,274 @@
+// Intelligent Occupancy: Insights (Composer tab). What the driver has learned, the mode, and the learning settings.
+// Spec: "Pages" (Insights), "Record mode", "Learning model".
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { api, applyTheme, applyDriverTheme, pageOutOfDate } from "../shared/api.js";
+import "../shared/ui.css";
+import "../setup/setup.css";
+import "./insights.css";
+import { Diagnostics } from "../shared/Diagnostics.jsx";
+import { ThemeToggle } from "../shared/ThemeToggle.jsx";
+
+applyTheme();
+const arr = x => (Array.isArray(x) ? x : []);
+const pct = v => `${Math.round((v || 0) * 100)}%`;
+const n1 = v => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
+const dur = s => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 360) / 10} h`);
+const hm = t => { const d = new Date(t * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`; };
+const day = t => (t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "–");
+const SECTIONS = [["overview", "Overview"], ["rooms", "Rooms"], ["routes", "Routes"], ["devices", "Devices"], ["log", "Event log"], ["settings", "Learning settings"]];
+const WHO = { person: "A person", scene: "A scene or programming", quiet: "No one about (timer or the app)", driver: "This driver" };
+
+function App() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(null);
+  const [section, setSection] = useState("overview");
+  const [band, setBand] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const say = (text, bad) => { setNotice({ text, bad }); clearTimeout(say.t); say.t = setTimeout(() => setNotice(null), bad ? 7000 : 3500); };
+  const load = async () => {
+    const [s, ins] = await Promise.all([api("/api/prefs"), api("/api/insights")]);
+    applyDriverTheme(s);
+    setD(ins);
+    setBand(b => b || nowBand(ins));
+    return ins;
+  };
+  useEffect(() => { load().catch(setErr); }, []);
+  useEffect(() => {   // every 10 s while the page is showing (faster while relearning)
+    let t;
+    const tick = async () => { if (!document.hidden) { try { await load(); } catch (e) {} } t = setTimeout(tick, d && d.relearn ? 1500 : 10000); };
+    t = setTimeout(tick, 10000);
+    return () => clearTimeout(t);
+  }, [!!(d && d.relearn)]);
+  if (err) return <div className="std page-error"><h1>Insights</h1><p className="err">{String(err.message || err)}</p><Diagnostics error={err} /></div>;
+  if (!d) return null;
+  const names = {};
+  for (const r of arr(d.rooms)) names[r.id] = r.name;
+  const ctx = { d, setD, band, setBand, names, say, setSheet, setSection, load };
+  return <div className="std app">
+    <aside className="nav">
+      <div className="brand"><Mark /><div><b>Intelligent Occupancy</b><small>Insights</small></div></div>
+      <nav>{SECTIONS.map(([id, label]) => <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => setSection(id)}>{label}</button>)}</nav>
+      <div className="nav-foot"><ThemeToggle /></div>
+    </aside>
+    <main>
+      <header className="top">
+        <div className="pills">
+          <span className={"pill " + (d.mode === "Record" ? "ok" : "")}>{d.mode === "Record" ? "Recording" : "Setup: not recording"}</span>
+          <span className="pill">Learned {pct(d.progress.home)}</span>
+          {d.relearn && <span className="pill warn">Relearning: day {d.relearn.i} of {d.relearn.n}</span>}
+        </div>
+      </header>
+      {d.model.unreadable && <div className="banner bad">The saved learning couldn't be read. Learning goes on into a new copy, and the old one is kept until you relearn from history or forget everything.</div>}
+      <div className="pad stack">
+        {section === "overview" && <Overview {...ctx} />}
+        {section === "rooms" && <Rooms {...ctx} />}
+        {section === "routes" && <Routes {...ctx} />}
+        {section === "devices" && <Devices {...ctx} />}
+        {section === "log" && <Log {...ctx} />}
+        {section === "settings" && <LearnSettings {...ctx} />}
+      </div>
+    </main>
+    {notice && <div className={"toast" + (notice.bad ? " bad" : "")} role="status">{notice.text}</div>}
+    {sheet && <div className="sheet" onPointerDown={e => e.target === e.currentTarget && setSheet(null)}><div className="box" role="dialog" aria-modal="true">{sheet}</div></div>}
+  </div>;
+}
+
+function nowBand(ins) {
+  // the band key for this moment, from the driver's band edges: weekday or weekend, then the last band started
+  const dt = new Date(), we = dt.getDay() === 0 || dt.getDay() === 6, h = dt.getHours();
+  let id = null;
+  for (const e of arr(ins.settings && ins.settings.bands)) if (h >= e.from) id = e.id;
+  return id ? `${we ? "we" : "wd"}:${id}` : (arr(ins.bands)[0] || {}).key;
+}
+
+function Mark() {
+  return <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" fill="var(--accent)" fillOpacity=".16" stroke="var(--accent)" strokeWidth="1.5" />
+    <path d="M9 23V13l7-5 7 5v10" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="16" cy="17" r="2.6" fill="var(--lamp)" /></svg>;
+}
+function Head({ title, children }) { return <div className="page-head"><h1>{title}</h1>{children && <p>{children}</p>}</div>; }
+function BandPicker({ d, band, setBand }) {
+  return <label className="f band-pick"><span>Time of day</span>
+    <select value={band || ""} onChange={e => setBand(e.target.value)}>{arr(d.bands).map(b => <option key={b.key} value={b.key}>{b.label}</option>)}</select></label>;
+}
+
+function Overview({ d, setD, say, setSheet, names }) {
+  async function mode(m, force) {
+    try { const r = await api("/api/mode", { method: "PUT", body: { mode: m, force } }); setD(r); setSheet(null); say(m === "Record" ? "Recording started." : "Back to Setup: recording stopped."); }
+    catch (e) {
+      if (e.status === 409 && m === "Record" && !force) setSheet(<>
+        <h3>The setup checks aren't all passing</h3>
+        <p className="muted">{e.message}</p>
+        <p className="muted">You can start recording anyway. Rooms with problems are learned badly until they're fixed.</p>
+        <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Not yet</button><button className="btn primary" type="button" onClick={() => mode("Record", true)}>Start anyway</button></div></>);
+      else say(e.message, true);
+    }
+  }
+  const occ = arr(d.now.occupied).map(id => names[id] || id);
+  const rooms = arr(d.rooms).filter(r => r.visits > 0).sort((a, b) => b.visits - a.visits);
+  return <>
+    <Head title="Overview">What the driver has learned so far. It learns by watching: it never switches a light in this version.</Head>
+    <div className="card">
+      <h2>Mode</h2>
+      <div className="row">
+        <div className="seg" role="group" aria-label="Mode">
+          {["Setup", "Record"].map(m => <button key={m} type="button" aria-pressed={d.mode === m} onClick={() => d.mode !== m && mode(m)}>{m}</button>)}
+        </div>
+        <span className="muted small-note">{d.mode === "Record" ? `Recording since ${day(d.started_at)}. Every motion and light change is logged and learned from.` : "Nothing is recorded in Setup. Start recording once the Setup tab's checks pass."}</span>
+      </div>
+      <p className="muted small-note" style={{ marginTop: 10 }}>Shadow and Auto modes, where the driver predicts and then switches lights itself, come in later versions.</p>
+    </div>
+    <div className="grid2">
+      <div className="card">
+        <h2>Learning progress</h2>
+        <div className="big num">{pct(d.progress.home)}</div>
+        <p className="muted small-note">{d.progress.ready ? "Enough is known about the rooms used most to try predictions (Shadow mode, next version)." : `Of the ${Math.round(d.progress.visits)} room visits so far, the share made at times of day the driver knows well. It's ready at 80% and 100 visits.`}</p>
+        <div className="bars">{rooms.slice(0, 10).map(r => <div key={r.id} className="bar"><span>{r.name}</span><i><b style={{ width: pct(r.share) }} /></i><em className="num">{pct(r.share)}</em></div>)}</div>
+      </div>
+      <div className="card">
+        <h2>Right now</h2>
+        <dl className="kv">
+          <dt>Occupied</dt><dd className="plain">{occ.length ? occ.join(", ") : "Nobody about"}</dd>
+          <dt>Last room</dt><dd className="plain">{d.now.room ? names[d.now.room] || d.now.room : "–"}</dd>
+          <dt>Logged today</dt><dd>{d.log.today}<small>events</small></dd>
+          <dt>Event log</dt><dd>{d.log.files}<small>days</small></dd>
+          <dt>Learning saved</dt><dd className="plain">{d.model.saved ? `${day(d.model.saved)} ${hm(d.model.saved).slice(0, 5)}` : "Not yet"}</dd>
+        </dl>
+      </div>
+    </div>
+  </>;
+}
+
+function Rooms({ d, band, setBand, say, setSheet, load }) {
+  function forget(r) {
+    setSheet(<><h3>Forget {r.name}?</h3><p className="muted">Everything learned about {r.name} goes: its visits, lights, timers and the moves into and out of it. The event log is kept, so Relearn from history can bring it back.</p>
+      <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button>
+        <button className="btn danger" type="button" onClick={async () => { setSheet(null); try { await api("/api/learning/forget", { method: "POST", body: { room: r.id } }); await load(); say(`Forgot ${r.name}.`); } catch (e) { say(e.message, true); } }}>Forget</button></div></>);
+  }
+  return <>
+    <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there, and how long a still room counts as occupied.</Head>
+    <BandPicker d={d} band={band} setBand={setBand} />
+    <div className="card table-card">
+      <table>
+        <thead><tr><th>Room</th><th>Visits</th><th>Lights people turn on</th><th>Counts as empty after</th><th /></tr></thead>
+        <tbody>{arr(d.rooms).map(r => {
+          const t = (r.timers || {})[band] || {};
+          const links = arr(r.links).filter(x => x.band === band);
+          return <tr key={r.id}>
+            <td><b>{r.name}</b>{r.occupied && <span className="chip ok">occupied</span>}</td>
+            <td className="num">{n1(t.visits || 0)}</td>
+            <td>{links.length ? links.map(x => <div key={x.light} className={"link" + (x.linked ? " on" : "")}>
+              <span>{x.name}</span> <span className="num muted">{pct(x.p)} of {n1(x.n)}{x.level ? ` · ${x.level}%` : ""}</span>{x.linked && <span className="chip ok">linked</span>}</div>)
+              : <span className="muted">Nothing yet</span>}</td>
+            <td className="num">{t.s ? <span className={t.learned ? "" : "muted"} title={t.learned ? "Learned from how long people sit still here" : "Not learned yet: the default"}>{dur(t.s)}{t.learned ? "" : " (default)"}</span> : "–"}</td>
+            <td><button type="button" className="btn small" onClick={() => forget(r)}>Forget…</button></td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    <p className="muted small-note">A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.</p>
+  </>;
+}
+
+function Routes({ d, band, setBand, names }) {
+  const nm = id => names[id] || id;
+  const list = arr(d.routes).filter(r => r.band === band);
+  const one = list.filter(r => !r.prev), two = list.filter(r => r.prev);
+  return <>
+    <Head title="Routes">The moves people make from room to room through the doors, archways and stairs on the plan, for one time of day.</Head>
+    <BandPicker d={d} band={band} setBand={setBand} />
+    <div className="grid2">
+      <div className="card"><h2>From one room to the next</h2>
+        {one.length ? <ul className="routes">{one.map((r, i) => <li key={i}><span>{nm(r.from)} <b>→</b> {nm(r.to)}</span><span className="num muted">{pct(r.p)} · {n1(r.n)} times</span></li>)}</ul>
+          : <p className="muted">No moves at this time of day yet.</p>}</div>
+      <div className="card"><h2>After two rooms</h2>
+        {two.length ? <ul className="routes">{two.map((r, i) => <li key={i}><span>{nm(r.prev)}, then {nm(r.from)} <b>→</b> {nm(r.to)}</span><span className="num muted">{pct(r.p)} of {n1(r.total)}</span></li>)}</ul>
+          : <p className="muted">Shown once a pair of rooms has 10 moves after it. Predictions use these when they can, as they say more than one room alone.</p>}</div>
+    </div>
+  </>;
+}
+
+function Devices({ d }) {
+  const detail = x => {
+    if (x.state === "ready") return `Ready since ${day(x.ready_at)}`;
+    if (x.kind === "light") return "Learning: needs 8 visits to its room at one time of day";
+    if (x.checks > 0) return `Learning: agrees with the room's other sensor ${pct(x.agree / x.checks)} of ${x.checks} times (needs 85% of 20, over 2 days)`;
+    return `Learning: ${x.starts} of 20 motion reports`;
+  };
+  return <>
+    <Head title="Devices">Each light and sensor on the plan learns on its own, so devices added later can join a home that is already learned.</Head>
+    <div className="card table-card"><table>
+      <thead><tr><th>Device</th><th>Kind</th><th>State</th><th>Since</th><th /></tr></thead>
+      <tbody>{arr(d.devices).map(x => <tr key={x.kind + x.id}>
+        <td><b>{x.name}</b></td><td>{x.kind === "light" ? "Light" : "Motion sensor"}</td>
+        <td><span className={"chip " + (x.state === "ready" ? "ok" : "warn")}>{x.state === "ready" ? "Ready" : "Learning"}</span></td>
+        <td className="num">{day(x.since)}</td><td className="small-note muted">{detail(x)}</td></tr>)}</tbody>
+    </table></div>
+  </>;
+}
+
+function Log({ d }) {
+  const kb = Math.round(d.log.bytes / 1024);
+  return <>
+    <Head title="Event log">Every motion and light change while recording, kept for 30 days. Who changed a light decides whether it counts: only changes by a person teach the driver what people want.</Head>
+    <div className="card"><h2>Kept</h2><p className="muted">{d.log.files} day{d.log.files === 1 ? "" : "s"}, {kb} KB, {d.log.today} events today. Learned from {Math.round(d.model.events)} visits and moves.</p></div>
+    <div className="card table-card"><h2>Latest</h2>
+      {arr(d.recent).length ? <table>
+        <thead><tr><th>Time</th><th>Device</th><th>What</th><th>Who</th></tr></thead>
+        <tbody>{arr(d.recent).map((e, i) => <tr key={i}>
+          <td className="num">{new Date(e.t * 1000).toDateString() === new Date().toDateString() ? hm(e.t) : `${day(e.t)} ${hm(e.t)}`}</td><td>{e.name}</td>
+          <td>{e.what === "light" ? <span className="num">{e.prev}% → {e.level}%</span> : e.what === "motion" ? <b className="motion-word">Motion</b> : "Clear"}</td>
+          <td className="small-note">{e.who ? WHO[e.who] || e.who : ""}</td></tr>)}</tbody>
+      </table> : <p className="muted">Nothing logged since the driver started{d.mode === "Record" ? "" : " (it only logs while recording)"}.</p>}
+    </div>
+  </>;
+}
+
+function LearnSettings({ d, setD, say, setSheet, load }) {
+  const s = d.settings;
+  const [bands, setBands] = useState(arr(s.bands).map(b => ({ ...b })));
+  async function put(body, msg) {
+    try { const r = await api("/api/learning/settings", { method: "PUT", body }); setD(r); say(msg || "Saved."); } catch (e) { say(e.message, true); }
+  }
+  async function relearn() {
+    setSheet(null);
+    try { await api("/api/learning/relearn", { method: "POST" }); await load(); say("Relearning from the event log…"); } catch (e) { say(e.message, true); }
+  }
+  async function forgetAll() {
+    setSheet(null);
+    try { await api("/api/learning/forget", { method: "POST", body: { all: true } }); await load(); say("Everything learned is forgotten. The event log is kept."); } catch (e) { say(e.message, true); }
+  }
+  return <>
+    <Head title="Learning settings">How the driver weighs what it has seen. These save straight away.</Head>
+    <div className="card form-grid">
+      <label className="f"><span>Forget half of it every (days)</span>
+        <input type="number" min="7" max="120" defaultValue={s.fade_days} onBlur={e => Number(e.target.value) !== s.fade_days && put({ fade_days: Number(e.target.value) })} />
+        <small className="muted">So a new routine (school holidays, a new job) takes over in a few weeks. Also the Learning Fade property.</small></label>
+      <label className="f"><span>A still room counts as empty after at least (min)</span>
+        <input type="number" min="1" max="120" defaultValue={s.vacancy_min} onBlur={e => Number(e.target.value) !== s.vacancy_min && put({ vacancy_min: Number(e.target.value) })} /></label>
+      <label className="f"><span>…and at most (min)</span>
+        <input type="number" min="1" max="120" defaultValue={s.vacancy_max} onBlur={e => Number(e.target.value) !== s.vacancy_max && put({ vacancy_max: Number(e.target.value) })} />
+        <small className="muted">In between, each room learns its own time from how long people sit still there.</small></label>
+    </div>
+    <div className="card"><h2>Times of day</h2>
+      <p className="muted small-note">Everything is learned separately for each band, on weekdays and at weekends. Changing them takes effect from now; Relearn from history applies them to the past too.</p>
+      <table className="bands"><thead><tr><th>Name</th><th>Starts at</th></tr></thead><tbody>
+        {bands.map((b, i) => <tr key={i}><td><input type="text" value={b.name} maxLength={20} onChange={e => setBands(bands.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></td>
+          <td><select value={b.from} disabled={i === 0} onChange={e => setBands(bands.map((x, j) => j === i ? { ...x, from: Number(e.target.value) } : x))}>
+            {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}</select></td></tr>)}
+      </tbody></table>
+      <div className="row"><button className="btn primary small" type="button" onClick={() => put({ bands }, "Times of day saved.")}>Save times of day</button></div>
+    </div>
+    <div className="card"><h2>Start again</h2>
+      <div className="row">
+        <button className="btn" type="button" disabled={!!d.relearn} onClick={() => setSheet(<><h3>Relearn from history?</h3><p className="muted">The driver rebuilds what it has learned from the {d.log.files} days in the event log, using the floorplan and settings as they are now. Older days count for less, as they always do.</p>
+          <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button><button className="btn primary" type="button" onClick={relearn}>Relearn</button></div></>)}>Relearn from history…</button>
+        <button className="btn danger" type="button" onClick={() => setSheet(<><h3>Forget everything learned?</h3><p className="muted">Every room, light, route and timer starts again from nothing. The event log is kept, so Relearn from history can still bring it back.</p>
+          <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button><button className="btn danger" type="button" onClick={forgetAll}>Forget everything</button></div></>)}>Forget everything…</button>
+      </div>
+    </div>
+  </>;
+}
+
+createRoot(document.getElementById("root")).render(<App />);

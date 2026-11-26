@@ -1,8 +1,8 @@
 # Intelligent Occupancy
 
-Version 0.1 (phase 1 of the plan). Copyright MechNizm Creative Studios.
+Version 0.2 (phases 1 and 2 of the plan). Copyright MechNizm Creative Studios.
 
-Intelligent Occupancy learns how a household moves through the home and, in later versions, lights the way ahead and turns lights off in empty rooms. This version is the start: you draw the home, place every light and motion sensor on it, and check that each one reports. **It never sends a command to a light.**
+Intelligent Occupancy learns how a household moves through the home and, in later versions, lights the way ahead and turns lights off in empty rooms. In this version you draw the home, place every light and motion sensor on it, and then switch to **Record** mode: the driver watches motion and light changes and learns which rooms people move between, which lights they use, and how long rooms stay occupied. **It never sends a command to a light.**
 
 ## Getting started
 
@@ -16,6 +16,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 5. Drag each light and motion sensor from the **Devices** list onto the plan, or press **Place** and click where it is. Set each sensor's range (and its field of view, if it only looks one way); the rooms it covers are worked out from that.
 6. Walk around the home. Each sensor lights up on the plan when it sees you, and lights glow at their level.
 7. Press **Save**. The **Checks** page says when the plan is ready for Record mode.
+8. On the **Insights** tab, set Mode to **Record** (or use the Mode property). Leave it recording for two to four weeks of normal living.
 
 ## The Setup tab
 
@@ -39,6 +40,40 @@ A background picture (a photo or export of the real plan) can be added to each f
 - All rooms are joined by doors, archways or stairs, unless a room is marked **Not connected**.
 - Warnings (not problems): a sensor that covers no room, a light outside any room, a room with no openings.
 
+## Record mode and the Insights tab
+
+While recording, every motion and light change is written to an event log (one file a day, kept 30 days) and learned from. Each light change is tagged with who made it: **a person**, **a scene** (another light changed within 1.5 s), **no one about** (no motion anywhere for 3 minutes: a timer or the app from away), or later **this driver**. Only changes by a person count as what people want.
+
+What is learned, separately for each time of day (six bands, weekdays and weekends):
+
+- **Routes**: which room people go to next, from the last room and from the last two rooms.
+- **Lights**: in each room, which lights people turn on and how bright. A light is linked once it was turned on in 70% of 8 or more visits.
+- **Vacancy**: how long a still room counts as occupied, from how long people sit still there (between 2 and 30 minutes by default).
+
+Counts fade by half every 30 days (Learning Fade), so a new routine takes over in a few weeks. Each light and sensor has its own learning state (Learning, then Ready), so devices added later join a home that is already learned.
+
+| Insights page | What it shows |
+| --- | --- |
+| Overview | Mode, learning progress, who is where now |
+| Rooms | Visits, linked lights and vacancy times for a time of day; Forget a room |
+| Routes | Moves between rooms for a time of day |
+| Devices | Each device's learning state |
+| Event log | The latest events and who changed each light |
+| Learning settings | Fade, vacancy limits, times of day; Relearn from history; Forget everything |
+
+**Relearn from history** rebuilds everything learned from the event log, with the floorplan and settings as they are now. The learned model is saved every 10 minutes, in the project and as a file; an unreadable copy is never saved over.
+
+## Programming
+
+| | |
+| --- | --- |
+| Events | Mode Changed, Home Occupied, Home Vacant, Learning Ready, New Device Found, Device Ready, and for each room `<Room> Occupied` and `<Room> Vacant` (Automation Paused, Automation Resumed and Override Detected arrive with Auto mode) |
+| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, and `<Room> Occupied` for each room |
+| Conditionals | Mode is, Someone is home, Learning progress |
+| Commands | Set Mode, Forget Room Learning (room name), Forget All Learning (Confirm = FORGET), Relearn From History |
+
+Room events keep their ids when a room is renamed. Deleting a room deletes its events, and the programming that uses them.
+
 ## Properties
 
 | Property | What it shows |
@@ -48,10 +83,13 @@ A background picture (a photo or export of the real plan) can be added to each f
 | Status | What the driver is doing. |
 | Setup Checks | Ready for Record, or how many problems are left. |
 | Floorplan Saved, Settings Saved | When each was last saved, or why it couldn't be read. |
+| Mode | Setup (nothing recorded) or Record. |
+| Learning Fade (days) | Counts lose half their weight in this many days. |
+| Learning Progress, Recording Since, Events Logged Today, Model Saved | How learning is going (updated at most once a minute). |
 | Debug Level | How much goes into the Lua log. |
 | Driver Version | This driver's version. |
 
-Actions: **Look for devices again**, **Write the setup checks to the Lua log**.
+Actions: **Look for devices again**, **Write the setup checks to the Lua log**, **Relearn from history**.
 
 ## Navigator
 
@@ -63,7 +101,6 @@ The floorplan and settings are each saved twice: in the project and as a file on
 
 ## Not done yet
 
-- Record mode, Shadow mode and Auto mode (phases 2 to 4).
-- Mode, Pause, events, variables, conditionals and commands for programming.
-- The Live and Insights pages, and a separate button driver.
+- Shadow mode and Auto mode (phases 3 and 4): predictions, path lighting, vacancy shut-off, Pause.
+- The Live page, and a separate button driver.
 - The driver's own web server for a plain browser (port 14741).

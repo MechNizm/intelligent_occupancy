@@ -2,14 +2,14 @@
   Intelligent Occupancy - Control4 DriverWorks driver
   Copyright 2026 MechNizm Creative Studios
 
-  Learns how a household moves through the home and lights the way. Phase 1 (this version): the floorplan
-  Setup page, finding the project's lights and motion sensors, and showing them live on the plan. Nothing in
-  this version sends a command to a light.
+  Learns how a household moves through the home and lights the way. Phase 2 (this version): the floorplan
+  Setup page, the project's lights and motion sensors shown live on the plan, and Record mode, which logs every
+  motion and light change and learns from it (Insights tab). Nothing in this version sends a command to a light.
 
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.1.3"
+DRIVER_VERSION = "0.2.0"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -18,6 +18,11 @@ local HTTP = require("lib.http")
 local St = require("lib.store")
 local FP = require("lib.floorplan")
 local DV = require("lib.devices")
+local B = require("lib.bands")
+local LG = require("lib.evlog")
+local TR = require("lib.tracker")
+local MD = require("lib.model")
+local RC = require("lib.recorder")
 
 S = S or {}
 local floor = math.floor
@@ -30,7 +35,11 @@ local function stamp(t) return os.date("%Y-%m-%d %H:%M", t) end
 --------------------------------------------------------------------------------
 local DEBUG_LEVELS = { Error = 1, Info = 3, Debug = 4 }
 local function default_settings()
-  return { debug = "Error", ui = { theme = "" }, setup = { snap = true } }
+  return { debug = "Error", ui = { theme = "" }, setup = { snap = true },
+    mode = "Setup",
+    -- learning: half-life of the counts (days), how long a still room may stay occupied (minutes), the time bands
+    learn = { fade_days = 30, vacancy_min = 2, vacancy_max = 30, bands = J.array(B.DEFAULT) },
+    started_at = 0 }
 end
 
 local function save_settings()
@@ -59,6 +68,9 @@ local function load_settings()
   -- Composer properties win over saved settings
   local d = IO.prop("Debug Level")
   if d and DEBUG_LEVELS[d] then s.debug = d end
+  local fd = tonumber(IO.prop("Learning Fade (days)") or "")
+  if fd and fd >= 7 and fd <= 120 then s.learn.fade_days = fd end
+  if not B.clean(s.learn.bands) then s.learn.bands = J.array(B.DEFAULT) end
   S.settings = s
 end
 
@@ -130,6 +142,7 @@ local function save_floorplan(fp)
   S.fp, S.fp_saved_at, S.fp_unreadable = fp, t, nil
   IO.update_prop("Floorplan Saved", stamp(t) .. (file_ok and "" or " (project only: file write failed)"))
   update_checks()
+  if S.plan_changed then S.plan_changed() end
   return file_ok
 end
 
@@ -149,7 +162,14 @@ end
 
 function OnWatchedVariableChanged(idDevice, idVariable, strValue)
   if not S.dev then return end
+  local before = S.dev.live[tonumber(idDevice)]
+  local was_level, was_motion = before and before.level, before and before.motion
   local d = DV.changed(S.dev, idDevice, idVariable, strValue, now(), inverted())
+  if d and S.heard then
+    local l = S.dev.live[d.id] or {}
+    if d.kind == "light" and l.level ~= was_level then S.heard(d, "light", l.level, was_level or 0)
+    elseif d.kind == "sensor" and l.motion ~= was_motion and was_motion ~= nil then S.heard(d, "sensor", l.motion) end
+  end
   if d then log(4, "%s (%d) variable %s = %s", d.name, d.id, tostring(idVariable), tostring(strValue)) end
   -- a sensor that reports for the first time can clear a setup check
   if d and d.kind == "sensor" and S.checks and not S.checks.ready then
@@ -157,6 +177,372 @@ function OnWatchedVariableChanged(idDevice, idVariable, strValue)
     update_checks()
     if was ~= S.checks.summary then log(3, "Setup checks: %s", S.checks.summary) end
   end
+end
+
+--------------------------------------------------------------------------------
+-- Learning (Record mode): recorder -> event log -> tracker -> model (spec "Record mode", "Learning model")
+--------------------------------------------------------------------------------
+local MODES = { Setup = true, Record = true }
+local EVENTS = { "Mode Changed", "Automation Paused", "Automation Resumed", "Home Occupied", "Home Vacant", "Learning Ready",
+  "Override Detected", "New Device Found", "Device Ready" }   -- the same list, in the same order, as build/driverxml.js
+local ROOM_EVENT_BASE = 1000
+S.L = S.L or {}
+local L = S.L
+
+local function recording() return S.settings and S.settings.mode == "Record" end
+local function band_of(t) return B.key(t, S.settings.learn.bands) end
+local function fire(name) log(3, "Event: %s", name); IO.fire(name) end
+
+local function save_model()
+  if not L.model or L.model_unreadable then return false end
+  local t = now()
+  local ok = St.save("model", L.model, t)
+  L.model_dirty = false
+  L.model_saved = t
+  IO.update_prop("Model Saved", stamp(t) .. (ok and "" or " (project only: file write failed)"))
+  return ok
+end
+
+local function load_model()
+  local data, info = St.load("model")
+  L.model_unreadable = nil
+  if type(data) == "table" and data.v == 1 and type(data.bands) == "table" then
+    L.model, L.model_saved = data, info.saved_at
+    data.devices = data.devices or {}
+    IO.update_prop("Model Saved", stamp(info.saved_at))
+  else
+    L.model = MD.new(now())
+    if data or info.unreadable then
+      L.model_unreadable = true
+      log(1, "The learned model couldn't be read: learning into a new one, without saving over the old copies. Relearn from history, or Forget all learning, to replace it.")
+      IO.update_prop("Model Saved", "Couldn't read the learned model (saved copies kept)")
+    else
+      IO.update_prop("Model Saved", "Nothing learned yet")
+    end
+  end
+end
+
+local function room_name(id) for _, r in ipairs(S.fp.rooms) do if r.id == id then return r.name end end return tostring(id) end
+local function device_name(id) local d = S.dev and S.dev.by_id[tonumber(id)]; return d and d.name or ("Device " .. tostring(id)) end
+
+-- variables for programming
+local VARS = { { "MODE", "STRING" }, { "HOME_OCCUPIED", "BOOL" }, { "OCCUPIED_ROOMS", "STRING" }, { "LAST_ROOM", "STRING" },
+  { "LEARNING_PROGRESS", "NUMBER" }, { "NEW_DEVICES", "NUMBER" } }
+local function room_var(id) return room_name(id) .. " Occupied" end
+
+-- each room has its own Occupied and Vacant events and Occupied variable, kept by room id so renaming and
+-- reordering rooms keeps them (events are only deleted for rooms that are really gone: C4:DeleteEvent deletes
+-- their programming too)
+local function sync_rooms()
+  local known = J.decode(IO.persist_get("room_events") or "") or {}
+  local next_id = tonumber(known._next) or ROOM_EVENT_BASE
+  local want = {}
+  for _, r in ipairs(S.fp.rooms) do want[r.id] = r end
+  for id, e in pairs(known) do
+    if id ~= "_next" and not want[id] then
+      IO.del_event(e.occ); IO.del_event(e.vac)
+      if e.var then IO.del_var(e.var) end
+      known[id] = nil
+    end
+  end
+  for _, r in ipairs(S.fp.rooms) do
+    local e = known[r.id]
+    if not e then e = { occ = next_id, vac = next_id + 1 }; next_id = next_id + 2; known[r.id] = e end
+    if e.name ~= r.name then
+      -- SDK CHECK: C4:AddEvent with an id that exists already gives that event the new name
+      IO.add_event(e.occ, r.name .. " Occupied", "When someone comes into " .. r.name)
+      IO.add_event(e.vac, r.name .. " Vacant", "When " .. r.name .. " has been empty for its vacancy time")
+      if e.var and e.var ~= room_var(r.id) then IO.del_var(e.var) end
+      e.name = r.name
+    end
+    e.var = room_var(r.id)
+    IO.add_var(e.var, L.tracker and L.tracker.occupied[r.id] and "1" or "0", "BOOL")
+  end
+  known._next = next_id
+  IO.persist_set("room_events", J.encode(known))
+  L.room_events = known
+end
+
+local function publish_occupancy()
+  if not L.tracker then return end
+  local occ = TR.occupied_rooms(L.tracker)
+  local names = {}
+  for _, r in ipairs(occ) do names[#names + 1] = room_name(r) end
+  IO.set_var("OCCUPIED_ROOMS", table.concat(names, ", "))
+  IO.set_var("HOME_OCCUPIED", #occ > 0)
+  if L.tracker.cur then IO.set_var("LAST_ROOM", room_name(L.tracker.cur)) end
+end
+
+local function vacancy_timer(room, t)
+  local ls = S.settings.learn
+  return (MD.timer(L.model, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300))
+end
+
+-- what the tracker reports, learned with weight w (1 live; less for old events when relearning)
+local function sink_for(m, w_of, live)
+  return {
+    move = function(prev, from, to, t) MD.move(m, band_of(t), prev, from, to, w_of(t)) end,
+    still = function(room, gap, t) MD.still(m, band_of(t), room, gap, w_of(t)) end,
+    leave = function(room, visit, t) MD.leave(m, band_of(visit.t0), room, visit, w_of(t)) end,
+    off = function(room, light, gap, t) MD.off(m, band_of(t), room, light, gap, w_of(t)) end,
+    sensor = function(sensor, room, agree, t)
+      if MD.sensor(m, sensor, agree, t) and live then fire("Device Ready"); log(3, "%s is ready", device_name(sensor)) end
+    end,
+    occupied = live and function(room, on, t)
+      local e = L.room_events and L.room_events[room]
+      if e then
+        IO.set_var(e.var, on)
+        IO.fire(room_name(room) .. (on and " Occupied" or " Vacant"))
+      end
+      local any = #TR.occupied_rooms(L.tracker) > 0
+      if any ~= L.home_occupied then L.home_occupied = any; fire(any and "Home Occupied" or "Home Vacant") end
+      publish_occupancy()
+    end or nil,
+  }
+end
+
+local function levels_now()
+  local out = {}
+  for id, l in pairs(S.dev.live) do if l.level then out[id] = l.level end end
+  return out
+end
+
+-- a new tracker for the current floorplan (the model is kept)
+local function build_tracker()
+  L.tracker = TR.new(S.fp, sink_for(L.model, function() return 1 end, true), vacancy_timer, levels_now())
+  for _, d in ipairs(S.fp.devices) do MD.device(L.model, d.id, d.kind, now()) end
+end
+
+local function new_devices()
+  local placed = {}
+  for _, d in ipairs(S.fp.devices) do placed[d.kind .. ":" .. d.id] = true end
+  local n = 0
+  for _, d in ipairs(S.dev.list) do if not placed[d.kind .. ":" .. d.id] then n = n + 1 end end
+  for _, d in pairs(L.model and L.model.devices or {}) do if d.state ~= "ready" then n = n + 1 end end
+  return n
+end
+
+local function publish_learning(force)
+  local t = now()
+  if not force and L.published_at and t - L.published_at < 60 then return end   -- at most once a minute (CLAUDE.md 6)
+  L.published_at = t
+  local pr = MD.progress(L.model)
+  L.progress = pr
+  local pct = math.floor(pr.home * 100 + 0.5)
+  IO.set_var("LEARNING_PROGRESS", pct)
+  IO.set_var("NEW_DEVICES", new_devices())
+  IO.update_prop("Learning Progress", recording() and string.format("%d%% (%d visits)", pct, math.floor(pr.visits + 0.5)) or (pr.visits > 0 and string.format("%d%%, paused in Setup", pct) or "Not started"))
+  IO.update_prop("Events Logged Today", tostring(L.log and L.log.today == LG.file_for(t) and L.log.today_n or 0))
+  if pr.ready and not L.model.ready_fired then L.model.ready_fired = true; L.model_dirty = true; fire("Learning Ready") end
+end
+
+-- a light or sensor changed (OnWatchedVariableChanged)
+function S.heard(d, kind, value, prev)
+  if not recording() then return end
+  local t = now()
+  if kind == "sensor" then
+    if value then RC.motion(L.rec, t) end
+    local ev = { t = t, s = d.id, m = value and 1 or 0 }
+    LG.add(L.log, ev); TR.event(L.tracker, ev)
+    L.model_dirty = true
+  else
+    RC.light(L.rec, t, d.id, value, prev)
+    if not L.tag_timer then L.tag_timer = IO.timer(2000, function() L.tag_timer = nil; S.tag_lights() end, false) end
+  end
+end
+
+function S.tag_lights(all)
+  for _, ev in ipairs(RC.ready(L.rec, now(), all)) do
+    LG.add(L.log, ev); TR.event(L.tracker, ev)
+    L.model_dirty = true
+  end
+  if #L.rec.pending > 0 and not L.tag_timer then L.tag_timer = IO.timer(2000, function() L.tag_timer = nil; S.tag_lights() end, false) end
+end
+
+-- every 15 s: empty rooms; every minute: write the log, the properties; every 10 min: save the model; nightly: fade
+local function learn_tick()
+  if not recording() then return end
+  local t = now()
+  TR.tick(L.tracker, t)
+  L.ticks = (L.ticks or 0) + 1
+  if L.ticks % 4 == 0 then
+    LG.flush(L.log)
+    for _, id in ipairs(MD.lights_ready(L.model, t)) do fire("Device Ready"); log(3, "%s is ready", device_name(id)) end
+    publish_learning()
+    local day = os.date("%Y-%m-%d", t)
+    if L.day and L.day ~= day then
+      MD.fade(L.model, t, S.settings.learn.fade_days)
+      LG.prune(t)
+      L.model_dirty = true
+    end
+    L.day = day
+  end
+  if L.model_dirty and (not L.model_saved or t - L.model_saved >= 600) then save_model() end
+end
+
+local function set_mode(mode, why)
+  if not MODES[mode] then return false, "Unknown mode " .. tostring(mode) end
+  local old = S.settings.mode
+  if old == mode then return true end
+  if mode == "Record" and S.checks and not S.checks.ready and why ~= "force" and why ~= "boot" then
+    return false, "Fix the setup checks first: " .. ((S.checks.blocks[1] or {}).text or S.checks.summary)
+  end
+  if old == "Record" then S.tag_lights(true); LG.flush(L.log); save_model() end
+  S.settings.mode = mode
+  if mode == "Record" then
+    if (S.settings.started_at or 0) == 0 then S.settings.started_at = now() end
+    build_tracker()
+    L.day = os.date("%Y-%m-%d", now())
+  end
+  if why ~= "boot" then save_settings() end
+  IO.update_prop("Mode", mode)
+  IO.set_var("MODE", mode)
+  IO.update_prop("Recording Since", (S.settings.started_at or 0) > 0 and stamp(S.settings.started_at) or "Not started")
+  IO.update_prop("Status", mode == "Record" and "Recording: learning how lights and rooms are used. No lights are switched by the driver."
+    or "Setup: draw the home and place lights and sensors on the Setup tab")
+  if why ~= "boot" then fire("Mode Changed") end   -- not on every restart
+  log(3, "Mode %s -> %s", old, mode)
+  publish_learning(true)
+  return true
+end
+
+-- Rebuild the model from the event log, a day's file per step so the controller stays responsive
+function S.relearn(done)
+  if L.relearn then return false end
+  S.tag_lights(true); LG.flush(L.log)
+  local files = LG.files()
+  local t_now, half = now(), S.settings.learn.fade_days
+  local m = MD.new(t_now)
+  local tr
+  local w_of = function(t) return 0.5 ^ (math.max(0, t_now - t) / 86400 / half) end
+  tr = TR.new(S.fp, sink_for(m, w_of, false), function(room, t)
+    local ls = S.settings.learn
+    return (MD.timer(m, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300))
+  end, {})
+  L.relearn = { i = 0, n = #files, events = 0 }
+  local function step()
+    local r = L.relearn
+    r.i = r.i + 1
+    if r.i <= r.n then
+      for _, ev in ipairs(LG.read(files[r.i])) do TR.event(tr, ev); r.events = r.events + 1 end
+      IO.timer(50, step, false)
+      return
+    end
+    TR.tick(tr, t_now + 86400)   -- close the visits still open
+    m.faded_at = t_now
+    m.ready_fired = L.model and L.model.ready_fired or false
+    for _, d in ipairs(S.fp.devices) do MD.device(m, d.id, d.kind, (L.model and L.model.devices[tostring(d.id)] or {}).since or t_now) end
+    MD.lights_ready(m, t_now)
+    L.model, L.model_unreadable, L.relearn = m, nil, nil
+    save_model()
+    if recording() then build_tracker() end
+    publish_learning(true)
+    log(3, "Relearned from %d day(s) of history, %d events", r.n, r.events)
+    if done then done(r) end
+  end
+  step()
+  return true
+end
+
+function S.forget(room)
+  if room then MD.forget_room(L.model, room)
+  else
+    L.model = MD.new(now())
+    L.model_unreadable = nil
+    for _, d in ipairs(S.fp.devices) do MD.device(L.model, d.id, d.kind, now()) end
+  end
+  save_model()
+  publish_learning(true)
+end
+
+-- the floorplan was saved: the tracker follows the new plan, the rooms' events and variables follow its rooms
+function S.plan_changed()
+  if not L.model then return end
+  sync_rooms()
+  if recording() then build_tracker() end
+  publish_learning(true)
+end
+
+-- new devices in the project (not on the plan, not seen before): New Device Found
+local function check_new_devices()
+  local raw = IO.persist_get("seen_devices")
+  local seen = J.decode(raw or "") or {}
+  local first = raw == nil or raw == ""
+  local placed, n = {}, 0
+  for _, d in ipairs(S.fp.devices) do placed[d.kind .. ":" .. d.id] = true end
+  for _, d in ipairs(S.dev.list) do
+    local k = d.kind .. ":" .. d.id
+    if not seen[k] then
+      seen[k] = true
+      if not first and not placed[k] then n = n + 1; log(3, "New %s found: %s", d.kind == "light" and "light" or "motion sensor", d.name) end
+    end
+  end
+  IO.persist_set("seen_devices", J.encode(seen))
+  if n > 0 then fire("New Device Found") end
+end
+S.check_new_devices = check_new_devices
+
+-- what the Insights page shows
+local function insights()
+  local m, edges = L.model, S.settings.learn.bands
+  local pr = MD.progress(m)
+  local rooms = J.array({})
+  for _, r in ipairs(S.fp.rooms) do
+    local p = pr.rooms[r.id] or { visits = 0, share = 0 }
+    local timers, links = {}, J.array({})
+    for _, key in ipairs(B.all(edges)) do
+      local v, learned = MD.timer(m, r.id, key, S.settings.learn.vacancy_min * 60, S.settings.learn.vacancy_max * 60, 300)
+      timers[key] = { s = v, learned = learned }
+      for _, x in ipairs(MD.links(m, key, r.id)) do
+        if x.n >= 1 then links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null, linked = x.linked } end
+      end
+      local b = m.bands[key]
+      local rv = b and b.rooms[r.id]
+      if rv then timers[key].visits = rv.visits end
+    end
+    rooms[#rooms + 1] = { id = r.id, name = r.name, floor = r.floor, visits = p.visits, share = p.share, timers = timers, links = links,
+      occupied = L.tracker and L.tracker.occupied[r.id] == true }
+  end
+  local routes = J.array({})
+  for _, key in ipairs(B.all(edges)) do
+    local b = m.bands[key]
+    for from, to in pairs(b and b.moves or {}) do
+      if not from:find(">", 1, true) then
+        local total = 0
+        for _, v in pairs(to) do total = total + v end
+        for r, v in pairs(to) do routes[#routes + 1] = { band = key, from = from, to = r, n = v, p = v / total, total = total } end
+      end
+      -- the two-room routes ("Bedroom then Hall leads to Bathroom")
+      local a, f = from:match("^(.-)>(.+)$")
+      if a then
+        local total = 0
+        for _, v in pairs(to) do total = total + v end
+        for r, v in pairs(to) do if total >= MD.SAMPLES then routes[#routes + 1] = { band = key, prev = a, from = f, to = r, n = v, p = v / total, total = total } end end
+      end
+    end
+  end
+  table.sort(routes, function(a, c) return a.n > c.n end)
+  while #routes > 80 do table.remove(routes) end
+  local devices = J.array({})
+  for _, d in ipairs(S.fp.devices) do
+    local x = m.devices[tostring(d.id)] or {}
+    devices[#devices + 1] = { id = d.id, kind = d.kind, name = device_name(d.id), state = x.state or "learning", since = x.since or J.null,
+      starts = x.starts or 0, checks = x.checks or 0, agree = x.agree or 0, ready_at = x.ready_at or J.null }
+  end
+  local recent = J.array({})
+  for i = #L.log.recent, 1, -1 do
+    local ev = L.log.recent[i]
+    recent[#recent + 1] = { t = ev.t, what = ev.s and (ev.m == 1 and "motion" or "clear") or "light", device = ev.s or ev.l,
+      name = device_name(ev.s or ev.l), level = ev.v or J.null, prev = ev.p or J.null, who = ev.w or J.null }
+  end
+  local bands = J.array({})
+  for _, key in ipairs(B.all(edges)) do bands[#bands + 1] = { key = key, label = B.label(key, edges) } end
+  return { mode = S.settings.mode, started_at = S.settings.started_at or 0, progress = { home = pr.home, visits = pr.visits, ready = pr.ready },
+    rooms = rooms, routes = routes, devices = devices, recent = recent, bands = bands, settings = S.settings.learn,
+    now = { occupied = L.tracker and J.array(TR.occupied_rooms(L.tracker)) or J.array({}), room = L.tracker and L.tracker.cur or J.null },
+    log = { files = #LG.files(), bytes = LG.size(), today = L.log.today == LG.file_for(now()) and L.log.today_n or 0 },
+    model = { saved = L.model_saved or J.null, unreadable = L.model_unreadable == true, events = m.n, faded_at = m.faded_at },
+    relearn = L.relearn and { i = L.relearn.i, n = L.relearn.n } or J.null, checks_ready = S.checks and S.checks.ready }
 end
 
 --------------------------------------------------------------------------------
@@ -183,11 +569,12 @@ local function issues()
   local out = J.array({})
   if S.fp_unreadable then out[#out + 1] = "The saved floorplan couldn't be read, so this is an empty plan. Saving replaces the saved copies; restoring a backup brings them back." end
   if S.settings_unreadable then out[#out + 1] = "The saved settings couldn't be read, so defaults are in use until you save." end
+  if L.model_unreadable then out[#out + 1] = "The learned model couldn't be read. Learning goes on into a new one; Relearn from history (on the Insights tab) rebuilds it from the event log." end
   return out
 end
 
 local function state()
-  return { version = DRIVER_VERSION, settings = S.settings, floorplan = S.fp, devices = device_list(), discovery = S.dev.how,
+  return { version = DRIVER_VERSION, settings = S.settings, mode = S.settings.mode, floorplan = S.fp, devices = device_list(), discovery = S.dev.how,
     live = live_list(), live_key = S.dev.key, checks = S.checks, issues = issues(),
     saved = { floorplan = S.fp_saved_at or J.null, has_prev = IO.persist_get("floorplan.prev") ~= nil and IO.persist_get("floorplan.prev") ~= "" },
     now = now() }
@@ -204,8 +591,11 @@ local function backup()
     local d = IO.file_read(image_file(f.id))
     if d and d ~= "" and d:match("%S") then images[f.id] = (d:gsub("%s+$", "")) end
   end
+  S.tag_lights(true); LG.flush(L.log)
+  local logs = {}
+  for _, f in ipairs(LG.files()) do logs[f] = IO.fs.read(f) or "" end
   return { kind = "intelligent-occupancy-backup", format = 1, version = DRIVER_VERSION, saved_at = now(),
-    settings = S.settings, floorplan = S.fp, images = images }
+    settings = S.settings, floorplan = S.fp, images = images, model = L.model, logs = logs }
 end
 
 local function restore(b)
@@ -214,6 +604,7 @@ local function restore(b)
   if not fp then return 400, { error = "The backup's floorplan can't be used: " .. tostring(err) } end
   local s = default_settings()
   St.merge(s, type(b.settings) == "table" and b.settings or {})
+  s.mode = S.settings.mode   -- the mode stays as it is here; change it on the Insights tab
   S.settings_unreadable, S.settings = nil, s
   save_settings(); apply_debug()
   save_floorplan(fp)
@@ -222,7 +613,18 @@ local function restore(b)
     local img = type(b.images) == "table" and b.images[f.id] or nil
     if valid_image(img) then IO.file_write(image_file(f.id), img); n = n + 1 else IO.file_write(image_file(f.id), "") end
   end
+  -- learning: the backup's model and event log (a backup from before Record mode has neither)
+  if type(b.model) == "table" and b.model.v == 1 then L.model, L.model_unreadable = b.model, nil; L.model.devices = L.model.devices or {}; save_model() end
+  if type(b.logs) == "table" then
+    for f, text in pairs(b.logs) do
+      if type(f) == "string" and f:match("^events%-%d%d%d%d%-%d%d%-%d%d%.jsonl$") and type(text) == "string" then
+        IO.fs.delete(f); if text ~= "" then IO.fs.append(f, text) end
+      end
+    end
+  end
   DV.reread(S.dev, now(), inverted())
+  sync_rooms()
+  if recording() then build_tracker() end
   log(3, "Backup restored: %d rooms, %d devices, %d pictures", #fp.rooms, #fp.devices, n)
   return 200, state()
 end
@@ -299,6 +701,46 @@ local function api_request(method, path, query, body)
     S.discover()
     return 200, state()
   end
+  if method == "GET" and path == "/api/insights" then return 200, insights() end
+  if method == "PUT" and path == "/api/mode" then
+    local b = decoded() or {}
+    local ok, err = set_mode(tostring(b.mode or ""), b.force and "force" or "page")
+    if not ok then return 409, { error = err } end
+    return 200, insights()
+  end
+  if method == "PUT" and path == "/api/learning/settings" then
+    local b = decoded() or {}
+    local ls = S.settings.learn
+    if b.fade_days ~= nil then local v = tonumber(b.fade_days); if not v or v < 7 or v > 120 then return 400, { error = "Fade: 7 to 120 days" } end; ls.fade_days = v; IO.update_prop("Learning Fade (days)", tostring(v)) end
+    if b.vacancy_min ~= nil or b.vacancy_max ~= nil then
+      local lo, hi = tonumber(b.vacancy_min or ls.vacancy_min), tonumber(b.vacancy_max or ls.vacancy_max)
+      if not lo or not hi or lo < 1 or hi > 120 or lo > hi then return 400, { error = "Vacancy: shortest 1 minute or more, longest up to 120, shortest no longer than longest" } end
+      ls.vacancy_min, ls.vacancy_max = lo, hi
+    end
+    if b.bands ~= nil then
+      local e, err = B.clean(b.bands)
+      if not e then return 400, { error = err } end
+      ls.bands = J.array(e)
+    end
+    S.settings_unreadable = nil
+    save_settings()
+    return 200, insights()
+  end
+  if method == "POST" and path == "/api/learning/relearn" then
+    if not S.relearn() then return 409, { error = "Already relearning" } end
+    return 200, insights()
+  end
+  if method == "POST" and path == "/api/learning/forget" then
+    local b = decoded() or {}
+    if b.room then
+      local found = false
+      for _, r in ipairs(S.fp.rooms) do if r.id == b.room then found = true end end
+      if not found then return 404, { error = "No such room" } end
+      S.forget(b.room)
+    elseif b.all == true then S.forget(nil)
+    else return 400, { error = "Say which room, or all" } end
+    return 200, insights()
+  end
   if method == "GET" and path == "/api/backup" then return 200, backup() end
   if method == "PUT" and path == "/api/backup" then
     local b = decoded()
@@ -321,7 +763,7 @@ function S.ui_request(method, target, body) return run_api(api_request, method, 
 
 -- Navigator web views (touchscreens, the app): reading only, plus the light/dark choice.
 local NAV_ALLOWED = { ["GET /api/state"] = true, ["GET /api/live"] = true, ["GET /api/prefs"] = true, ["PUT /api/prefs"] = true,
-  ["GET /api/floorplan/image"] = true }
+  ["GET /api/floorplan/image"] = true, ["GET /api/insights"] = true }
 local function nav_api(method, path, query, body)
   if not NAV_ALLOWED[method .. " " .. path] then return 403, { error = "Changes can only be made from the Setup tab in Composer." } end
   return api_request(method, path, query, body)
@@ -339,6 +781,7 @@ end
 --------------------------------------------------------------------------------
 local ACTIONS = {}
 ACTIONS.REFRESH_DEVICES = function() S.discover() end
+ACTIONS.RELEARN_FROM_HISTORY = function() S.relearn() end
 ACTIONS.CHECK_SETUP = function()
   update_checks()
   log(1, "Setup checks: %s", S.checks.summary)
@@ -401,7 +844,46 @@ function ExecuteCommand(strCommand, tParams)
     end
     return
   end
+  -- programming commands (driver.xml <commands>)
+  if strCommand == "SET_MODE" then
+    local ok, err = set_mode(tostring(tParams.Mode or tParams.MODE or ""), "programming")
+    if not ok then log(1, "Set Mode: %s", err) end
+    return
+  end
+  if strCommand == "FORGET_ROOM_LEARNING" then
+    local want = tostring(tParams.Room or tParams.ROOM or ""):lower()
+    for _, r in ipairs(S.fp.rooms) do if r.name:lower() == want then S.forget(r.id); log(3, "Forgot what was learned for %s", r.name) return end end
+    log(1, "Forget Room Learning: no room called %s", want)
+    return
+  end
+  if strCommand == "FORGET_ALL_LEARNING" then
+    if tostring(tParams.Confirm or tParams.CONFIRM or "") ~= "FORGET" then log(1, "Forget All Learning: set Confirm to FORGET") return end
+    S.forget(nil); log(3, "Forgot everything learned")
+    return
+  end
+  if strCommand == "RELEARN_FROM_HISTORY" then S.relearn() return end
   log(4, "Unknown command %s", tostring(strCommand))
+end
+
+-- Conditionals: Mode is (LIST), Home is occupied (BOOL), Learning progress (NUMBER)
+local LOGIC = { EQUAL = "=", NOT_EQUAL = "!=", LESS_THAN = "<", LESS_THAN_OR_EQUAL = "<=", GREATER_THAN = ">", GREATER_THAN_OR_EQUAL = ">=" }
+function TestCondition(strConditionName, tParams)
+  tParams = tParams or {}
+  local function bool(v) if tParams.VALUE == "False" or tParams.VALUE == false then return not v end return v end
+  if strConditionName == "MODE_IS" then
+    local same = tostring(tParams.VALUE or "") == S.settings.mode
+    if (LOGIC[tParams.LOGIC or ""] or "=") == "!=" then return not same end
+    return same
+  end
+  if strConditionName == "HOME_OCCUPIED" then return bool(L.tracker ~= nil and #TR.occupied_rooms(L.tracker) > 0 and recording()) end
+  if strConditionName == "LEARNING_PROGRESS" then
+    local a, b = math.floor(MD.progress(L.model).home * 100 + 0.5), tonumber(tParams.VALUE) or 0
+    local op = LOGIC[tParams.LOGIC or ""] or ">="
+    if op == "<" then return a < b elseif op == "<=" then return a <= b elseif op == ">" then return a > b
+    elseif op == ">=" then return a >= b elseif op == "=" then return a == b end
+    return a ~= b
+  end
+  return false
 end
 
 -- commands sent to this driver's proxy id arrive here
@@ -420,6 +902,15 @@ function OnPropertyChanged(strProperty)
     apply_debug()
   elseif strProperty == "Lights" or strProperty == "Motion Sensors" then
     S.discover()
+  elseif strProperty == "Mode" then
+    local v = IO.prop("Mode")
+    if v ~= S.settings.mode then
+      local ok, err = set_mode(v, "composer")
+      if not ok then log(1, "Mode: %s", err); IO.update_prop("Mode", S.settings.mode); IO.update_prop("Status", "Mode not changed: " .. err) end
+    end
+  elseif strProperty == "Learning Fade (days)" then
+    local v = tonumber(IO.prop("Learning Fade (days)"))
+    if v and v >= 7 and v <= 120 and v ~= S.settings.learn.fade_days then S.settings.learn.fade_days = v; S.settings_unreadable = nil; save_settings() end
   end
 end
 
@@ -431,19 +922,37 @@ function OnDriverLateInit()
   load_settings()
   apply_debug()
   load_floorplan()
+  load_model()
+  L.log, L.rec = LG.new(), RC.new()
+  for _, v in ipairs(VARS) do IO.add_var(v[1], v[2] == "BOOL" and "0" or "", v[2]) end
   S.discover()
+  check_new_devices()
+  sync_rooms()
   IO.update_prop("Driver Version", DRIVER_VERSION)
-  IO.update_prop("Status", "Setup: draw the home and place lights and sensors on the Setup tab")
+  -- the mode as saved (a Mode property changed while the driver was off counts too)
+  local mode = S.settings.mode
+  S.settings.mode = "Setup"
+  local pm = IO.prop("Mode")
+  set_mode(MODES[pm] and pm ~= "Setup" and pm or mode, "boot")
+  if S.settings.mode == "Setup" then
+    IO.update_prop("Mode", "Setup"); IO.set_var("MODE", "Setup")
+    IO.update_prop("Status", "Setup: draw the home and place lights and sensors on the Setup tab")
+  end
+  IO.update_prop("Learning Fade (days)", tostring(S.settings.learn.fade_days))
+  S.learn_timer = IO.timer(15000, learn_tick, true)
   -- listeners can miss a change: read everything again every 5 minutes; look for new devices every 30
   S.reread_timer = IO.timer(300000, function() DV.reread(S.dev, now(), inverted()) end, true)
-  S.discover_timer = IO.timer(1800000, function() S.discover() end, true)
+  S.discover_timer = IO.timer(1800000, function() S.discover(); check_new_devices() end, true)
   log(3, "Intelligent Occupancy %s started", DRIVER_VERSION)
 end
 
 function OnDriverDestroyed()
-  IO.cancel(S.reread_timer); IO.cancel(S.discover_timer)
+  IO.cancel(S.reread_timer); IO.cancel(S.discover_timer); IO.cancel(S.learn_timer)
+  if L.rec then pcall(S.tag_lights, true) end
+  if L.log then pcall(LG.flush, L.log) end
+  if L.model_dirty then pcall(save_model) end
   for _, d in ipairs((S.dev and S.dev.list) or {}) do for _, vid in pairs(d.vars or {}) do IO.unlisten(d.id, vid) end end
 end
 
 -- exported for tests
-S._internal = { api_request = api_request, update_checks = update_checks }
+S._internal = { api_request = api_request, update_checks = update_checks, learn_tick = learn_tick, set_mode = set_mode, insights = insights }

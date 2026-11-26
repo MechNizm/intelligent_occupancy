@@ -6,7 +6,14 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
-## Phase 1 (this version, 0.1.3)
+## Phase 2 (this version, 0.2.0)
+
+- **Record mode**: every motion and light change goes to an event log (a file a day, 30 days), tagged by who made it (person, scene, no one about). The tracker (`lib/tracker.lua`) turns it into visits, moves, still gaps and vacancies using the floorplan; the model (`lib/model.lua`) counts them by room and time band (`lib/bands.lua`), fading with a half-life. Relearn from history rebuilds the model from the log.
+- **Insights tab**: mode, progress, rooms, routes, devices' learning states, the event log, learning settings.
+- **Programming**: Mode, events (room events with stable ids), variables, conditionals, commands.
+- Each device has a learning state (Learning, Ready) for devices added later.
+
+## Phase 1 (0.1.x)
 
 - **Setup tab** (Composer): floors, rooms (rectangles, any shape, or found in a floorplan picture: Set the scale, Find rooms, Split room), doors, archways and stairs, a background picture per floor, and lights and motion sensors placed on the plan. Undo and redo, snap to grid, zoom and pan.
 - **Devices** found in the project (`C4:GetDevices`, or `GetDevicesByC4iName` on older systems) plus the **Lights** and **Motion Sensors** properties. Their level and state variables are watched with variable listeners (read again every 5 minutes) and shown live on the plan.
@@ -39,7 +46,7 @@ To try the page in a browser against the real driver.lua (run through fengari, w
 npm run build && node tests/sim_server.js
 ```
 
-Then open http://localhost:8765/ (add `?view=1` for the touchscreen view). `EMPTY=1` starts with no floorplan, `STILL=1` stops the walking about, `FAIL_RATE=0.2` makes a fifth of requests fail.
+Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or open `/insights.html`). `LEARN=1` starts in Record mode with three weeks of weekday mornings learned. `EMPTY=1` starts with no floorplan, `STILL=1` stops the walking about, `FAIL_RATE=0.2` makes a fifth of requests fail.
 
 ## Files
 
@@ -49,16 +56,19 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view). `EMPT
 | `drivers/main/lib/floorplan.lua` | Checking what the page sends, the room graph, the setup checks |
 | `drivers/main/lib/devices.lua` | Finding lights and sensors, their variables and live state |
 | `drivers/main/lib/store.lua` | Saving a document in two places and loading the newer copy |
+| `drivers/main/lib/recorder.lua`, `evlog.lua` | Who changed a light; the daily event log |
+| `drivers/main/lib/tracker.lua`, `model.lua`, `bands.lua` | From events to visits and moves; the learned counts; time bands |
 | `build/driverxml.js` | driver.xml: properties, actions, events (append only) |
 | `build/make_icons.py` | Draws the icons in `build/assets` (committed; the build doesn't need Python) |
+| `web/insights/` | The Insights page |
 | `web/setup/` | The Setup page (React): `plan.jsx` is the canvas, `geom.js` the geometry, `autorooms.js` finds rooms and doorways in a picture |
 | `tests/` | Lua tests (`test_*.lua`, run in Node through fengari), `c4mock.lua`, the simulator |
 | `docs/driver.md` | The driver's Documentation tab |
 
 ## Not done yet
 
-- Record mode (phase 2): the event log, who-changed-it tagging and the learned model, with Mode, events, variables, conditionals and commands.
-- Shadow mode (phase 3) and Auto mode (phase 4).
-- The Live and Insights pages, and a separate button driver.
+- Shadow mode (phase 3) and Auto mode (phase 4), with Pause, Hold, Learn like and Replace.
+- The Live page, and a separate button driver.
+- Confirm on a controller: C4:AddEvent renaming an existing event in place.
 - The driver's own web server for a plain browser (port 14741).
 - Confirm on a controller: `C4:GetDevices` with a `C4iNames` filter, the proxy names in the Lights and Motion Sensors properties, and the light and motion sensor variable ids (marked SDK CHECK in `lib/devices.lua` and `lib/c4io.lua`).

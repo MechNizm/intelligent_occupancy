@@ -1,6 +1,7 @@
 // Runs the real driver.lua (through fengari, against tests/c4mock.lua and a sample project) behind the Setup page,
 // for checking the page in a browser:  node tests/sim_server.js [port]   then open http://localhost:8765/
-//   ?view=1   the read-only Navigator view
+//   ?view=1   the read-only Navigator view; /insights.html the Insights tab
+//   LEARN=1   starts in Record mode with three weeks of weekday mornings learned
 //   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
 // People "walk" through the sample home every few seconds, so sensors and lights change.
 const http = require("http");
@@ -30,16 +31,22 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   local FP = require("lib.floorplan")
   St.save("floorplan", FP.clean(X.plan()), mock.clock - 3600)`}
   mock.boot()
+  ${process.env.LEARN ? `
+  -- three weeks of mornings in Record mode, ending now
+  mock.clock = os.time() - 23 * 86400
+  mock.api("PUT", "/api/mode", { mode = "Record" })
+  X.mornings(mock, 15)
+  mock.clock = os.time()` : ""}
   require("lib.c4io").now = function() return os.time() end`);
 
-const page = () => fs.readFileSync(path.join(root, "dist/pages/setup.html"), "utf8");
+const page = name => fs.readFileSync(path.join(root, `dist/pages/${name}.html`), "utf8");
 // the page talks to the driver through window.IOBridge (bridge.js, transport 1): POST /sim/api here
 const shim = `<script>window.IOBridge=async function(m,p,b){const r=await fetch("/sim/api",{method:"POST",body:JSON.stringify({m:m,p:p,b:b||""})});if(!r.ok)throw new Error("sim "+r.status);return r.text();};</script>`;
 
 http.createServer((req, res) => {
-  if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html")) {
+  if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html") || req.url.startsWith("/insights.html")) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(page().replace("<head>", "<head>" + shim));
+    res.end(page(req.url.startsWith("/insights.html") ? "insights" : "setup").replace("<head>", "<head>" + shim));
     return;
   }
   if (req.url === "/sim/api" && req.method === "POST") {

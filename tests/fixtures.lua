@@ -36,4 +36,33 @@ function X.plan()
     },
   }
 end
+
+--- Weekday mornings for `days` weekdays through the real driver (Record mode must be on): down the stairs, the
+--- hall, breakfast in the kitchen, out. Starts the morning after mock.clock; leaves the clock the next day.
+function X.mornings(mock, days)
+  local function at(h, m)
+    local d = os.date("*t", mock.clock)
+    local t = os.time({ year = d.year, month = d.month, day = d.day, hour = h, min = m, sec = 0 })
+    if t > mock.clock then mock.jump(t - mock.clock) end
+  end
+  local function wait(s) mock.jump(s); S._internal.learn_tick() end
+  local function motion(id) mock.set_var(id, 1000, "1"); wait(4); mock.set_var(id, 1000, "0") end
+  local function light(id, lvl) mock.set_var(id, 1001, tostring(lvl)); mock.advance(3) end
+  local function next_day() local d = os.date("*t", mock.clock); mock.jump(os.time({ year = d.year, month = d.month, day = d.day + 1, hour = 6 }) - mock.clock); S._internal.learn_tick() end
+  for day = 1, days do
+    while os.date("*t", mock.clock).wday == 1 or os.date("*t", mock.clock).wday == 7 do next_day() end
+    at(7, 30)
+    motion(303); wait(2); light(204, 40)
+    wait(8); motion(301); wait(1); light(201, 80)
+    wait(5); light(204, 0)
+    wait(10); motion(302); wait(2); light(202, 100)
+    for _ = 1, 6 do wait(150); motion(302) end
+    wait(20); light(202, 0)
+    wait(5); motion(301); wait(5); light(201, 0)
+    wait(1200); S._internal.learn_tick()
+    next_day()
+  end
+  return { at = at, wait = wait, motion = motion, light = light, next_day = next_day }
+end
+
 return X

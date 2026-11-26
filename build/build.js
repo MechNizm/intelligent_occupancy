@@ -96,6 +96,9 @@ function zipDir(dir, out) {
   write(path.join(d, "driver.xml"), xml);
   const setup = await buildPage("setup", "Intelligent Occupancy");
   write(path.join(d, "www/setup.html"), setup);
+  const insights = await buildPage("insights", "Intelligent Occupancy: Insights");
+  write(path.join(d, "www/insights.html"), insights);
+  write(path.join(dist, "pages/insights.html"), insights);
   write(path.join(d, "www/documentation.html"), docHtml("Intelligent Occupancy", fs.readFileSync(path.join(root, "docs/driver.md"), "utf8")));
   const icons = path.join(__dirname, "assets", "icons");
   copy(path.join(icons, "device_sm.png"), path.join(d, "www/icons/device_sm.png"));
@@ -104,5 +107,5 @@ function zipDir(dir, out) {
   zipDir(d, path.join(dist, FOLDER + ".c4z"));
   write(path.join(dist, "pages/setup.html"), setup);
   console.log(`${FOLDER}.c4z  ${(fs.statSync(path.join(dist, FOLDER + ".c4z")).size / 1024).toFixed(0)} KB  (v${pkg.version}, driver.xml version ${VERSION_NUM})`);
-  console.log(`page setup.html  ${(Buffer.byteLength(setup) / 1024).toFixed(0)} KB`);
+  console.log(`page setup.html  ${(Buffer.byteLength(setup) / 1024).toFixed(0)} KB, insights.html ${(Buffer.byteLength(insights) / 1024).toFixed(0)} KB`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -16,7 +16,7 @@ function St.save(name, obj, t)
   local text = J.encode(obj)
   IO.persist_set(name, text)
   IO.persist_set(name .. "_saved_at", tostring(t))
-  return IO.file_write(name .. ".json", '{"saved_at":' .. string.format("%d", t) .. ',"data":' .. text .. "}")
+  return IO.file_write(name .. ".json", '{"saved_at":' .. string.format("%d", math.floor(tonumber(t) or 0)) .. ',"data":' .. text .. "}")
 end
 
 --- Load name. Returns data (or nil), info { src = "file" | "project" | nil, saved_at, unreadable = true | nil }
