@@ -51,10 +51,14 @@ button.pill{cursor:pointer}
 .room-label{fill:var(--fg);font-weight:700;pointer-events:none;paint-order:stroke;stroke:var(--planbg);stroke-linejoin:round}
 .room-sub{fill:var(--muted);pointer-events:none}
 .opening{cursor:move}
-.opening rect{fill:var(--planbg);stroke:var(--fg)}
-.opening line,.opening path{stroke:var(--fg)}
-.opening.sel rect{stroke:var(--accent);fill:color-mix(in srgb,var(--accent) 30%,var(--planbg))}
-.opening.incomplete rect{stroke:var(--crit)}
+.opening .gap{fill:var(--planbg)}
+.opening .hit{fill:transparent;stroke:none}
+.opening .jambs line,.opening .leaf,.opening .swing,.opening .treads line,.opening .treads path{stroke:var(--fg)}
+.opening .treads rect{fill:var(--planbg);stroke:var(--fg)}
+.opening .swing{stroke-opacity:.85}
+.opening.sel .jambs line,.opening.sel .leaf,.opening.sel .swing,.opening.sel .treads line,.opening.sel .treads rect,.opening.sel .treads path{stroke:var(--accent)}
+.opening.sel .hit{fill:color-mix(in srgb,var(--accent) 7%,transparent)}
+.opening.incomplete .treads rect,.opening.incomplete .treads line{stroke:var(--crit)}
 .coverage{fill:var(--motion);fill-opacity:.06;stroke:var(--motion);stroke-opacity:.55;pointer-events:none}
 .sensor.motion .coverage{fill-opacity:.2;stroke-opacity:.9}
 .sensor.sel .coverage{stroke-opacity:1}

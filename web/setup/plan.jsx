@@ -5,6 +5,8 @@ import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, 
 
 export const ROOM_COLORS = ["#6c8ebf", "#82b366", "#d79b00", "#b85450", "#9673a6", "#3d9c9c", "#c27ba0", "#8c8c3c"];
 export const devKey = d => `${d.kind}:${d.id}`;
+// an opening's width in metres: as set, or the usual for its type
+export const openingWidth = o => Number(o.width) > 0 ? Number(o.width) : o.type === "stairs" ? 1.0 : o.type === "arch" ? 1.2 : 0.9;
 
 // where a light belongs and what a sensor covers, after it moved or the rooms changed
 export function settleDevice(fp, d) {
@@ -293,14 +295,36 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const r = fp.rooms.find(x => x.id === o.rooms[0]);
         const w = r ? nearestWall([o.x, o.y], r.points) : { angle: 0 };
         const deg = (w.angle * 180) / Math.PI;
-        const len = o.type === "stairs" ? 1.0 : 0.9;
+        const len = openingWidth(o);
         const incomplete = !o.rooms[1];
+        // drawn along the wall: local x runs along it, local y across it. The door swings into the first room
+        // (Flip swing turns it the other way) from its hinge end (Swap hinge moves it to the other jamb).
+        const nx = -Math.sin(w.angle), ny = Math.cos(w.angle);
+        const into = r && inPolygon([o.x + nx * 0.3, o.y + ny * 0.3], r.points) ? 1 : -1;
+        const side = into * (o.swing === -1 ? -1 : 1), hinge = o.hinge === -1 ? 1 : -1;
+        const t = Math.max(0.11, 7 * px);          // how far the jambs reach either side of the wall line
+        const hx = hinge * len / 2, fx = -hinge * len / 2;
+        const bold = 3.4 * px, thin = 2 * px;
         return <g key={o.id} className={"opening " + o.type + (isSel("opening", o.id) ? " sel" : "") + (incomplete ? " incomplete" : "")}
           transform={`translate(${o.x} ${o.y}) rotate(${deg})`} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "opening", id: o.id }); }}>
           <title>{o.type === "stairs" ? "Stairs" : o.type === "arch" ? "Archway" : "Door"}</title>
-          <rect x={-len / 2} y={-Math.max(0.11, 5 * px)} width={len} height={2 * Math.max(0.11, 5 * px)} rx={2 * px} strokeWidth={1.5 * px} strokeDasharray={o.type === "arch" ? `${3 * px} ${2 * px}` : undefined} />
-          {o.type === "stairs" && [-0.3, -0.1, 0.1, 0.3].map(x => <line key={x} x1={x} x2={x} y1={-Math.max(0.11, 5 * px)} y2={Math.max(0.11, 5 * px)} strokeWidth={px} />)}
-          {o.type === "door" && <path d={`M${-len / 2} 0A${len} ${len} 0 0 1 ${len / 2 - len} ${-len}`} fill="none" strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />}
+          {/* the gap in the wall (paper colour over the room edges), and a wider invisible area to click */}
+          <rect className="gap" x={-len / 2} y={-3 * px} width={len} height={6 * px} strokeWidth={0} />
+          <rect className="hit" x={-len / 2 - 0.1} y={o.type === "door" ? Math.min(-t, side * len) - 0.05 : -0.25} width={len + 0.2} height={o.type === "door" ? len + t + 0.1 : 0.5} />
+          {o.type !== "stairs" && <g className="jambs" strokeWidth={bold} strokeLinecap="square">
+            <line x1={-len / 2} x2={-len / 2} y1={-t} y2={t} /><line x1={len / 2} x2={len / 2} y1={-t} y2={t} />
+          </g>}
+          {o.type === "door" && <>
+            <line className="leaf" x1={hx} y1={0} x2={hx} y2={side * len} strokeWidth={bold} strokeLinecap="round" />
+            <path className="swing" d={`M${hx} ${side * len}A${len} ${len} 0 0 ${(hinge > 0) === (side > 0) ? 1 : 0} ${fx} 0`} fill="none" strokeWidth={thin} />
+          </>}
+          {o.type === "arch" && <g className="jambs" strokeWidth={thin} strokeDasharray={`${6 * px} ${4 * px}`}>
+            <line x1={-len / 2} x2={len / 2} y1={-t} y2={-t} /><line x1={-len / 2} x2={len / 2} y1={t} y2={t} /></g>}
+          {o.type === "stairs" && <g className="treads" strokeWidth={thin}>
+            <rect x={-len / 2} y={-0.22} width={len} height={0.44} rx={2 * px} strokeWidth={bold} />
+            {[1, 2, 3, 4, 5].map(i => <line key={i} x1={-len / 2 + (len * i) / 6} x2={-len / 2 + (len * i) / 6} y1={-0.22} y2={0.22} />)}
+            <path d={`M${-len / 2 + 0.12} 0H${len / 2 - 0.16}m-0.1 -0.07l0.1 0.07l-0.1 0.07`} fill="none" strokeWidth={thin} />
+          </g>}
         </g>;
       })}
 

@@ -7,7 +7,7 @@
     version = 1, rev = <n, +1 each save>, grid = 0.25,
     floors   = [ { id, name, w, h, image = { on, opacity, x, y, w, h } } ],
     rooms    = [ { id, floor, name, type, color, points = [[x,y],...], manual_only, island_ok } ],
-    openings = [ { id, type = door|arch|stairs, floor, x, y, rooms = [roomA, roomB] } ],
+    openings = [ { id, type = door|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
                    light_type = dimmer|switch|colour, radius, cone, dir, covers = [ids], covers_auto, invert } ],
   }
@@ -94,7 +94,9 @@ function F.clean(raw)
     if id and not seen[id] and rooms[a] and rooms[b] and a ~= b and floors[tostring(o.floor)] then
       if #fp.openings >= F.LIMITS.openings then return nil, "Too many openings" end
       fp.openings[#fp.openings + 1] = { id = id, type = F.OPENING_TYPES[o.type] and o.type or "door", floor = tostring(o.floor),
-        x = num(o.x, -10, 400, 0), y = num(o.y, -10, 400, 0), rooms = J.array({ a, b }) }
+        x = num(o.x, -10, 400, 0), y = num(o.y, -10, 400, 0), rooms = J.array({ a, b }),
+        -- how it is drawn: width (m, 0 = the usual for its type), swing / hinge = 1 or -1 (flipped)
+        width = (tonumber(o.width) or 0) > 0 and num(o.width, 0.4, 4, 0.9) or 0, swing = o.swing == -1 and -1 or 1, hinge = o.hinge == -1 and -1 or 1 }
       seen[id] = true
     end
   end

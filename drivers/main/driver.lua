@@ -9,7 +9,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.2.3"
+DRIVER_VERSION = "0.2.4"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")

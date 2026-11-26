@@ -8,7 +8,7 @@ import "../shared/ui.css";
 import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
-import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice } from "./plan.jsx";
+import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth } from "./plan.jsx";
 import { coveredRooms, newId, round, snapTo, splitPolygon } from "./geom.js";
 import { findRooms } from "./autorooms.js";
 import "./setup.css";
@@ -462,6 +462,11 @@ function Inspector(props) {
           <option value="">Choose a room…</option>
           {others.map(x => <option key={x.id} value={x.id}>{x.name}{x.floor !== o.floor ? ` (${floorName(x.floor)})` : ""}</option>)}
         </select></Field>
+      <Field label="Width (m)"><input type="number" min="0.4" max="4" step="0.05" value={openingWidth(o)} onChange={e => { const v = Number(e.target.value); if (v >= 0.4 && v <= 4) set(x => { x.width = v; }); }} /></Field>
+      {o.type === "door" && <div className="row">
+        <button type="button" className="btn small" onClick={() => set(x => { x.swing = x.swing === -1 ? 1 : -1; })}>Flip swing</button>
+        <button type="button" className="btn small" onClick={() => set(x => { x.hinge = x.hinge === -1 ? 1 : -1; })}>Swap hinge</button>
+      </div>}
       <p className="hint">{o.type === "stairs" ? "Stairs join rooms on different floors, so the driver can follow someone up or down." : "People can walk through here, so the driver can predict a move between these rooms."}{a ? "" : ""}</p>
       <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete</button>
     </div>;
@@ -621,7 +626,7 @@ function FindRooms({ fp, edit, floor, image, say }) {
         });
         for (const o of found.openings) {
           const [x, y] = toM([o.x, o.y]);
-          p.openings.push({ id: newId("o"), type: o.width > 1.4 ? "arch" : "door", floor: floor.id, x, y, rooms: [ids[o.a], ids[o.b]] });
+          p.openings.push({ id: newId("o"), type: o.width > 1.4 ? "arch" : "door", floor: floor.id, x, y, rooms: [ids[o.a], ids[o.b]], width: round(Math.max(0.6, Math.min(3, o.width))) });
         }
         settleAll(p);
       });
