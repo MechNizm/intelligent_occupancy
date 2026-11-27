@@ -17,7 +17,7 @@ const n1 = v => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
 const dur = s => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 360) / 10} h`);
 const hm = t => { const d = new Date(t * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`; };
 const day = t => (t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "–");
-const SECTIONS = [["overview", "Overview"], ["rooms", "Rooms"], ["routes", "Routes"], ["devices", "Devices"], ["log", "Event log"], ["settings", "Learning settings"]];
+const SECTIONS = [["overview", "Overview"], ["shadow", "Shadow report"], ["rooms", "Rooms"], ["routes", "Routes"], ["devices", "Devices"], ["log", "Event log"], ["settings", "Learning settings"]];
 const WHO = { person: "A person", scene: "A scene or programming", quiet: "No one about (timer or the app)", driver: "This driver" };
 
 function App() {
@@ -56,7 +56,8 @@ function App() {
     <main>
       <header className="top">
         <div className="pills">
-          <span className={"pill " + (d.mode === "Record" ? "ok" : "")}>{d.mode === "Record" ? "Recording" : "Setup: not recording"}</span>
+          <span className={"pill " + (d.mode !== "Setup" ? "ok" : "")}>{d.mode === "Record" ? "Recording" : d.mode === "Shadow" ? "Shadow: learning and scoring" : "Setup: not recording"}</span>
+          {d.shadow && d.shadow.totals && d.shadow.totals.score != null && <span className="pill">Predictions {pct(d.shadow.totals.score)} right</span>}
           <span className="pill">Learned {pct(d.progress.home)}</span>
           {d.relearn && <span className="pill warn">Relearning: day {d.relearn.i} of {d.relearn.n}</span>}
         </div>
@@ -64,6 +65,7 @@ function App() {
       {d.model.unreadable && <div className="banner bad">The saved learning couldn't be read. Learning goes on into a new copy, and the old one is kept until you relearn from history or forget everything.</div>}
       <div className="pad stack">
         {section === "overview" && <Overview {...ctx} />}
+        {section === "shadow" && <Shadow {...ctx} />}
         {section === "rooms" && <Rooms {...ctx} />}
         {section === "routes" && <Routes {...ctx} />}
         {section === "devices" && <Devices {...ctx} />}
@@ -96,13 +98,14 @@ function BandPicker({ d, band, setBand }) {
 
 function Overview({ d, setD, say, setSheet, names }) {
   async function mode(m, force) {
-    try { const r = await api("/api/mode", { method: "PUT", body: { mode: m, force } }); setD(r); setSheet(null); say(m === "Record" ? "Recording started." : "Back to Setup: recording stopped."); }
+    try { const r = await api("/api/mode", { method: "PUT", body: { mode: m, force } }); setD(r); setSheet(null);
+      say(m === "Record" ? "Recording." : m === "Shadow" ? "Shadow mode: learning, and scoring what it would do." : "Back to Setup: recording stopped."); }
     catch (e) {
-      if (e.status === 409 && m === "Record" && !force) setSheet(<>
+      if (e.status === 409 && m !== "Setup" && !force) setSheet(<>
         <h3>The setup checks aren't all passing</h3>
         <p className="muted">{e.message}</p>
         <p className="muted">You can start recording anyway. Rooms with problems are learned badly until they're fixed.</p>
-        <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Not yet</button><button className="btn primary" type="button" onClick={() => mode("Record", true)}>Start anyway</button></div></>);
+        <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Not yet</button><button className="btn primary" type="button" onClick={() => mode(m, true)}>Start anyway</button></div></>);
       else say(e.message, true);
     }
   }
@@ -114,11 +117,13 @@ function Overview({ d, setD, say, setSheet, names }) {
       <h2>Mode</h2>
       <div className="row">
         <div className="seg" role="group" aria-label="Mode">
-          {["Setup", "Record"].map(m => <button key={m} type="button" aria-pressed={d.mode === m} onClick={() => d.mode !== m && mode(m)}>{m}</button>)}
+          {["Setup", "Record", "Shadow"].map(m => <button key={m} type="button" aria-pressed={d.mode === m} onClick={() => d.mode !== m && mode(m)}>{m}</button>)}
         </div>
-        <span className="muted small-note">{d.mode === "Record" ? `Recording since ${day(d.started_at)}. Every motion and light change is logged and learned from.` : "Nothing is recorded in Setup. Start recording once the Setup tab's checks pass."}</span>
+        <span className="muted small-note">{d.mode === "Record" ? `Recording since ${day(d.started_at)}. Every motion and light change is logged and learned from.`
+          : d.mode === "Shadow" ? "Learning as in Record, and working out what it would do: see the Shadow report. No lights are switched."
+          : "Nothing is recorded in Setup. Start recording once the Setup tab's checks pass."}</span>
       </div>
-      <p className="muted small-note" style={{ marginTop: 10 }}>Shadow and Auto modes, where the driver predicts and then switches lights itself, come in later versions.</p>
+      <p className="muted small-note" style={{ marginTop: 10 }}>{d.progress.ready && d.mode === "Record" ? "Learning is far enough along to try Shadow mode." : "Setup, then Record for a few weeks, then Shadow until its report says the predictions are good enough. Auto mode, which switches lights, comes in the next version."}</p>
     </div>
     <div className="grid2">
       <div className="card">
@@ -138,6 +143,58 @@ function Overview({ d, setD, say, setSheet, names }) {
         </dl>
       </div>
     </div>
+  </>;
+}
+
+// Shadow report: what the driver would have done, and how that compares with what people did (spec phase 3)
+function Shadow({ d, names }) {
+  const sh = d.shadow || {}, t = sh.totals || {};
+  const lightDecisions = (t.on_hit || 0) + (t.on_false || 0) + (t.on_miss || 0);
+  const hrs = s => (s >= 3600 ? `${Math.round(s / 360) / 10} h` : `${Math.round(s / 60)} min`);
+  const days = arr(sh.days);
+  const max = Math.max(1, ...days.map(x => x.moves));
+  const dayName = k => new Date(k + "T12:00:00").toLocaleDateString(undefined, { weekday: "short" });
+  const said = e => {
+    const L = arr(e.lights).map(x => x.name + (x.level != null ? ` ${x.level}%` : "")).join(", ");
+    if (e.kind === "predict") return <>In {e.from}: expects <b>{e.to}</b> next ({pct(e.p)}){L ? <>, would light the way: {L}</> : null}</>;
+    if (e.kind === "right") return <>Went from {e.from} to <b>{e.to}</b>, as expected</>;
+    if (e.kind === "wrong") return <>Went from {e.from} to <b>{e.to}</b>; it expected {e.said}</>;
+    if (e.kind === "on") return <>Into {e.room}: would turn on {L}</>;
+    if (e.kind === "off") return <>{e.room} empty: would turn off {L}</>;
+    if (e.kind === "early") return <>Back in {e.room} {Math.round(e.after)} s after it would have turned it off: too early</>;
+    return e.kind;
+  };
+  const good = ["right", "predict", "on", "off"];
+  return <>
+    <Head title="Shadow report">In Shadow mode the driver decides what it would do at each move and visit, without switching anything, then checks that against what people did. These are the last 7 days.</Head>
+    {!sh.active && !t.moves && <div className="card"><h2>Not run yet</h2><p className="muted">Switch Mode to Shadow on the Overview once learning is far enough along. It keeps learning while it scores itself.</p></div>}
+    <div className={"card verdict " + (sh.ready ? "ok" : "bad")}>
+      <b>{sh.ready ? "Good enough for Auto mode" : "Not ready for Auto mode yet"}</b>
+      <span className="muted">Auto mode needs the next room right at least 70% of the time in each of the main rooms (the ones most moves start from), over 20 or more predictions.{sh.pending ? ` Now: in ${sh.pending.from}, it expects ${sh.pending.to} next (${pct(sh.pending.p)}).` : ""}</span>
+    </div>
+    <div className="tiles">
+      <div className="card tile"><h2>Next room right</h2><div className="big num">{t.score != null ? pct(t.score) : "–"}</div><p className="muted small-note">{t.pred || 0} predictions; it was sure enough to predict {t.coverage != null ? pct(t.coverage) : "–"} of {t.moves || 0} moves.</p></div>
+      <div className="card tile"><h2>Lights on, as people wanted</h2><div className="big num">{lightDecisions ? pct((t.on_hit || 0) / lightDecisions) : "–"}</div><p className="muted small-note">{t.on_hit || 0} right, {t.on_false || 0} it would have turned on for nobody, {t.on_miss || 0} people turned on that it wouldn't have.</p></div>
+      <div className="card tile"><h2>Turned off too early</h2><div className="big num">{t.vac ? pct((t.early || 0) / t.vac) : "–"}</div><p className="muted small-note">{t.early || 0} of {t.vac || 0} empty rooms: someone was back within 2 minutes of it turning the lights off.</p></div>
+      <div className="card tile"><h2>Light time saved</h2><div className="big num">{hrs(t.saved || 0)}</div><p className="muted small-note">Lights left on in empty rooms that it would have turned off.</p></div>
+    </div>
+    <div className="grid2">
+      <div className="card"><h2>Each day</h2>
+        <div className="daybars">{days.map(x => <div key={x.date} className="daybar" title={`${x.moves} moves, ${x.pred} predicted, ${x.right} right`}>
+          <i><b style={{ height: `${(x.moves / max) * 100}%` }} /><em style={{ height: `${(x.right / max) * 100}%` }} /></i>
+          <span className="num">{x.pred ? pct(x.right / x.pred) : "–"}</span><small>{dayName(x.date)}</small></div>)}</div>
+        <p className="muted small-note">Bar height: moves that day; the bright part, the ones it predicted right.</p></div>
+      <div className="card table-card"><h2>By room</h2>
+        {arr(sh.rooms).length ? <table><thead><tr><th>From</th><th>Predictions</th><th>Right</th><th /></tr></thead>
+          <tbody>{arr(sh.rooms).map(r => <tr key={r.id}><td><b>{r.name}</b></td><td className="num">{r.pred}</td>
+            <td className={"num" + (r.main && r.share < 0.7 ? " err" : "")}>{pct(r.share)}</td><td>{r.main && <span className="chip">main room</span>}</td></tr>)}</tbody></table>
+          : <p className="muted">No predictions yet.</p>}</div>
+    </div>
+    <div className="card table-card"><h2>Latest decisions</h2>
+      {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
+        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early" }[e.kind] || e.kind}</span></td>
+        <td>{said(e)}</td></tr>)}</tbody></table>
+        : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;
 }
 
@@ -251,6 +308,17 @@ function LearnSettings({ d, setD, say, setSheet, load }) {
       <label className="f"><span>…and at most (min)</span>
         <input type="number" min="1" max="120" defaultValue={s.vacancy_max} onBlur={e => Number(e.target.value) !== s.vacancy_max && put({ vacancy_max: Number(e.target.value) })} />
         <small className="muted">In between, each room learns its own time from how long people sit still there.</small></label>
+    </div>
+    <div className="card form-grid">
+      <label className="f"><span>Predict only when this sure (%)</span>
+        <input type="number" min="40" max="95" defaultValue={d.auto.confidence} onBlur={e => Number(e.target.value) !== d.auto.confidence && put({ auto: { confidence: Number(e.target.value) } })} />
+        <small className="muted">Higher: fewer predictions, more of them right. Also the Prediction Confidence property.</small></label>
+      <label className="f"><span>Path light in the evening (%)</span>
+        <input type="number" min="0" max="100" defaultValue={d.auto.path_evening} onBlur={e => Number(e.target.value) !== d.auto.path_evening && put({ auto: { path_evening: Number(e.target.value) } })} />
+        <small className="muted">How bright the room ahead is lit, evenings (and early mornings use the night level).</small></label>
+      <label className="f"><span>Path light at night (%)</span>
+        <input type="number" min="0" max="100" defaultValue={d.auto.path_night} onBlur={e => Number(e.target.value) !== d.auto.path_night && put({ auto: { path_night: Number(e.target.value) } })} />
+        <small className="muted">Late, night and early. In the daytime bands no path light is used. 0 turns it off.</small></label>
     </div>
     <div className="card"><h2>Times of day</h2>
       <p className="muted small-note">Everything is learned separately for each band, on weekdays and at weekends. Changing them takes effect from now; Relearn from history applies them to the past too.</p>

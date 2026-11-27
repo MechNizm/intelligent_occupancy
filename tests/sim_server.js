@@ -1,7 +1,7 @@
 // Runs the real driver.lua (through fengari, against tests/c4mock.lua and a sample project) behind the Setup page,
 // for checking the page in a browser:  node tests/sim_server.js [port]   then open http://localhost:8765/
 //   ?view=1   the read-only Navigator view; /insights.html the Insights tab
-//   LEARN=1   starts in Record mode with three weeks of weekday mornings learned
+//   LEARN=1   starts in Record mode with three weeks of weekday mornings learned (SHADOW=1: then two weeks in Shadow mode)
 //   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
 // People "walk" through the sample home every few seconds, so sensors and lights change.
 const http = require("http");
@@ -33,9 +33,10 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   mock.boot()
   ${process.env.LEARN ? `
   -- three weeks of mornings in Record mode, ending now
-  mock.clock = os.time() - 23 * 86400
+  mock.clock = os.time() - ${process.env.SHADOW ? 37 : 23} * 86400
   mock.api("PUT", "/api/mode", { mode = "Record" })
   X.mornings(mock, 15)
+  ${process.env.SHADOW ? 'mock.api("PUT", "/api/mode", { mode = "Shadow" })\n  X.mornings(mock, 10)' : ""}
   mock.clock = os.time()` : ""}
   require("lib.c4io").now = function() return os.time() end`);
 

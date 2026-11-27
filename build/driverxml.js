@@ -93,7 +93,7 @@ const FOLDER = "intelligent_occupancy";
 // by id. Each room's own Occupied / Vacant events are added by the driver (ids from 1000).
 const EVENTS = ["Mode Changed", "Automation Paused", "Automation Resumed", "Home Occupied", "Home Vacant", "Learning Ready",
   "Override Detected", "New Device Found", "Device Ready"];
-const MODES = ["Setup", "Record"];   // Shadow and Auto arrive in phases 3 and 4
+const MODES = ["Setup", "Record", "Shadow"];   // Auto arrives in phase 4
 
 // Composer refuses a driver with two properties of the same name (labels count too): check it here
 function uniqueNames(d) {
@@ -134,6 +134,10 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.list("Mode", MODES),
       P.int("Learning Fade (days)", 7, 120, 30),
       P.ro("Learning Progress", "Not started"), P.ro("Recording Since", "Not started"), P.ro("Events Logged Today", "0"), P.ro("Model Saved", ""),
+      P.label("Predictions (Shadow mode now, Auto mode later)"),
+      P.int("Prediction Confidence (%)", 40, 95, 60),
+      P.int("Path Level (Evening)", 0, 100, 40), P.int("Path Level (Night)", 0, 100, 10),
+      P.ro("Prediction Score", "Shadow mode not run yet"),
       P.label("Driver"),
       P.list("Debug Level", ["Error", "Info", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),
@@ -150,6 +154,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       { name: "MODE_IS", type: "LIST", text: "Mode is", items: MODES },
       { name: "HOME_OCCUPIED", type: "BOOL", text: "Someone is home (motion recently)" },
       { name: "LEARNING_PROGRESS", type: "NUMBER", text: "Learning progress (%)", min: 0, max: 100 },
+      { name: "PREDICTION_SCORE", type: "NUMBER", text: "Prediction score, last 7 days (%)", min: 0, max: 100 },   // added in 0.3.0: keep at the end
     ],
     events: EVENTS,
   }));

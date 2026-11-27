@@ -6,7 +6,13 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
-## Phase 2 (this version, 0.2.0)
+## Phase 3 (this version, 0.3.0)
+
+- **Shadow mode**: learns as Record does, and works out what it would do (`lib/shadow.lua`): the next room at each move (when sure enough), path lights, lights on at each visit, lights off when a room empties. Each is scored against what people did, kept by day with the model.
+- **Shadow report** on the Insights tab: next room right, lights on as people wanted, turned off too early, light time saved; each day, each room, the latest decisions, and the gate for Auto (70% right in the main rooms over 20+ predictions).
+- Prediction Confidence and Path Level properties; `PREDICTED_ROOM` and `PREDICTION_SCORE` variables; a Prediction score conditional.
+
+## Phase 2 (0.2.x)
 
 - **Record mode**: every motion and light change goes to an event log (a file a day, 30 days), tagged by who made it (person, scene, no one about). The tracker (`lib/tracker.lua`) turns it into visits, moves, still gaps and vacancies using the floorplan; the model (`lib/model.lua`) counts them by room and time band (`lib/bands.lua`), fading with a half-life. Relearn from history rebuilds the model from the log.
 - **Insights tab**: mode, progress, rooms, routes, devices' learning states, the event log, learning settings.
@@ -46,7 +52,7 @@ To try the page in a browser against the real driver.lua (run through fengari, w
 npm run build && node tests/sim_server.js
 ```
 
-Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or open `/insights.html`). `LEARN=1` starts in Record mode with three weeks of weekday mornings learned. `EMPTY=1` starts with no floorplan, `STILL=1` stops the walking about, `FAIL_RATE=0.2` makes a fifth of requests fail.
+Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or open `/insights.html`). `LEARN=1` starts in Record mode with three weeks of weekday mornings learned; `SHADOW=1` adds two weeks in Shadow mode. `EMPTY=1` starts with no floorplan, `STILL=1` stops the walking about, `FAIL_RATE=0.2` makes a fifth of requests fail.
 
 ## Files
 
@@ -58,6 +64,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 | `drivers/main/lib/store.lua` | Saving a document in two places and loading the newer copy |
 | `drivers/main/lib/recorder.lua`, `evlog.lua` | Who changed a light; the daily event log |
 | `drivers/main/lib/tracker.lua`, `model.lua`, `bands.lua` | From events to visits and moves; the learned counts; time bands |
+| `drivers/main/lib/shadow.lua` | Shadow mode: predictions, would-be actions and their scores |
 | `build/driverxml.js` | driver.xml: properties, actions, events (append only) |
 | `build/make_icons.py` | Draws the icons in `build/assets` (committed; the build doesn't need Python) |
 | `web/insights/` | The Insights page |
@@ -67,7 +74,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 
 ## Not done yet
 
-- Shadow mode (phase 3) and Auto mode (phase 4), with Pause, Hold, Learn like and Replace.
+- Auto mode (phase 4), with Pause, Hold, Learn like and Replace.
 - The Live page, and a separate button driver.
 - Confirm on a controller: C4:AddEvent renaming an existing event in place.
 - The driver's own web server for a plain browser (port 14741).

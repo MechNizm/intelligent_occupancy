@@ -1,8 +1,8 @@
 # Intelligent Occupancy
 
-Version 0.2 (phases 1 and 2 of the plan). Copyright MechNizm Creative Studios.
+Version 0.3 (phases 1 to 3 of the plan). Copyright MechNizm Creative Studios.
 
-Intelligent Occupancy learns how a household moves through the home and, in later versions, lights the way ahead and turns lights off in empty rooms. In this version you draw the home, place every light and motion sensor on it, and then switch to **Record** mode: the driver watches motion and light changes and learns which rooms people move between, which lights they use, and how long rooms stay occupied. **It never sends a command to a light.**
+Intelligent Occupancy learns how a household moves through the home and, in later versions, lights the way ahead and turns lights off in empty rooms. In this version you draw the home, place every light and motion sensor on it, and then switch to **Record** mode: the driver watches motion and light changes and learns which rooms people move between, which lights they use, and how long rooms stay occupied. Then **Shadow** mode: it goes on learning and works out what it would do, and scores itself against what people actually did. **It never sends a command to a light.**
 
 ## Getting started
 
@@ -17,6 +17,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 6. Walk around the home. Each sensor lights up on the plan when it sees you, and lights glow at their level.
 7. Press **Save**. The **Checks** page says when the plan is ready for Record mode.
 8. On the **Insights** tab, set Mode to **Record** (or use the Mode property). Leave it recording for two to four weeks of normal living.
+9. When Learning Ready fires (80% learned), set Mode to **Shadow** and watch the **Shadow report** until it says the predictions are good enough for Auto mode.
 
 ## The Setup tab
 
@@ -63,13 +64,28 @@ Counts fade by half every 30 days (Learning Fade), so a new routine takes over i
 
 **Relearn from history** rebuilds everything learned from the event log, with the floorplan and settings as they are now. The learned model is saved every 10 minutes, in the project and as a file; an unreadable copy is never saved over.
 
+## Shadow mode
+
+Shadow mode records and learns exactly as Record does. On top of that, at each move into a room it predicts the next room, if it is sure enough (Prediction Confidence, 60% by default, with 10 or more moves seen), and works out the path lights it would turn on there. These are that room's linked lights, at the path level: Path Level (Evening) in the evening, Path Level (Night) late, at night and early; none in the daytime. At each visit it works out which lights it would turn on, and at each empty room which it would turn off.
+
+The **Shadow report** on the Insights tab scores the last 7 days:
+
+| Score | What it measures |
+| --- | --- |
+| Next room right | Of the moves it predicted, the share where the person went to that room; and how many moves it was sure enough to predict |
+| Lights on, as people wanted | Lights it would have turned on that a person did turn on; ones nobody wanted; ones people turned on that it wouldn't have |
+| Turned off too early | Empty rooms someone came back to within 2 minutes of its off |
+| Light time saved | Time lights stayed on in rooms it would have turned off |
+
+It is **ready for Auto mode** when the next room is right at least 70% of the time in each main room (the rooms most predicted moves start from), over 20 or more predictions. The report also shows each day, each room, and its latest decisions in plain words.
+
 ## Programming
 
 | | |
 | --- | --- |
 | Events | Mode Changed, Home Occupied, Home Vacant, Learning Ready, New Device Found, Device Ready, and for each room `<Room> Occupied` and `<Room> Vacant` (Automation Paused, Automation Resumed and Override Detected arrive with Auto mode) |
-| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, and `<Room> Occupied` for each room |
-| Conditionals | Mode is, Someone is home, Learning progress |
+| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow mode), `PREDICTION_SCORE` (last 7 days), and `<Room> Occupied` for each room |
+| Conditionals | Mode is, Someone is home, Learning progress, Prediction score |
 | Commands | Set Mode, Forget Room Learning (room name), Forget All Learning (Confirm = FORGET), Relearn From History |
 
 Room events keep their ids when a room is renamed. Deleting a room deletes its events, and the programming that uses them.
@@ -83,7 +99,9 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 | Status | What the driver is doing. |
 | Setup Checks | Ready for Record, or how many problems are left. |
 | Floorplan Saved, Settings Saved | When each was last saved, or why it couldn't be read. |
-| Mode | Setup (nothing recorded) or Record. |
+| Mode | Setup (nothing recorded), Record or Shadow. |
+| Prediction Confidence (%), Path Level (Evening), Path Level (Night) | How sure it must be to predict, and how bright the path ahead is lit (Shadow now, Auto later). |
+| Prediction Score | The share of predictions right over the last 7 days. |
 | Learning Fade (days) | Counts lose half their weight in this many days. |
 | Learning Progress, Recording Since, Events Logged Today, Model Saved | How learning is going (updated at most once a minute). |
 | Debug Level | How much goes into the Lua log. |
@@ -105,6 +123,6 @@ The floorplan and settings are each saved twice: in the project and as a file on
 
 ## Not done yet
 
-- Shadow mode and Auto mode (phases 3 and 4): predictions, path lighting, vacancy shut-off, Pause.
+- Auto mode (phase 4): switching the lights, path lighting, vacancy shut-off, hold, Pause.
 - The Live page, and a separate button driver.
 - The driver's own web server for a plain browser (port 14741).

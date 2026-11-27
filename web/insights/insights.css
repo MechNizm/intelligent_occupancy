@@ -19,3 +19,14 @@ table.bands{border-collapse:collapse;margin:8px 0 12px}
 table.bands td,table.bands th{padding:4px 8px 4px 0;text-align:left;font-size:13px;color:var(--muted)}
 table.bands input{width:160px;min-height:34px;padding:4px 8px}
 table.bands select{min-height:34px;padding:4px 8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.tile .big{font-size:36px}
+.daybars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;align-items:end;height:170px;margin:6px 0 10px}
+.daybar{display:grid;grid-template-rows:1fr auto auto;justify-items:center;gap:3px;height:100%}
+.daybar i{position:relative;width:60%;height:100%;display:block}
+.daybar i b,.daybar i em{position:absolute;left:0;right:0;bottom:0;border-radius:6px}
+.daybar i b{background:var(--panel2);border:1px solid var(--line)}
+.daybar i em{background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 60%,transparent))}
+.daybar span{font-size:12px}
+.daybar small{font-size:11.5px;color:var(--muted)}
+.chip.bad{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 45%,var(--line))}
