@@ -8,6 +8,7 @@
     floors   = [ { id, name, w, h, image = { on, opacity, x, y, w, h } } ],
     rooms    = [ { id, floor, name, type, color, points = [[x,y],...], manual_only, island_ok } ],
     openings = [ { id, type = door|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
+    scenes   = [ { agent = <Advanced Lighting agent id>, id = <scene id>, name, room, shared = [ids] } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
                    light_type = dimmer|switch|colour, radius, cone, dir, covers = [ids], covers_auto, invert } ],
   }
@@ -18,7 +19,7 @@ local J = require("lib.json")
 
 local F = {}
 
-F.LIMITS = { floors = 8, rooms = 250, points = 64, openings = 600, devices = 600, name = 40 }
+F.LIMITS = { floors = 8, rooms = 250, points = 64, openings = 600, devices = 600, scenes = 400, name = 40 }
 F.ROOM_TYPES = { bedroom = true, bathroom = true, hall = true, kitchen = true, living = true, outside = true, other = true }
 F.OPENING_TYPES = { door = true, arch = true, stairs = true }
 F.LIGHT_TYPES = { dimmer = true, switch = true, colour = true }
@@ -26,7 +27,7 @@ F.LIGHT_TYPES = { dimmer = true, switch = true, colour = true }
 function F.empty()
   return { version = 1, rev = 0, grid = 0.25,
     floors = J.array({ { id = "f1", name = "Ground", w = 20, h = 14, image = { on = false, opacity = 0.5, x = 0, y = 0, w = 20, h = 14 } } }),
-    rooms = J.array({}), openings = J.array({}), devices = J.array({}) }
+    rooms = J.array({}), openings = J.array({}), devices = J.array({}), scenes = J.array({}) }
 end
 
 local function num(v, lo, hi, def)
@@ -53,7 +54,7 @@ local function list(t) return type(t) == "table" and t or {} end
 function F.clean(raw)
   if type(raw) ~= "table" then return nil, "No floorplan" end
   local fp = { version = 1, rev = math.floor(num(raw.rev, 0, 1e9, 0)), grid = num(raw.grid, 0.05, 2, 0.25),
-    floors = J.array({}), rooms = J.array({}), openings = J.array({}), devices = J.array({}) }
+    floors = J.array({}), rooms = J.array({}), openings = J.array({}), devices = J.array({}), scenes = J.array({}) }
   local floors, rooms = {}, {}
   for _, f in ipairs(list(raw.floors)) do
     local id = id_of(f.id)
@@ -126,6 +127,19 @@ function F.clean(raw)
       end
       fp.devices[#fp.devices + 1] = x
       devs[key] = true
+    end
+  end
+  local sc = {}
+  for _, x in ipairs(list(raw.scenes)) do
+    local agent, id = tonumber(x.agent), tonumber(x.id)
+    if agent and agent > 0 and id and id >= 0 and id < 100000 and id == math.floor(id) then
+      local k = math.floor(agent) .. ":" .. id
+      if not sc[k] then
+        if #fp.scenes >= F.LIMITS.scenes then return nil, "Too many scenes" end
+        fp.scenes[#fp.scenes + 1] = { agent = math.floor(agent), id = id, name = name_of(x.name, "Scene " .. id),
+          room = rooms[tostring(x.room or "")] and tostring(x.room) or J.null, shared = room_list(x.shared) }
+        sc[k] = true
+      end
     end
   end
   return fp
@@ -202,6 +216,10 @@ function F.checks(fp, known, live)
       end
     end
   end
+  for _, x in ipairs(fp.scenes or {}) do
+    if x.room and x.room ~= J.null then lights_in[x.room] = true end
+    for _, r in ipairs(x.shared or {}) do lights_in[r] = true end
+  end
   for _, r in ipairs(fp.rooms) do
     if lights_in[r.id] and not covered[r.id] and not r.manual_only then
       add(blocks, r.name .. " has lights but no motion sensor covering it. Add a sensor, or mark the room Manual only.", { room = r.id })
@@ -217,6 +235,9 @@ function F.checks(fp, known, live)
       add(blocks, "No door, archway or stairs joins " .. names(fp, groups[i]) .. " to the rest of the home. Add an opening, or mark "
         .. (#groups[i] == 1 and "the room" or "these rooms") .. " Not connected.", { room = groups[i][1] })
     end
+  end
+  for _, x in ipairs(fp.scenes or {}) do
+    if not x.room or x.room == J.null then add(warnings, "Scene " .. x.name .. " isn't in a room, so the driver won't use it.", {}) end
   end
   for _, r in ipairs(fp.rooms) do
     if not opened[r.id] and r.island_ok and #fp.rooms > 1 then add(warnings, r.name .. " has no openings, so it won't be part of any path.", { room = r.id }) end

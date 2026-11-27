@@ -25,7 +25,7 @@ const ago = (t, now) => { if (!t) return ""; const s = Math.max(0, Math.round(no
 const ROOM_TYPES = [["bedroom", "Bedroom"], ["bathroom", "Bathroom"], ["hall", "Hall or landing"], ["kitchen", "Kitchen"], ["living", "Living area"], ["outside", "Outside"], ["other", "Other"]];
 const OPENING_TYPES = [["door", "Door"], ["arch", "Open archway"], ["stairs", "Stairs"]];
 const LIGHT_TYPES = [["dimmer", "Dimmer"], ["switch", "Switch (on or off only)"], ["colour", "Colour or tunable white"]];
-const SECTIONS = [["plan", "Floorplan"], ["rooms", "Rooms"], ["devices", "Devices"], ["checks", "Checks"], ["settings", "Settings"], ["backup", "Backup"]];
+const SECTIONS = [["plan", "Floorplan"], ["rooms", "Rooms"], ["devices", "Devices"], ["scenes", "Scenes"], ["checks", "Checks"], ["settings", "Settings"], ["backup", "Backup"]];
 
 // Lua sends empty lists as {}: put the list fields back
 function normalise(fp) {
@@ -34,6 +34,7 @@ function normalise(fp) {
   p.rooms = arr(p.rooms).map(r => ({ ...r, points: arr(r.points) }));
   p.openings = arr(p.openings).map(o => ({ ...o, rooms: arr(o.rooms) }));
   p.devices = arr(p.devices).map(d => ({ ...d, room: d.room || null, shared: arr(d.shared), covers: arr(d.covers) }));
+  p.scenes = arr(p.scenes).map(x => ({ ...x, room: x.room || null, shared: arr(x.shared) }));
   return p;
 }
 
@@ -211,6 +212,7 @@ function App() {
       {section === "plan" && <PlanSection {...ctx} tool={tool} begin={begin} preview={preview} end={end} side={side} setSide={setSide} remove={remove} snap={data.settings.setup.snap !== false} />}
       {section === "rooms" && <RoomsSection {...ctx} />}
       {section === "devices" && <DevicesSection {...ctx} loaded={loaded} />}
+      {section === "scenes" && <ScenesSection {...ctx} />}
       {section === "checks" && <ChecksSection {...ctx} dirty={dirty} />}
       {section === "settings" && <SettingsSection {...ctx} setData={setData} />}
       {section === "backup" && <BackupSection {...ctx} loaded={loaded} dirty={dirty} revert={() => setSheet({ kind: "revert" })} />}
@@ -455,6 +457,7 @@ function Inspector(props) {
         <dt>Corners</dt><dd>{r.points.length}</dd>
         <dt>Lights</dt><dd>{lights.length ? lights.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "None"}</dd>
         <dt>Covered by</dt><dd>{sensors.length ? sensors.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "No sensor"}</dd>
+        <dt>Scenes</dt><dd>{arr(fp.scenes).filter(x => x.room === r.id || arr(x.shared).includes(r.id)).map(x => x.name).join(", ") || "None"}</dd>
         <dt>Openings</dt><dd>{doors.length ? doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }).join(", ") : "None"}</dd>
       </dl>
       {sel.corner != null && sel.corner < r.points.length && <div className="livebox">
@@ -808,6 +811,111 @@ function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setS
         </table>}
       </div>;
     })}
+  </div>;
+}
+
+// Advanced Lighting scenes: found, heard or typed in; each given a room, tested, and saved with the floorplan
+const sceneKey = x => `s${x.agent}_${x.id}`;
+function ScenesSection({ fp, edit, live, say, setSheet }) {
+  const [info, setInfo] = useState(null);
+  const [found, setFound] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [agentText, setAgentText] = useState("");
+  const load = () => api("/api/scenes").then(setInfo).catch(e => say(e.message, true));
+  useEffect(() => { load(); }, []);
+  const listening = info && info.listening;
+  useEffect(() => { if (!listening) return; const t = setInterval(load, 2500); return () => clearInterval(t); }, [!!listening]);
+  const agents = arr(info && info.agents);
+  const agent = Number(agentText) || (agents[0] && agents[0].id) || 0;
+  const roomsSorted = [...fp.rooms].sort((a, b) => a.name.localeCompare(b.name));
+  const has = (ag, id) => fp.scenes.some(x => x.agent === ag && x.id === id);
+  const add = list => {
+    const fresh = list.filter(x => !has(x.agent, x.id));
+    if (!fresh.length) { say("Those scenes are on the list already."); return; }
+    edit(p => { for (const x of fresh) p.scenes.push({ agent: x.agent, id: x.id, name: x.name || `Scene ${x.id}`, room: x.room || null, shared: [] }); });
+    say(`Added ${fresh.length} scene${fresh.length === 1 ? "" : "s"}. Give each a room, then Save.`);
+  };
+  async function discover() {
+    setBusy(true);
+    try { const r = await api("/api/scenes/discover", { method: "POST" }); setFound(r); await load(); if (!arr(r.found).length) say("The agent didn't give a list of its scenes. Use Listen for scenes, or import a list.", true); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  async function listen(on) {
+    try { await api("/api/scenes/listen", { method: "POST", body: { on, agent: Number(agentText) || undefined } }); await load(); if (on) say("Listening: run each scene from a keypad, a touchscreen or the app."); }
+    catch (e) { say(e.message, true); }
+  }
+  async function run(x, action) {
+    try { await api("/api/scenes/run", { method: "POST", body: { agent: x.agent, id: x.id, action } }); } catch (e) { say(e.message, true); }
+  }
+  function importList() {
+    let text = "";
+    const byName = n => fp.rooms.find(r => r.name.toLowerCase() === String(n || "").trim().toLowerCase());
+    setSheet({ kind: "restore", node: <>
+      <h3>Import scenes</h3>
+      <p className="muted">One scene a line: its ID, its name and (if you like) its room, separated by commas. For example <code>7, Kitchen Bright, Kitchen</code>. They go to the agent {agent || "(none found: type its device id first)"}.</p>
+      <textarea rows={8} style={{ width: "100%", fontFamily: "monospace" }} placeholder={"7, Kitchen Bright, Kitchen\n8, Kitchen Off, Kitchen"} onChange={e => { text = e.target.value; }} />
+      <div className="row" style={{ marginTop: 10 }}><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button>
+        <button className="btn primary" type="button" onClick={() => {
+          if (!agent) { say("Type the Advanced Lighting agent's device id first.", true); return; }
+          const list = [];
+          for (const line of text.split(/\r?\n/)) {
+            const [id, name, room] = line.split(/[,;\t]/).map(v => v && v.trim());
+            if (!id || !/^\d+$/.test(id)) continue;
+            const r = byName(room);
+            list.push({ agent, id: Number(id), name: name || `Scene ${id}`, room: r ? r.id : null });
+          }
+          setSheet(null);
+          if (!list.length) { say("No lines with a scene ID were found.", true); return; }
+          add(list);
+        }}>Import</button></div></> });
+  }
+  const state = x => { const l = live[sceneKey(x)]; return l ? (l.on ? "Active" : "Off") : "–"; };
+  const heard = arr(listening && listening.heard);
+  return <div className="pad stack">
+    <Head title="Scenes">Advanced Lighting scenes the driver can learn from and, later, run in a room instead of single lights. Changes to this list save with the floorplan (Save at the top).</Head>
+    <div className="card">
+      <h2>Advanced Lighting agent</h2>
+      {agents.length ? <p className="muted">{agents.map(a => `${a.name} (device ${a.id})`).join(", ")}</p>
+        : <p className="muted">No Advanced Lighting agent was found in the project. If it's there, type its device id:</p>}
+      {!agents.length && <label className="f" style={{ maxWidth: 240 }}><span>Agent device id</span><input type="number" value={agentText} onChange={e => setAgentText(e.target.value)} /></label>}
+      <div className="row" style={{ marginTop: 10 }}>
+        <button type="button" className="btn" onClick={discover} disabled={busy}>{busy ? "Looking…" : "Look for scenes"}</button>
+        {listening ? <button type="button" className="btn primary" onClick={() => listen(false)}>Stop listening</button>
+          : <button type="button" className="btn" onClick={() => listen(true)}>Listen for scenes…</button>}
+        <button type="button" className="btn" onClick={importList}>Import a list…</button>
+        <button type="button" className="btn" disabled={!agent} onClick={() => { const n = Math.max(0, ...fp.scenes.filter(x => x.agent === agent).map(x => x.id)) + 1; add([{ agent, id: n, name: `Scene ${n}` }]); }}>Add a scene</button>
+      </div>
+      <p className="hint" style={{ marginTop: 8 }}><b>Listen for scenes</b> is the surest way to get each scene's ID: while it listens (10 minutes), run each scene from a keypad, a touchscreen or the app and it appears below.</p>
+    </div>
+    {listening && <div className="card"><h2>Heard <span className="muted num">· listening until {hm(listening.until_t)}</span></h2>
+      {heard.length ? <ul className="checklist">{heard.map(x => <li key={x.agent + ":" + x.id}><span>Scene <b className="num">{x.id}</b> {x.kind === "deactivated" ? "went off" : "ran"} at {new Date(x.t * 1000).toLocaleTimeString()}</span>
+        {x.known || has(x.agent, x.id) ? <span className="chip ok">on the list</span> : <button type="button" className="btn small" onClick={() => add([{ agent: x.agent, id: x.id, name: `Scene ${x.id}` }])}>Add</button>}</li>)}</ul>
+        : <p className="muted">Nothing yet. Run a scene now.</p>}</div>}
+    {found && arr(found.found).length > 0 && <div className="card"><h2>Found {arr(found.found).length} scenes</h2>
+      <ul className="checklist">{arr(found.found).map(x => <li key={x.agent + ":" + x.id}><span><b>{x.name}</b> <span className="muted num">ID {x.id}</span></span>
+        {has(x.agent, x.id) ? <span className="chip ok">on the list</span> : <button type="button" className="btn small" onClick={() => add([x])}>Add</button>}</li>)}</ul>
+      <div className="row" style={{ marginTop: 8 }}><button type="button" className="btn small" onClick={() => add(arr(found.found))}>Add all</button></div></div>}
+    <div className="card table-card"><h2>Scenes <span className="muted num">{fp.scenes.length}</span></h2>
+      {fp.scenes.length === 0 ? <p className="muted">No scenes yet.</p> : <table>
+        <thead><tr><th>Name</th><th>Scene ID</th><th>Room</th><th>Now</th><th>Test</th><th /></tr></thead>
+        <tbody>{fp.scenes.map((x, i) => {
+          const set = fn => edit(p => fn(p.scenes[i]));
+          return <tr key={sceneKey(x)}>
+            <td><input type="text" value={x.name} maxLength={40} onChange={e => set(y => { y.name = e.target.value; })} aria-label="Scene name" /></td>
+            <td className="num">{x.id}{agents.length > 1 ? <small className="muted"> · agent {x.agent}</small> : null}</td>
+            <td><select value={x.room || ""} onChange={e => set(y => { y.room = e.target.value || null; })} className={x.room ? "" : "bad"} aria-label="Room">
+              <option value="">Choose a room…</option>{roomsSorted.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></td>
+            <td>{state(x) === "Active" ? <b className="motion-word">Active</b> : <span className="muted">{state(x)}</span>}</td>
+            <td><div className="row tight"><button type="button" className="btn small" onClick={() => run(x, "activate")}>Activate</button>
+              <button type="button" className="btn small" onClick={() => run(x, "deactivate")}>Off</button></div></td>
+            <td><button type="button" className="btn small danger" onClick={() => edit(p => { p.scenes.splice(i, 1); })} aria-label={`Remove ${x.name}`}>Remove</button></td>
+          </tr>;
+        })}</tbody></table>}
+      <p className="muted small-note">Activate runs the scene now through the Advanced Lighting agent (ACTIVATE_SCENE); Off runs its toggle scene (DEACTIVATE_SCENE). "Now" follows the agent's events.</p>
+    </div>
+    {found && arr(found.tried).length > 0 && <details className="more"><summary>What the agent answered</summary><div className="more-body">
+      <p>Asking the agent for its scene list isn't documented by Control4, so the driver tried these. If a reply lists scenes but none were found, send it to the driver developer.</p>
+      {arr(found.tried).map((x, i) => <p key={i}><code>{x.request}</code>: <code>{x.reply == null ? "no reply" : x.reply || "(empty)"}</code></p>)}</div></details>}
   </div>;
 }
 

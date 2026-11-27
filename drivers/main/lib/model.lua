@@ -199,7 +199,7 @@ function M.links(m, key, r)
     local n = s.on + s.no
     local lvl, best = nil, -1
     for bk, v in pairs(s.lvl) do if v > best then best = v; lvl = tonumber(bk) * 10 end end
-    out[#out + 1] = { light = tonumber(k), p = n > 0 and s.on / n or 0, n = n, level = lvl, linked = n >= M.LIGHT_SAMPLES and s.on / n >= M.LINK }
+    out[#out + 1] = { light = tonumber(k) or k, p = n > 0 and s.on / n or 0, n = n, level = lvl, linked = n >= M.LIGHT_SAMPLES and s.on / n >= M.LINK }   -- k: a light id, or a scene's key
   end
   table.sort(out, function(a, c) return a.p > c.p end)
   return out

@@ -293,6 +293,28 @@ function IO.unlisten(id, vid)
   if has("UnregisterVariableListener") then pcall(function() C4:UnregisterVariableListener(tonumber(id), tonumber(vid)) end) end
 end
 
+--- Advanced Lighting scenes (the agent) ------------------------------------------------------------
+-- C4:GetDevices({}) lists every device with its driverFileName (DriverWorks API, GetDevices)
+function IO.all_devices()
+  if not has("GetDevices") then return nil end
+  local ok, t = pcall(function() return C4:GetDevices({}) end)
+  return ok and type(t) == "table" and t or nil
+end
+-- another driver's events arrive in OnDeviceEvent(firingDeviceId, eventId) (RegisterDeviceEvent, 2.9.0)
+function IO.listen_event(dev, ev)
+  if not has("RegisterDeviceEvent") then return false end
+  return (pcall(function() C4:RegisterDeviceEvent(tonumber(dev), tonumber(ev)) end))
+end
+function IO.unlisten_event(dev, ev)
+  if has("UnregisterDeviceEvent") then pcall(function() C4:UnregisterDeviceEvent(tonumber(dev), tonumber(ev)) end) end
+end
+-- a request another driver answers synchronously, in XML (SendUIRequest, 2.9.0)
+function IO.ui_request(dev, cmd, params)
+  if not has("SendUIRequest") then return nil end
+  local ok, r = pcall(function() return C4:SendUIRequest(tonumber(dev), cmd, params or {}) end)
+  return ok and r ~= nil and tostring(r) or nil
+end
+
 --- random token --------------------------------------------------------------------
 function IO.token(n)
   local chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"

@@ -24,6 +24,7 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   mock = require("c4mock")
   X = require("fixtures")
   X.project(mock)
+  mock.add_agent(900)   -- an Advanced Lighting agent (its scenes are run with /sim/scene?id=7)
   mock.clock = os.time()
   ${process.env.EMPTY ? "" : `
   -- start from the sample plan, as if it had been saved before
@@ -49,6 +50,11 @@ http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(page(req.url.startsWith("/insights.html") ? "insights" : "setup").replace("<head>", "<head>" + shim));
     return;
+  }
+  if (req.url.startsWith("/sim/scene")) {   // a keypad running a scene: /sim/scene?id=7 (&off=1)
+    const q = new URL(req.url, "http://x").searchParams;
+    run(`mock.${q.get("off") ? "scene_off" : "run_scene"}(900, ${Number(q.get("id")) || 0})`);
+    res.writeHead(200); res.end("ok"); return;
   }
   if (req.url === "/sim/api" && req.method === "POST") {
     let body = "";

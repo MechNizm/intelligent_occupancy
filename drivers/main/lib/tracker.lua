@@ -40,7 +40,15 @@ function T.new(fp, sink, timer, levels)
       tr.rooms_of[d.id] = rs
     end
   end
-  for id, v in pairs(levels or {}) do tr.levels[tonumber(id)] = tonumber(v) or 0 end
+  -- Advanced Lighting scenes count like lights, under their key ("s<agent>_<id>"); "level" 100 while active
+  local SC = require("lib.scenes")
+  for _, x in ipairs(fp.scenes or {}) do
+    local rs = {}
+    if x.room and x.room ~= "" and tr.adj[x.room] then rs[#rs + 1] = x.room end
+    for _, r in ipairs(x.shared or {}) do if tr.adj[r] then rs[#rs + 1] = r end end
+    tr.rooms_of[SC.key(x.agent, x.id)] = rs
+  end
+  for id, v in pairs(levels or {}) do tr.levels[tonumber(id) or id] = tonumber(v) or 0 end
   return tr
 end
 
@@ -135,6 +143,11 @@ function T.light(tr, t, light, level, prev, who)
   end
 end
 
+--- a scene was run (on = true) or went off; who as for lights (person | quiet)
+function T.scene(tr, t, key, on, who)
+  T.light(tr, t, key, on and 100 or 0, tr.levels[key] or 0, who)
+end
+
 -- is a sensor still showing motion in this room?
 local function busy(tr, room)
   for s in pairs(tr.active) do if tr.chosen[s] == room then return true end end
@@ -152,7 +165,8 @@ end
 function T.event(tr, ev)
   T.tick(tr, ev.t)   -- rooms that went empty before this
   if ev.s then T.motion(tr, ev.t, tonumber(ev.s), ev.m == 1 or ev.m == true)
-  elseif ev.l then T.light(tr, ev.t, tonumber(ev.l), ev.v, ev.p, ev.w) end
+  elseif ev.l then T.light(tr, ev.t, tonumber(ev.l), ev.v, ev.p, ev.w)
+  elseif ev.sc then T.scene(tr, ev.t, ev.sc, ev.a == 1, ev.w) end
 end
 
 function T.occupied_rooms(tr)

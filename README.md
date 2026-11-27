@@ -6,7 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
-## Phase 3 (this version, 0.3.0)
+## Advanced Lighting scenes (0.3.1)
+
+- Scenes on the plan, each with a room (`lib/scenes.lua`). Found from the Advanced Lighting agent (`GetDevices`), listened for through its documented events (`RegisterDeviceEvent`: Activated = id × 5, Deactivated = id × 5 + 1, Invoked = id × 5 + 4), imported from a list, or added by hand; run with `ACTIVATE_SCENE` / `DEACTIVATE_SCENE` / `TOGGLE_SCENE { SCENE_ID }`.
+- Learned like lights (key `s<agent>_<id>`); the light changes a scene makes are tagged as the scene's; Shadow mode would run linked scenes.
+
+## Phase 3 (0.3.0)
 
 - **Shadow mode**: learns as Record does, and works out what it would do (`lib/shadow.lua`): the next room at each move (when sure enough), path lights, lights on at each visit, lights off when a room empties. Each is scored against what people did, kept by day with the model.
 - **Shadow report** on the Insights tab: next room right, lights on as people wanted, turned off too early, light time saved; each day, each room, the latest decisions, and the gate for Auto (70% right in the main rooms over 20+ predictions).
@@ -65,6 +70,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 | `drivers/main/lib/recorder.lua`, `evlog.lua` | Who changed a light; the daily event log |
 | `drivers/main/lib/tracker.lua`, `model.lua`, `bands.lua` | From events to visits and moves; the learned counts; time bands |
 | `drivers/main/lib/shadow.lua` | Shadow mode: predictions, would-be actions and their scores |
+| `drivers/main/lib/scenes.lua` | Advanced Lighting scenes: keys, the agent's events, finding agents and scene lists |
 | `build/driverxml.js` | driver.xml: properties, actions, events (append only) |
 | `build/make_icons.py` | Draws the icons in `build/assets` (committed; the build doesn't need Python) |
 | `web/insights/` | The Insights page |
@@ -76,6 +82,6 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 
 - Auto mode (phase 4), with Pause, Hold, Learn like and Replace.
 - The Live page, and a separate button driver.
-- Confirm on a controller: C4:AddEvent renaming an existing event in place.
+- Confirm on a controller: C4:AddEvent renaming an existing event in place; the Advanced Lighting agent's driver file name (found by `advanced_lighting` in it); whether it answers any request for its scene list (`GET_SCENES` and similar are tried).
 - The driver's own web server for a plain browser (port 14741).
 - Confirm on a controller: `C4:GetDevices` with a `C4iNames` filter, the proxy names in the Lights and Motion Sensors properties, and the light and motion sensor variable ids (marked SDK CHECK in `lib/devices.lua` and `lib/c4io.lua`).

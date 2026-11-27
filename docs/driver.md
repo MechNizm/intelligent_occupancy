@@ -26,6 +26,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 | Floorplan | Draw floors, rooms, openings; place lights and sensors; see them live. Hover over a tool to see what it does. To remove a room's corner, double-click it, or click it and press Delete (or Remove corner on the right). Ctrl+Z undoes, Ctrl+S saves. |
 | Rooms | Every room with its lights, sensors and openings. Manual only and Not connected are set here or on the plan. |
 | Devices | What the driver found, the variables it watches, and where each device is on the plan. |
+| Scenes | Advanced Lighting scenes: find, listen for or import them, give each a room, and test them. |
 | Checks | What must be right before Record mode can start. |
 | Settings | Snap to the grid, Debug level. |
 | Backup | Download or restore a backup (floorplan, pictures, settings); go back to the save before the last one. |
@@ -34,12 +35,23 @@ A background picture (a photo or export of the real plan) can be added to each f
 
 **Find rooms** works best on a plain plan with dark walls. Its settings: **Widest doorway to close** (0.8 m): gaps up to this wide are doorways; wider openings join rooms together (split them afterwards), and a hall narrower than this is lost. **Ignore thin lines** drops furniture, dimensions and hatching drawn in thin lines. **Square up corners** makes walls within 12 degrees of level or upright exactly so.
 
+## Advanced Lighting scenes
+
+A room can be lit by an Advanced Lighting scene rather than its single lights. The **Scenes** page of the Setup tab lists the scenes the driver knows, each with its room:
+
+- **Look for scenes** finds the Advanced Lighting agent and asks it for its scenes. Control4 doesn't document a way to do this, so it may come back empty; **What the agent answered** shows what it said.
+- **Listen for scenes** is the sure way: for 10 minutes the driver listens to the agent, and every scene you run (from a keypad, a touchscreen or the app) appears with its ID, ready to add.
+- **Import a list** takes lines of `ID, name, room`. **Add a scene** adds one by hand.
+- **Activate** and **Off** run a scene through the agent (ACTIVATE_SCENE / DEACTIVATE_SCENE), to check it's the right one. **Now** shows whether it is active.
+
+Scenes save with the floorplan. While recording, the driver logs each scene run and learns it like a light: in which rooms and at which times people run it. The light changes a scene makes are tagged as the scene's, so they aren't counted again as a person's. Shadow mode then says it would run the scene (for example "Into Kitchen: would turn on Kitchen Bright") instead of the single lights.
+
 ## Checks before Record
 
 - Every room with a light has a motion sensor covering it, or is marked **Manual only**.
 - Every placed device is still in the project, and every placed sensor has reported.
 - All rooms are joined by doors, archways or stairs, unless a room is marked **Not connected**.
-- Warnings (not problems): a sensor that covers no room, a light outside any room, a room with no openings.
+- Warnings (not problems): a sensor that covers no room, a light outside any room, a room with no openings, a scene with no room.
 
 ## Record mode and the Insights tab
 

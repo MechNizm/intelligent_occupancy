@@ -74,10 +74,20 @@ function C4:GetDevices(filter)
   if mock.no_get_devices then error("no GetDevices") end
   local out = {}
   for id, d in pairs(mock.devices) do
-    if d.c4i == filter.C4iNames then out[id] = { deviceName = d.name, roomName = d.room } end
+    if not filter.C4iNames or d.c4i == filter.C4iNames then out[id] = { deviceName = d.name, roomName = d.room, driverFileName = d.c4i } end
   end
   return out
 end
+-- the Advanced Lighting agent: mock.add_agent(id); mock.run_scene(agent, scene) fires Invoked + Activated the way
+-- the agent does; mock.scene_off(agent, scene) fires Deactivated. mock.agent_reply: what SendUIRequest returns.
+mock.registered, mock.ui_requests = {}, {}
+function mock.add_agent(id) mock.devices[id] = { c4i = "control4_agent_advanced_lighting.c4i", name = "Advanced Lighting", vars = {} } end
+function C4:RegisterDeviceEvent(dev, ev) mock.registered[dev .. ":" .. ev] = true end
+function C4:UnregisterDeviceEvent(dev, ev) mock.registered[dev .. ":" .. ev] = nil end
+function C4:SendUIRequest(dev, cmd, params) mock.ui_requests[#mock.ui_requests + 1] = { dev = dev, cmd = cmd }; return mock.agent_reply and mock.agent_reply[cmd] or "" end
+local function fire_dev(agent, ev) if mock.registered[agent .. ":" .. ev] then OnDeviceEvent(agent, ev) end end
+function mock.run_scene(agent, id) fire_dev(agent, id * 5 + 4); fire_dev(agent, id * 5) end
+function mock.scene_off(agent, id) fire_dev(agent, id * 5 + 1) end
 function C4:GetDevicesByC4iName(c4i)
   local out = {}
   for id, d in pairs(mock.devices) do if d.c4i == c4i then out[id] = d.name end end
@@ -125,7 +135,8 @@ end
 --- A fresh driver: clears the driver's globals and loads driver.lua again (the persist values and files stay,
 --- like a controller reboot, unless the test clears them).
 function mock.boot()
-  for _, k in ipairs({ "S", "OnDriverLateInit", "ExecuteCommand", "UIRequest", "OnWatchedVariableChanged", "OnPropertyChanged", "TestCondition", "OnDriverDestroyed" }) do _G[k] = nil end
+  for _, k in ipairs({ "S", "OnDriverLateInit", "ExecuteCommand", "UIRequest", "OnWatchedVariableChanged", "OnPropertyChanged", "TestCondition", "OnDriverDestroyed", "OnDeviceEvent" }) do _G[k] = nil end
+  mock.registered = {}
   for k in pairs(package.loaded) do if k:match("^lib%.") or k == "driver" then package.loaded[k] = nil end end
   mock.timers = {}
   mock.listening = {}

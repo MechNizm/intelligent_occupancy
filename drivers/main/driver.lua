@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.0"
+DRIVER_VERSION = "0.3.1"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -25,6 +25,7 @@ local TR = require("lib.tracker")
 local MD = require("lib.model")
 local RC = require("lib.recorder")
 local SH = require("lib.shadow")
+local SC = require("lib.scenes")
 
 S = S or {}
 local floor = math.floor
@@ -241,7 +242,15 @@ local function load_model()
 end
 
 local function room_name(id) for _, r in ipairs(S.fp.rooms) do if r.id == id then return r.name end end return tostring(id) end
-local function device_name(id) local d = S.dev and S.dev.by_id[tonumber(id)]; return d and d.name or ("Device " .. tostring(id)) end
+local function device_name(id)
+  if SC.is_key(id) then
+    local a, n = SC.parse_key(id)
+    for _, x in ipairs(S.fp.scenes or {}) do if x.agent == a and x.id == n then return x.name end end
+    return "Scene " .. tostring(n)
+  end
+  local d = S.dev and S.dev.by_id[tonumber(id)]
+  return d and d.name or ("Device " .. tostring(id))
+end
 
 -- variables for programming
 local VARS = { { "MODE", "STRING" }, { "HOME_OCCUPIED", "BOOL" }, { "OCCUPIED_ROOMS", "STRING" }, { "LAST_ROOM", "STRING" },
@@ -346,6 +355,7 @@ end
 local function levels_now()
   local out = {}
   for id, l in pairs(S.dev.live) do if l.level then out[id] = l.level end end
+  for k, l in pairs(S.scene_live) do out[k] = l.on and 100 or 0 end
   return out
 end
 
@@ -508,8 +518,98 @@ function S.forget(room)
   publish_learning(true)
 end
 
+--------------------------------------------------------------------------------
+-- Advanced Lighting scenes (lib/scenes.lua): heard through the agent's events, run with its commands
+--------------------------------------------------------------------------------
+S.scene_live = S.scene_live or {}      -- [key] = { on, t }
+S.scene_events = S.scene_events or {}  -- [agent .. ":" .. event id] = true: registered
+local function plan_scene(agent, id)
+  for _, x in ipairs(S.fp.scenes or {}) do if x.agent == agent and x.id == id then return x end end
+  return nil
+end
+-- listen to the events of the scenes on the plan (and, while listening for new ones, of every scene id)
+local function sync_scene_events()
+  local want = {}
+  for _, x in ipairs(S.fp.scenes or {}) do for _, ev in pairs(SC.events(x.id)) do want[x.agent .. ":" .. ev] = { x.agent, ev } end end
+  if S.scene_listen and now() < S.scene_listen.until_t then
+    for _, ag in ipairs(S.scene_listen.agents) do
+      for id = 0, SC.LISTEN_IDS - 1 do for _, ev in pairs(SC.events(id)) do want[ag .. ":" .. ev] = { ag, ev } end end
+    end
+  end
+  for k in pairs(S.scene_events) do
+    if not want[k] then local a, e = k:match("^(%d+):(%d+)$"); IO.unlisten_event(a, e); S.scene_events[k] = nil end
+  end
+  for k, x in pairs(want) do if not S.scene_events[k] then S.scene_events[k] = IO.listen_event(x[1], x[2]) or false end end
+end
+S.sync_scene_events = sync_scene_events
+
+function S.find_agents()
+  S.agents = SC.find_agents(IO.all_devices())
+  return S.agents
+end
+
+-- ask each agent for its scenes (SDK CHECK: not documented; what comes back is kept for the page)
+function S.discover_scenes()
+  local agents, found, tried = S.find_agents(), J.array({}), J.array({})
+  for _, ag in ipairs(agents) do
+    for _, req in ipairs(SC.REQUESTS) do
+      local r = IO.ui_request(ag.id, req, {})
+      tried[#tried + 1] = { agent = ag.id, request = req, reply = r and r:sub(1, 400) or J.null }
+      for _, x in ipairs(r and SC.parse_list(r) or {}) do found[#found + 1] = { agent = ag.id, id = x.id, name = x.name } end
+      if #found > 0 then break end
+    end
+  end
+  S.scene_tried = tried
+  return { agents = agents, found = found, tried = tried }
+end
+
+-- run a scene: activate | deactivate | toggle. Marked as this driver's, so its light changes aren't a person's.
+function S.run_scene(agent, id, action)
+  local cmd = ({ activate = "ACTIVATE_SCENE", deactivate = "DEACTIVATE_SCENE", toggle = "TOGGLE_SCENE" })[action or "activate"]
+  if not cmd then return false, "Unknown action" end
+  local key = SC.key(agent, id)
+  if L.rec then RC.sent(L.rec, key, now()) end
+  IO.send_to_device(agent, cmd, { SCENE_ID = tonumber(id) })
+  log(3, "Scene %s (%s): %s", device_name(key), key, cmd)
+  return true
+end
+
+-- an event from another device: the Advanced Lighting agent's scene events
+function OnDeviceEvent(firingDeviceId, eventId)
+  local agent = tonumber(firingDeviceId)
+  local id, kind = SC.event_of(eventId)
+  if not agent or not id or not kind then return end
+  local t, key = now(), SC.key(agent, id)
+  if S.scene_listen and t < S.scene_listen.until_t then
+    local h = S.scene_listen.heard
+    local found = false
+    for _, x in ipairs(h) do if x.agent == agent and x.id == id then x.t = t; x.kind = kind; found = true end end
+    if not found and #h < 100 then h[#h + 1] = { agent = agent, id = id, kind = kind, t = t } end
+  end
+  local x = plan_scene(agent, id)
+  if not x then return end
+  local l = S.scene_live[key] or {}
+  local was = l.on
+  l.on = kind ~= "deactivated"
+  -- "invoked" and "activated" both come for one run: count a run once
+  local again = kind ~= "deactivated" and l.ran and t - l.ran < 2
+  if kind ~= "deactivated" then l.ran = t end
+  l.t = t
+  S.scene_live[key] = l
+  if S.dev then S.dev.key = S.dev.key + 1 end
+  log(4, "Scene %s: %s", x.name, kind)
+  if not recording() or again or (kind == "deactivated" and was == false) then return end
+  RC.scene(L.rec, t)
+  local sent = L.rec.sent[key]
+  local who = (sent and t - sent <= RC.DRIVER_S and t >= sent) and "driver" or RC.scene_who(L.rec, t)
+  local ev = { t = t, sc = key, a = l.on and 1 or 0, w = who }
+  LG.add(L.log, ev); TR.event(L.tracker, ev)
+  L.model_dirty = true
+end
+
 -- the floorplan was saved: the tracker follows the new plan, the rooms' events and variables follow its rooms
 function S.plan_changed()
+  sync_scene_events()
   if not L.model then return end
   sync_rooms()
   if recording() then build_tracker() end
@@ -646,6 +746,7 @@ local function live_list()
   for id, l in pairs(S.dev.live) do
     out[tostring(id)] = { level = l.level, motion = l.motion, raw = l.raw, t = l.t, seen = l.seen == true }
   end
+  for k, l in pairs(S.scene_live) do out[k] = { on = l.on, t = l.t, seen = true } end
   return out
 end
 
@@ -780,6 +881,37 @@ local function api_request(method, path, query, body)
     local d = IO.file_read(image_file(id))
     d = d and d:gsub("%s+$", "") or ""
     return 200, { floor = id, data = d ~= "" and d or J.null }
+  end
+  if method == "GET" and path == "/api/scenes" then
+    local heard = J.array({})
+    local listening = S.scene_listen and now() < S.scene_listen.until_t
+    for _, x in ipairs(listening and S.scene_listen.heard or {}) do
+      heard[#heard + 1] = { agent = x.agent, id = x.id, kind = x.kind, t = x.t, known = plan_scene(x.agent, x.id) ~= nil }
+    end
+    return 200, { agents = S.agents or S.find_agents(), listening = listening and { until_t = S.scene_listen.until_t, heard = heard } or J.null,
+      tried = S.scene_tried or J.array({}), live = live_list(), registered = (function() local n = 0 for _, v in pairs(S.scene_events) do if v then n = n + 1 end end return n end)() }
+  end
+  if method == "POST" and path == "/api/scenes/discover" then return 200, S.discover_scenes() end
+  if method == "POST" and path == "/api/scenes/listen" then
+    local b = decoded() or {}
+    if b.on == false then S.scene_listen = nil
+    else
+      local agents = {}
+      if tonumber(b.agent) then agents = { tonumber(b.agent) } else for _, a in ipairs(S.find_agents()) do agents[#agents + 1] = a.id end end
+      if #agents == 0 then return 404, { error = "No Advanced Lighting agent found in the project. Type its device id to listen to it." } end
+      S.scene_listen = { until_t = now() + SC.LISTEN_S, agents = agents, heard = {} }
+      IO.timer(SC.LISTEN_S * 1000 + 1000, function() sync_scene_events() end, false)
+    end
+    sync_scene_events()
+    return 200, { listening = S.scene_listen ~= nil }
+  end
+  if method == "POST" and path == "/api/scenes/run" then
+    local b = decoded() or {}
+    local agent, id = tonumber(b.agent), tonumber(b.id)
+    if not agent or not id then return 400, { error = "Which agent and scene?" } end
+    local ok, err = S.run_scene(agent, id, b.action)
+    if not ok then return 400, { error = err } end
+    return 200, { ok = true }
   end
   if method == "POST" and path == "/api/devices/refresh" then
     S.discover()
@@ -1031,6 +1163,8 @@ function OnDriverLateInit()
   S.discover()
   check_new_devices()
   sync_rooms()
+  S.find_agents()
+  sync_scene_events()
   IO.update_prop("Driver Version", DRIVER_VERSION)
   -- the mode as saved (a Mode property changed while the driver was off counts too)
   local mode = S.settings.mode
