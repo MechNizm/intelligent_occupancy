@@ -195,3 +195,12 @@ main > .top{position:relative;z-index:7}
 .showhide .btn[aria-pressed="false"]{opacity:.6}
 .hidden-note{position:absolute;right:12px;bottom:10px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px;pointer-events:none}
 .openplan{stroke:var(--fg);stroke-opacity:.55;pointer-events:none}
+/* contact sensors: two halves, apart when open */
+.contact{cursor:move}
+.contact-icon{fill:var(--panel);stroke:var(--warn)}
+.contact.open .contact-icon{fill:var(--warn)}
+.contact.sel .contact-icon{stroke:var(--accent)}
+.contact.missing .contact-icon{stroke:var(--crit)}
+.contact-link{stroke:var(--warn);stroke-opacity:.8;pointer-events:none}
+.state.contact{border-radius:3px;border-color:var(--warn)}
+.state.contact.on{background:var(--warn);box-shadow:0 0 8px var(--warn)}

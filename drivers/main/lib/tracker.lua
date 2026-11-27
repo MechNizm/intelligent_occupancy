@@ -32,9 +32,17 @@ function T.new(fp, sink, timer, levels)
     tr.names[r.id] = r.name
     if r.via and r.via ~= "" and type(r.via) == "string" and tr.adj[r.id] and tr.adj[r.id][r.via] then tr.via[r.id] = r.via end
   end
+  local doors = {}
+  for _, o in ipairs(fp.openings) do doors[o.id] = o end
+  tr.door_of = {}
   for _, d in ipairs(fp.devices) do
     tr.kind[d.id] = d.kind
     if d.kind == "sensor" then tr.covers[d.id] = d.covers or {}
+    elseif d.kind == "contact" then
+      -- a door reed: the two rooms its door joins; a contact in a room counts like a motion sensor there
+      local o = d.opening and doors[d.opening]
+      if o then tr.door_of[d.id] = { o.rooms[1], o.rooms[2] }
+      elseif d.room and d.room ~= "" and type(d.room) == "string" then tr.covers[d.id] = { d.room } end
     else
       local rs = {}
       if d.room and d.room ~= "" and tr.adj[d.room] then rs[#rs + 1] = d.room end
@@ -53,6 +61,11 @@ function T.new(fp, sink, timer, levels)
   local seen = {}
   for _, cs in pairs(tr.covers) do for _, r in ipairs(cs) do seen[r] = true end end
   for r in pairs(tr.via) do if seen[r] then tr.via[r] = nil end end
+  -- a room with no sensor of its own behind a door reed is watched through that door: it stays occupied until
+  -- they come out (the door again, or motion next door), as a watched-through room does
+  for _, rs in pairs(tr.door_of) do
+    for i = 1, 2 do local r, other = rs[i], rs[3 - i]; if not seen[r] and not tr.via[r] then tr.via[r] = other end end
+  end
   for id, v in pairs(levels or {}) do tr.levels[tonumber(id) or id] = tonumber(v) or 0 end
   return tr
 end
@@ -182,6 +195,40 @@ function T.scene(tr, t, key, on, who)
   T.light(tr, t, key, on and 100 or 0, tr.levels[key] or 0, who)
 end
 
+--- a contact opened (open = true) or closed. On a door, opening it means someone is going through: from the room
+--- they're in to the one on the other side. In a room, it counts like that room's motion sensor.
+function T.contact(tr, t, id, open)
+  local rs = tr.door_of[id]
+  if not rs then T.motion(tr, t, id, open) return end
+  if not open then return end
+  local a, b = rs[1], rs[2]
+  local to
+  if tr.cur == a then to = b elseif tr.cur == b then to = a
+  elseif tr.occupied[a] and not tr.occupied[b] then to = b
+  elseif tr.occupied[b] and not tr.occupied[a] then to = a end
+  if not to then return end
+  local from = tr.cur
+  if tr.occupied[to] and tr.via[to] and tr.cur == to then return end
+  -- out of a room watched through this door: they've left it
+  if from and tr.via[from] and tr.occupied[from] then
+    call(tr, "move", tr.prev, from, to, t); tr.prev = from; tr.cur = to
+    tr.last[from] = t; if tr.visit[from] then tr.visit[from].last = t end
+    leave(tr, from, t)
+    enter(tr, to, t); tr.last[to] = t
+    return
+  end
+  if from and tr.last[from] then tr.last[from] = math.max(tr.last[from], t - T.MOVE_WINDOW + 1) end   -- the door counts as being just there
+  local was = tr.cur
+  tr.cur = from
+  -- the move itself, as motion on the far side would make it
+  if was and tr.adj[was] and tr.adj[was][to] then call(tr, "move", tr.prev, was, to, t); tr.prev = was end
+  tr.cur = to
+  if tr.occupied[to] and tr.last[to] and t - tr.last[to] > 5 then call(tr, "still", to, t - tr.last[to], t) end
+  enter(tr, to, t)
+  tr.last[to] = t
+  if tr.visit[to] then tr.visit[to].last = t end
+end
+
 -- is a sensor still showing motion in this room?
 local function busy(tr, room)
   for s in pairs(tr.active) do if tr.chosen[s] == room then return true end end
@@ -202,7 +249,8 @@ function T.event(tr, ev)
   T.tick(tr, ev.t)   -- rooms that went empty before this
   if ev.s then T.motion(tr, ev.t, tonumber(ev.s), ev.m == 1 or ev.m == true)
   elseif ev.l then T.light(tr, ev.t, tonumber(ev.l), ev.v, ev.p, ev.w)
-  elseif ev.sc then T.scene(tr, ev.t, ev.sc, ev.a == 1, ev.w) end
+  elseif ev.sc then T.scene(tr, ev.t, ev.sc, ev.a == 1, ev.w)
+  elseif ev.c then T.contact(tr, ev.t, tonumber(ev.c), ev.o == 1) end
 end
 
 function T.occupied_rooms(tr)

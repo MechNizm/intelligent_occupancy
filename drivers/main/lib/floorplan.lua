@@ -14,6 +14,7 @@
     scenes   = [ { agent = <Advanced Lighting agent id>, id = <scene id>, name, room, shared = [ids] } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
                    light_type = dimmer|switch|colour, radius, cone, dir, covers = [ids], covers_auto, invert } ],
+               contact sensors (kind = contact): opening = <opening id> (a door reed) or room (a cupboard, a pantry), invert
   }
   Room, floor and opening ids are strings made by the page and never reused, so programming that names a room
   (phase 2) keeps working when rooms are renamed or reordered.
@@ -115,13 +116,17 @@ function F.clean(raw)
   for _, d in ipairs(list(raw.devices)) do
     local id = tonumber(d.id)
     local key = id and (tostring(math.floor(id)) .. ":" .. tostring(d.kind)) or nil
-    if id and id > 0 and (d.kind == "light" or d.kind == "sensor") and floors[tostring(d.floor)] and not devs[key] then
+    if id and id > 0 and (d.kind == "light" or d.kind == "sensor" or d.kind == "contact") and floors[tostring(d.floor)] and not devs[key] then
       if #fp.devices >= F.LIMITS.devices then return nil, "Too many devices" end
       local x = { id = math.floor(id), kind = d.kind, floor = tostring(d.floor), x = num(d.x, -10, 400, 0), y = num(d.y, -10, 400, 0),
         room = rooms[tostring(d.room or "")] and tostring(d.room) or J.null }
       if d.kind == "light" then
         x.light_type = F.LIGHT_TYPES[d.light_type] and d.light_type or "dimmer"
         x.shared = room_list(d.shared)
+      elseif d.kind == "contact" then
+        x.opening = seen[tostring(d.opening or "")] and tostring(d.opening) or J.null
+        x.opening_auto = d.opening_auto ~= false
+        x.invert = d.invert == true
       else
         x.radius = num(d.radius, 0.5, 30, 4)
         x.cone = num(d.cone, 30, 360, 360)
@@ -246,17 +251,26 @@ function F.checks(fp, known, live)
   local blocks, warnings = J.array({}), J.array({})
   local function add(t, text, extra) local x = extra or {}; x.text = text; t[#t + 1] = x end
   if #fp.rooms == 0 then add(blocks, "Draw at least one room.") end
-  local lights_in, covered, opened = {}, {}, {}
+  local lights_in, covered, opened, door_watched = {}, {}, {}, {}
   for _, o in ipairs(fp.openings) do opened[o.rooms[1]] = true; opened[o.rooms[2]] = true end
   for _, pr in ipairs(F.open_pairs(fp)) do opened[pr[1]] = true; opened[pr[2]] = true end
-  local placed_lights, placed_sensors = 0, 0
+  local placed_lights, placed_sensors, placed_contacts = 0, 0, 0
   for _, d in ipairs(fp.devices) do
     local k = known[d.id]
     local label = (k and k.name) or ("Device " .. d.id)
     if not k then
-      add(blocks, label .. " isn't a " .. (d.kind == "light" and "light" or "motion sensor") .. " in this project any more. Remove it from the plan or add it back.", { device = d.id })
+      add(blocks, label .. " isn't a " .. (d.kind == "light" and "light" or d.kind == "contact" and "contact sensor" or "motion sensor") .. " in this project any more. Remove it from the plan or add it back.", { device = d.id })
     end
-    if d.kind == "light" then
+    if d.kind == "contact" then
+      placed_contacts = placed_contacts + 1
+      -- a door reed watches the rooms either side of its door; one in a room (a pantry door) watches that room
+      local o
+      for _, x in ipairs(fp.openings) do if x.id == d.opening then o = x end end
+      if o then door_watched[o.rooms[1]] = true; door_watched[o.rooms[2]] = true
+      elseif d.room and d.room ~= J.null then covered[d.room] = true
+      else add(warnings, label .. " isn't on a door or in a room.", { device = d.id }) end
+      if k and not (live[d.id] and live[d.id].seen) then add(warnings, label .. " hasn't reported yet. Open and close its door.", { device = d.id }) end
+    elseif d.kind == "light" then
       placed_lights = placed_lights + 1
       if d.room ~= J.null and d.room then lights_in[d.room] = true else add(warnings, label .. " isn't inside a room.", { device = d.id }) end
       for _, r in ipairs(d.shared or {}) do lights_in[r] = true end
@@ -279,7 +293,9 @@ function F.checks(fp, known, live)
   for _, r in ipairs(fp.rooms) do
     local via = r.via ~= J.null and r.via or nil
     if lights_in[r.id] and not covered[r.id] and not r.manual_only then
-      if via and covered[via] and g[r.id][via] then
+      if door_watched[r.id] then
+        -- fine: a contact sensor on its door sees people go in and out
+      elseif via and covered[via] and g[r.id][via] then
         -- fine: watched through the neighbouring room's sensor
       elseif via and not g[r.id][via] then
         add(blocks, r.name .. " is watched through " .. (name_of_room[via] or "?") .. ", but no door or opening joins them. Add one, or choose another room.", { room = r.id })
@@ -311,7 +327,7 @@ function F.checks(fp, known, live)
   if #blocks == 0 then summary = "Ready for Record" .. (#warnings > 0 and (" (" .. plural(#warnings, "warning") .. ")") or "")
   else summary = plural(#blocks, "problem") .. " to fix before Record" end
   return { ready = #blocks == 0, blocks = blocks, warnings = warnings, summary = summary,
-           counts = { rooms = #fp.rooms, openings = #fp.openings, lights = placed_lights, sensors = placed_sensors, floors = #fp.floors } }
+           counts = { rooms = #fp.rooms, openings = #fp.openings, lights = placed_lights, sensors = placed_sensors, contacts = placed_contacts, floors = #fp.floors } }
 end
 
 return F

@@ -18,12 +18,15 @@ local D = {}
 D.C4I = {
   light = { "light_v2.c4i", "light.c4i" },
   sensor = { "contactsingle_motionsensor_c4.c4i" },
+  contact = { "contactsingle_contactswitch_c4.c4i" },   -- door reeds and other contact switches
 }
 -- variable names to look for, and the ids used when the names can't be read
 D.VARS = {
   light = { level = { names = { "LIGHT_LEVEL", "Brightness Percent", "LEVEL" }, id = 1001 },
             state = { names = { "LIGHT_STATE", "STATE" }, id = 1000 } },
   sensor = { state = { names = { "STATE", "MOTION", "SENSOR_STATE" }, id = 1000 } },
+  -- SDK CHECK: STATE is 1 while the contact is closed (the door shut), 0 when it opens; Invert swaps them
+  contact = { state = { names = { "STATE", "CONTACT_STATE" }, id = 1000 } },
 }
 D.MAX = 400
 
@@ -117,7 +120,7 @@ end
 function D.apply(st, d, role, value, t, invert)
   local l = st.live[d.id] or {}
   st.live[d.id] = l
-  local before = tostring(l.level) .. "|" .. tostring(l.motion)
+  local before = tostring(l.level) .. "|" .. tostring(l.motion) .. "|" .. tostring(l.open)
   if d.kind == "light" then
     if role == "level" then
       local n = tonumber(value)
@@ -125,6 +128,11 @@ function D.apply(st, d, role, value, t, invert)
     elseif role == "state" and not l.has_level then   -- the level, once read, says more than on / off
       if not truthy(value) then l.level = 0 elseif (l.level or 0) == 0 then l.level = 100 end
     end
+  elseif d.kind == "contact" then
+    local closed = truthy(value)
+    if invert then closed = not closed end
+    l.raw = tostring(value)
+    l.open = not closed
   else
     local m = truthy(value)
     if invert then m = not m end
@@ -133,7 +141,7 @@ function D.apply(st, d, role, value, t, invert)
   end
   if d.kind == "light" then l.level = l.level or 0 end
   -- t: when it last changed (not the first reading at start-up)
-  if before ~= tostring(l.level) .. "|" .. tostring(l.motion) then
+  if before ~= tostring(l.level) .. "|" .. tostring(l.motion) .. "|" .. tostring(l.open) then
     if l.seen then l.t = t end
     st.key = st.key + 1
   end

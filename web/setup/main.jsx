@@ -335,7 +335,7 @@ function PlanSection(props) {
   useEffect(() => {   // placing a light or sensor shows that kind again, so it doesn't vanish when it's dropped
     if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: true })); }
   }, [tool]);
-  const toggle = k => { setShow(x => ({ ...x, [k]: !x[k] })); if (sel && sel.kind === "device" && sel.id.startsWith(k === "lights" ? "light:" : "sensor:")) setSel(null); };
+  const toggle = k => { setShow(x => ({ ...x, [k]: !x[k] })); if (sel && sel.kind === "device" && (k === "lights" ? sel.id.startsWith("light:") : k === "sensors" && !sel.id.startsWith("light:"))) setSel(null); };
   const empty = !images[floor.id] && !fp.rooms.some(r => r.floor === floor.id);
   const showCard = tool === "select" && (card[floor.id] === "open" || (empty && card[floor.id] !== "closed"));
   return <div className="plan-section">
@@ -354,7 +354,7 @@ function PlanSection(props) {
           data-tip={show.lights ? "Hide the lights, to draw without them in the way" : "Show the lights again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill={show.lights ? "var(--lamp)" : "none"} stroke="var(--lamp)" strokeWidth="1.6" /></svg>Lights</button>
         <button type="button" className="btn small" aria-pressed={show.sensors} onClick={() => toggle("sensors")}
-          data-tip={show.sensors ? "Hide the motion sensors and what they cover" : "Show the motion sensors again"}>
+          data-tip={show.sensors ? "Hide the motion and contact sensors, and what they cover" : "Show the sensors again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2.5" fill={show.sensors ? "var(--motion)" : "none"} stroke="var(--motion)" strokeWidth="1.6" /></svg>Sensors</button>
       </div>
       <button type="button" className="btn small" aria-pressed={showCard} data-tip="Add, change or remove this floor's floorplan picture, set its scale, or find the rooms in it."
@@ -431,13 +431,15 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
     const key = devKey(d), p = placed.get(key), l = live[d.id] || {};
     const placing = typeof tool === "object" && tool.place === key;
     return <li key={key} className={placing ? "placing" : ""} draggable onDragStart={e => { e.dataTransfer.setData("text/x-io-device", key); e.dataTransfer.effectAllowed = "copy"; }}>
-      <span className={"state " + d.kind + (d.kind === "light" ? ((l.level || 0) > 0 ? " on" : "") : (l.motion ? " on" : ""))} />
-      <span className="name"><b>{d.name}</b><small>{d.room_name || "No room in the project"}{d.kind === "light" ? ` · ${l.level ?? "–"}%` : l.motion ? " · motion" : l.seen ? ` · clear${l.t ? " " + ago(l.t, now) : ""}` : " · not heard yet"}</small></span>
+      <span className={"state " + d.kind + (d.kind === "light" ? ((l.level || 0) > 0 ? " on" : "") : d.kind === "contact" ? (l.open ? " on" : "") : (l.motion ? " on" : ""))} />
+      <span className="name"><b>{d.name}</b><small>{d.room_name || "No room in the project"}{d.kind === "light" ? ` · ${l.level ?? "–"}%`
+        : d.kind === "contact" ? (l.seen ? (l.open ? " · open" : ` · closed${l.t ? " " + ago(l.t, now) : ""}`) : " · not heard yet")
+        : l.motion ? " · motion" : l.seen ? ` · clear${l.t ? " " + ago(l.t, now) : ""}` : " · not heard yet"}</small></span>
       {p ? <button type="button" className="btn small" onClick={() => { setFloorId(p.floor); setSel({ kind: "device", id: key }); }}>Show</button>
         : <button type="button" className="btn small" aria-pressed={placing} onClick={() => setTool(placing ? "select" : { place: key })}>{placing ? "Cancel" : "Place"}</button>}
     </li>;
   };
-  const counts = { light: Object.values(devices).filter(d => d.kind === "light"), sensor: Object.values(devices).filter(d => d.kind === "sensor") };
+  const counts = { light: Object.values(devices).filter(d => d.kind === "light"), sensor: Object.values(devices).filter(d => d.kind === "sensor"), contact: Object.values(devices).filter(d => d.kind === "contact") };
   return <div className="palette">
     <div className="seg small" role="group" aria-label="Which devices">
       <button type="button" aria-pressed={show === "unplaced"} onClick={() => setShow("unplaced")}>Not placed</button>
@@ -445,10 +447,10 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
       <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>All</button>
     </div>
     <p className="hint">{show === "placed" ? "The lights and sensors already on the plan. Show takes you to one." : "Drag a device onto the plan, or press Place and click where it is."}</p>
-    {[["light", "Lights"], ["sensor", "Motion sensors"]].map(([kind, label]) => <section key={kind}>
+    {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors"]].filter(([kind]) => kind !== "contact" || counts.contact.length).map(([kind, label]) => <section key={kind}>
       <h3>{label} <span className="muted num">{counts[kind].filter(d => placed.has(devKey(d))).length} of {counts[kind].length} placed</span></h3>
       {group(kind).length ? <ul className="devs">{group(kind).map(item)}</ul>
-        : <p className="muted small-note">{show === "placed" ? (kind === "light" ? "No lights placed yet." : "No motion sensors placed yet.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
+        : <p className="muted small-note">{show === "placed" ? (kind === "light" ? "No lights placed yet." : kind === "contact" ? "No contact sensors placed yet." : "No motion sensors placed yet.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
     </section>)}
   </div>;
 }
@@ -539,10 +541,24 @@ function Inspector(props) {
     const floorRooms = fp.rooms.filter(r => r.floor === d.floor);
     const roomName = id => (fp.rooms.find(r => r.id === id) || {}).name || "?";
     return <div className="inspect">
-      <h3>{d.kind === "light" ? "Light" : "Motion sensor"}</h3>
+      <h3>{d.kind === "light" ? "Light" : d.kind === "contact" ? "Contact sensor" : "Motion sensor"}</h3>
       <p className="devname"><b>{info ? info.name : `Device ${d.id}`}</b><small className="muted">{info ? `${info.room_name || "No room"} in the project · id ${d.id}` : "Not in this project any more"}</small></p>
       {!info && <p className="err small-note">This device isn't in the project any more. Remove it, or add it back in Composer.</p>}
-      {d.kind === "light" ? <>
+      {d.kind === "contact" ? <>
+        <div className="livebox"><span className={"state contact" + (l.open ? " on" : "")} />
+          <span>{!l.seen ? "Not heard from yet" : l.open ? <b>Open</b> : <>Closed{l.t ? <> · last change {ago(l.t, now)}</> : null}</>}</span>
+          {l.raw !== undefined && <small className="muted num">reports {l.raw}</small>}</div>
+        <p className="hint">Open and close its door: it should show Open, then Closed, here.</p>
+        <Field label="On door" hint={d.opening ? "Its door opening means someone is going through, from the room they're in to the other side. A room with no motion sensor behind it is watched through this door." : "Not on a door: in a room, its door opening counts like motion there (a pantry, a wardrobe)."}>
+          <select value={d.opening || ""} onChange={e => set(x => { x.opening_auto = false; x.opening = e.target.value || null; })}>
+            <option value="">None: it's in a room</option>
+            {fp.openings.filter(o => o.floor === d.floor).map(o => { const a = fp.rooms.find(r => r.id === o.rooms[0]), b = fp.rooms.find(r => r.id === o.rooms[1]);
+              return <option key={o.id} value={o.id}>{OPENING_TYPES.find(t => t[0] === o.type)[1]}: {a ? a.name : "?"} – {b ? b.name : "?"}</option>; })}
+          </select></Field>
+        {d.opening_auto === false && <button type="button" className="btn small" onClick={() => set(x => { x.opening_auto = true; })}>Use the nearest door</button>}
+        {!d.opening && <Field label="In room"><b className="plain">{d.room ? roomName(d.room) : "Not inside a room"}</b></Field>}
+        <Check label="Reports open the other way round" checked={d.invert} onChange={v => set(x => { x.invert = v; })} hint="Tick this if it shows Open while the door is shut. Takes effect when you save." />
+      </> : d.kind === "light" ? <>
         <div className="livebox"><span className={"state light" + ((l.level || 0) > 0 ? " on" : "")} /><span>Now <b className="num">{l.level ?? "–"}%</b></span></div>
         <Field label="In room">{<b className="plain">{d.room ? roomName(d.room) : "Not inside a room"}</b>}</Field>
         <Field label="Kind of light"><select value={d.light_type} onChange={e => set(x => { x.light_type = e.target.value; })}>{LIGHT_TYPES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field>
@@ -822,10 +838,11 @@ function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setS
   return <div className="pad stack">
     <Head title="Devices">The lights and motion sensors the driver found in the project, and where each one is on the plan. Found using {data.discovery}.</Head>
     <div className="row"><button type="button" className="btn" onClick={refresh} disabled={busy}>{busy ? "Looking…" : "Look for devices again"}</button>
-      <span className="muted small-note">Missing one? Add it to the driver's Lights or Motion Sensors property in Composer.</span></div>
+      <span className="muted small-note">Missing one? Add it to the driver's Lights, Motion Sensors or Contact Sensors property in Composer.</span></div>
     {missing.length > 0 && <div className="banner bad">{missing.length} device{missing.length === 1 ? " on the plan isn't" : "s on the plan aren't"} in the project any more: {missing.map(d => d.id).join(", ")}.</div>}
-    {[["light", "Lights"], ["sensor", "Motion sensors"]].map(([kind, label]) => {
+    {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors"]].map(([kind, label]) => {
       const list = Object.values(devices).filter(d => d.kind === kind);
+      if (kind === "contact" && !list.length) return null;
       return <div key={kind} className="card table-card">
         <h2>{label} <span className="muted num">{list.length}</span></h2>
         {list.length === 0 ? <p className="muted">None found.</p> : <table>
@@ -836,8 +853,10 @@ function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setS
             return <tr key={key}>
               <td><b>{d.name}</b><br /><small className="muted num">id {d.id}</small></td>
               <td>{d.room_name || <span className="muted">–</span>}</td>
-              <td>{p ? (p.kind === "light" ? (roomName(p.room) || "Outside any room") : (arr(p.covers).map(roomName).join(", ") || "Covers no room")) : <span className="muted">Not placed</span>}</td>
-              <td className="num">{kind === "light" ? `${l.level ?? "–"}%` : l.motion ? <b className="motion-word">Motion</b> : l.seen ? `Clear${l.t ? ", " + ago(l.t, now) : ""}` : <span className="muted">Not heard</span>}</td>
+              <td>{p ? (p.kind === "light" ? (roomName(p.room) || "Outside any room")
+                : p.kind === "contact" ? (p.opening ? (() => { const o = fp.openings.find(x => x.id === p.opening); return o ? `Door: ${o.rooms.map(roomName).join(" – ")}` : "?"; })() : (roomName(p.room) || "Not on a door or in a room"))
+                : (arr(p.covers).map(roomName).join(", ") || "Covers no room")) : <span className="muted">Not placed</span>}</td>
+              <td className="num">{kind === "light" ? `${l.level ?? "–"}%` : kind === "contact" ? (l.seen ? (l.open ? <b className="motion-word">Open</b> : "Closed") : <span className="muted">Not heard</span>) : l.motion ? <b className="motion-word">Motion</b> : l.seen ? `Clear${l.t ? ", " + ago(l.t, now) : ""}` : <span className="muted">Not heard</span>}</td>
               <td className="num small-note">{Object.entries(vars).map(([k, v]) => `${k} ${v}`).join(", ")}{d.vars_by_name ? "" : " (usual ids)"}</td>
               <td className="small-note">{d.found ? "Project" : ""}{d.found && d.selected ? " + " : ""}{d.selected ? "Composer property" : ""}</td>
               <td>{p && <button type="button" className="btn small" onClick={() => { setFloorId(p.floor); setSel({ kind: "device", id: key }); setSection("plan"); }}>Show</button>}</td>

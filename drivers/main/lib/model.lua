@@ -97,7 +97,8 @@ function M.off(m, key, r, light, gap, w) hadd(room(m, key, r).off, gap, w) end
 function M.device(m, id, kind, t)
   local k = tostring(id)
   local d = m.devices[k]
-  if not d then d = { kind = kind, state = "learning", since = t, starts = 0, checks = 0, agree = 0 }; m.devices[k] = d end
+  -- (a contact sensor needs no learning: a door opening is a door opening)
+  if not d then d = { kind = kind, state = kind == "contact" and "ready" or "learning", since = t, starts = 0, checks = 0, agree = 0 }; m.devices[k] = d end
   return d
 end
 function M.sensor(m, id, agree, t)

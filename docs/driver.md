@@ -7,7 +7,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 ## Getting started
 
 1. Add the driver to the project.
-2. Open the driver's **Setup** tab. The driver looks for the project's lights and motion sensors by itself. If one is missing, add it to the **Lights** or **Motion Sensors** property, and it appears on the Setup tab.
+2. Open the driver's **Setup** tab. The driver looks for the project's lights, motion sensors and contact sensors by itself. If one is missing, add it to the **Lights**, **Motion Sensors** or **Contact Sensors** property, and it appears on the Setup tab.
 3. On the **Floorplan**, start from a picture of the plan, or draw it:
     - **From a picture:** press **Add a floorplan picture** on the card an empty floor shows (or Add picture on the Floor panel). **Draw it myself** closes the card; the **Picture** button above the plan opens it again to replace, rescale or remove the picture, or find the rooms again. Use **Set the scale**: click both ends of a wall you know the length of (or drag from one end to the other) and type its length. Then press **Find rooms**: the driver traces the rooms and doorways in the picture and adds them as ordinary rooms, which you then name, reshape or delete. Undo takes them all away again.
     - **By hand:** **Room** drags out a rectangle, **Room shape** places corners one click at a time.
@@ -46,13 +46,21 @@ A room can be lit by an Advanced Lighting scene rather than its single lights. T
 
 Scenes save with the floorplan. While recording, the driver logs each scene run and learns it like a light: in which rooms and at which times people run it. The light changes a scene makes are tagged as the scene's, so they aren't counted again as a person's. Shadow mode then says it would run the scene (for example "Into Kitchen: would turn on Kitchen Bright") instead of the single lights.
 
+## Contact sensors
+
+Contact sensors (`contactsingle_contactswitch_c4.c4i`, such as door reeds) are placed on the plan like motion sensors:
+
+- **On a door:** placed within 80 cm of a door, archway or stairs, a contact attaches to it (or choose its door on its panel). Its door opening means someone is going through: from the room they're in to the other side. A room with no motion sensor behind that door (a toilet) is watched through it: the door opening from outside means they're in, and opening again (or motion next door) means they've come out.
+- **In a room:** not on a door, its door opening counts like motion in that room (a pantry, a wardrobe).
+- Each shows **Open** or **Closed** live on its panel; **Reports open the other way round** swaps them if needed.
+
 ## Rooms without a sensor
 
 A room with lights but no motion sensor of its own (a toilet or laundry off the hall) can be **Watched through** the room next door, on the room's panel. When that room's sensor sees someone and, within 90 seconds, a person turns on a light in this room, they're in here; it stays occupied until the room next door sees them again (or its lights are turned off, or an hour passes). Such a room is no longer a problem in the checks.
 
 ## Checks before Record
 
-- Every room with a light has a motion sensor covering it, is **Watched through** a neighbouring room that has one, or is marked **Manual only**.
+- Every room with a light has a motion sensor covering it, a contact sensor on its door or in it, is **Watched through** a neighbouring room that has one, or is marked **Manual only**.
 - Every placed device is still in the project, and every placed sensor has reported.
 - All rooms are joined by doors, archways, stairs or open plan, unless a room is marked **Not connected**.
 - Warnings (not problems): a sensor that covers no room, a light outside any room, a room with no openings, a scene with no room.
@@ -110,7 +118,7 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 
 | Property | What it shows |
 | --- | --- |
-| Lights, Motion Sensors | Devices to add to the ones the driver finds by itself. |
+| Lights, Motion Sensors, Contact Sensors | Devices to add to the ones the driver finds by itself. |
 | Devices | How many lights and sensors were found, and how many are placed. |
 | Status | What the driver is doing. |
 | Setup Checks | Ready for Record, or how many problems are left. |

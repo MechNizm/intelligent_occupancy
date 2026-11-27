@@ -11,6 +11,16 @@ export const openingWidth = o => Number(o.width) > 0 ? Number(o.width) : o.type 
 // where a light belongs and what a sensor covers, after it moved or the rooms changed
 export function settleDevice(fp, d) {
   const rooms = fp.rooms.filter(r => r.floor === d.floor);
+  if (d.kind === "contact") {
+    // on the nearest door (within 80 cm) unless chosen by hand; otherwise in the room it's in
+    if (d.opening_auto !== false) {
+      let best = null;
+      for (const o of fp.openings) if (o.floor === d.floor) { const k = Math.hypot(o.x - d.x, o.y - d.y); if (k <= 0.8 && (!best || k < best.k)) best = { o, k }; }
+      d.opening = best ? best.o.id : null;
+    } else if (d.opening && !fp.openings.some(o => o.id === d.opening)) d.opening = null;
+    const r = roomAt([d.x, d.y], rooms); d.room = d.opening ? null : (r ? r.id : null);
+    return d;
+  }
   if (d.kind === "light") { const r = roomAt([d.x, d.y], rooms); d.room = r ? r.id : null; d.shared = (d.shared || []).filter(id => fp.rooms.some(x => x.id === id) && id !== d.room); }
   else if (d.covers_auto !== false) d.covers = coveredRooms(d, rooms);
   return d;
@@ -113,6 +123,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       p.devices = p.devices.filter(x => devKey(x) !== key);
       const x = d.kind === "light"
         ? { id: d.id, kind: "light", floor: floor.id, x: round(pt[0]), y: round(pt[1]), light_type: "dimmer", shared: [] }
+        : d.kind === "contact" ? { id: d.id, kind: "contact", floor: floor.id, x: round(pt[0]), y: round(pt[1]), opening: null, opening_auto: true, invert: false }
         : { id: d.id, kind: "sensor", floor: floor.id, x: round(pt[0]), y: round(pt[1]), radius: 4, cone: 360, dir: 0, covers: [], covers_auto: true, invert: false };
       p.devices.push(settleDevice(p, x));
     });
@@ -365,6 +376,22 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             {(d.cone ?? 360) < 360 && <circle cx={d.x + d.radius * 0.6 * Math.cos((d.dir || 0) * Math.PI / 180)} cy={d.y + d.radius * 0.6 * Math.sin((d.dir || 0) * Math.PI / 180)}
               r={6 * px} className="handle dir" strokeWidth={1.5 * px} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "dir", key }); }}><title>Drag to turn it</title></circle>}
           </>}
+        </g>;
+      })}
+
+      {show.sensors && placed.filter(d => d.kind === "contact").map(d => {
+        const key = devKey(d), l = live[d.id] || {}, known = devices[key];
+        const selected = isSel("device", key);
+        const o = d.opening && fp.openings.find(x => x.id === d.opening);
+        const name = (known && known.name) || `Contact ${d.id}`;
+        return <g key={key} className={"contact" + (l.open ? " open" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}>
+          {o && <line x1={d.x} y1={d.y} x2={o.x} y2={o.y} className="contact-link" strokeWidth={1.5 * px} strokeDasharray={`${3 * px} ${3 * px}`} />}
+          <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
+            <rect x={d.x - 7 * px} y={d.y - 9 * px} width={14 * px} height={7 * px} rx={2 * px} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * px} />
+            <rect x={d.x - 7 * px} y={d.y + (l.open ? 5 : 1) * px} width={14 * px} height={7 * px} rx={2 * px} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * px} />
+            <title>{name}{l.open ? " (open)" : l.seen ? " (closed)" : ""}</title>
+          </g>
+          {(showLabels || selected) && <text x={d.x} y={d.y + 22 * px} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle">{name}</text>}
         </g>;
       })}
 

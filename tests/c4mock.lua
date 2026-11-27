@@ -70,6 +70,10 @@ function mock.add_sensor(id, name, room, state)
   mock.devices[id] = { c4i = "contactsingle_motionsensor_c4.c4i", name = name, room = room,
     vars = { [1000] = { name = "STATE", value = state or "0" } } }
 end
+-- a contact sensor (door reed): STATE 1 while closed, 0 while open
+function mock.add_contact(id, name, room, state)
+  mock.devices[id] = { c4i = "contactsingle_contactswitch_c4.c4i", name = name, room = room, vars = { [1000] = { name = "STATE", value = state or "1" } } }
+end
 function C4:GetDevices(filter)
   if mock.no_get_devices then error("no GetDevices") end
   local out = {}

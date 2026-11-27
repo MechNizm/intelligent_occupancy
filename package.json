@@ -1,7 +1,7 @@
 {
   "name": "intelligent-occupancy-c4",
   "private": true,
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Control4 driver that learns how a household moves through the home and lights the way: floorplan setup, recording, prediction and automatic lighting",
   "scripts": {
     "test": "node tests/run.js && node tests/autorooms.test.mjs && node tests/geom.test.mjs && node tests/xml.test.mjs && (command -v lua5.1 >/dev/null && sh tests/run51.sh || echo \"lua5.1 not installed: skipped the Lua 5.1 run\")",

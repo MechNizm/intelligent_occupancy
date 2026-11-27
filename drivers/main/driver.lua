@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.5"
+DRIVER_VERSION = "0.3.6"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -101,7 +101,7 @@ end
 --------------------------------------------------------------------------------
 local function inverted()
   local m = {}
-  for _, d in ipairs(S.fp.devices) do if d.kind == "sensor" and d.invert then m[d.id] = true end end
+  for _, d in ipairs(S.fp.devices) do if (d.kind == "sensor" or d.kind == "contact") and d.invert then m[d.id] = true end end
   return m
 end
 
@@ -114,14 +114,15 @@ end
 local function update_checks()
   S.checks = FP.checks(S.fp, known(), S.dev.live)
   IO.update_prop("Setup Checks", S.checks.summary)
-  local lights, sensors, pl, ps = 0, 0, {}, {}
-  for _, d in ipairs(S.fp.devices) do if d.kind == "light" then pl[d.id] = true else ps[d.id] = true end end
-  local placed_l, placed_s = 0, 0
+  local n, placed, on = { light = 0, sensor = 0, contact = 0 }, { light = 0, sensor = 0, contact = 0 }, {}
+  for _, d in ipairs(S.fp.devices) do on[d.kind .. ":" .. d.id] = true end
   for _, d in ipairs(S.dev.list) do
-    if d.kind == "light" then lights = lights + 1; if pl[d.id] then placed_l = placed_l + 1 end
-    else sensors = sensors + 1; if ps[d.id] then placed_s = placed_s + 1 end end
+    n[d.kind] = (n[d.kind] or 0) + 1
+    if on[d.kind .. ":" .. d.id] then placed[d.kind] = (placed[d.kind] or 0) + 1 end
   end
-  IO.update_prop("Devices", string.format("%d lights (%d placed), %d motion sensors (%d placed)", lights, placed_l, sensors, placed_s))
+  local text = string.format("%d lights (%d placed), %d motion sensors (%d placed)", n.light, placed.light, n.sensor, placed.sensor)
+  if n.contact > 0 then text = text .. string.format(", %d contact sensors (%d placed)", n.contact, placed.contact) end
+  IO.update_prop("Devices", text)
 end
 
 local function load_floorplan()
@@ -167,7 +168,7 @@ end
 -- Devices
 --------------------------------------------------------------------------------
 local function selected()
-  return { light = IO.prop("Lights") or "", sensor = IO.prop("Motion Sensors") or "" }
+  return { light = IO.prop("Lights") or "", sensor = IO.prop("Motion Sensors") or "", contact = IO.prop("Contact Sensors") or "" }
 end
 
 function S.discover()
@@ -180,12 +181,13 @@ end
 function OnWatchedVariableChanged(idDevice, idVariable, strValue)
   if not S.dev then return end
   local before = S.dev.live[tonumber(idDevice)]
-  local was_level, was_motion = before and before.level, before and before.motion
+  local was_level, was_motion, was_open = before and before.level, before and before.motion, before and before.open
   local d = DV.changed(S.dev, idDevice, idVariable, strValue, now(), inverted())
   if d and S.heard then
     local l = S.dev.live[d.id] or {}
     if d.kind == "light" and l.level ~= was_level then S.heard(d, "light", l.level, was_level or 0)
-    elseif d.kind == "sensor" and l.motion ~= was_motion and was_motion ~= nil then S.heard(d, "sensor", l.motion) end
+    elseif d.kind == "sensor" and l.motion ~= was_motion and was_motion ~= nil then S.heard(d, "sensor", l.motion)
+    elseif d.kind == "contact" and l.open ~= was_open and was_open ~= nil then S.heard(d, "contact", l.open) end
   end
   if d then log(4, "%s (%d) variable %s = %s", d.name, d.id, tostring(idVariable), tostring(strValue)) end
   -- a sensor that reports for the first time can clear a setup check
@@ -397,9 +399,9 @@ end
 function S.heard(d, kind, value, prev)
   if not recording() then return end
   local t = now()
-  if kind == "sensor" then
-    if value then RC.motion(L.rec, t) end
-    local ev = { t = t, s = d.id, m = value and 1 or 0 }
+  if kind == "sensor" or kind == "contact" then
+    if value then RC.motion(L.rec, t) end   -- a door opening means someone is about, as motion does
+    local ev = kind == "sensor" and { t = t, s = d.id, m = value and 1 or 0 } or { t = t, c = d.id, o = value and 1 or 0 }
     LG.add(L.log, ev); TR.event(L.tracker, ev)
     L.model_dirty = true
   else
@@ -744,7 +746,7 @@ end
 local function live_list()
   local out = {}
   for id, l in pairs(S.dev.live) do
-    out[tostring(id)] = { level = l.level, motion = l.motion, raw = l.raw, t = l.t, seen = l.seen == true }
+    out[tostring(id)] = { level = l.level, motion = l.motion, open = l.open, raw = l.raw, t = l.t, seen = l.seen == true }
   end
   for k, l in pairs(S.scene_live) do out[k] = { on = l.on, t = l.t, seen = true } end
   return out
@@ -1130,7 +1132,7 @@ function OnPropertyChanged(strProperty)
     local v = IO.prop("Debug Level")
     if DEBUG_LEVELS[v] and v ~= S.settings.debug then S.settings.debug = v; S.settings_unreadable = nil; save_settings() end
     apply_debug()
-  elseif strProperty == "Lights" or strProperty == "Motion Sensors" then
+  elseif strProperty == "Lights" or strProperty == "Motion Sensors" or strProperty == "Contact Sensors" then
     S.discover()
   elseif strProperty == "Mode" then
     local v = IO.prop("Mode")
