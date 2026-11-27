@@ -25,6 +25,9 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   X = require("fixtures")
   X.project(mock)
   mock.add_agent(900)   -- an Advanced Lighting agent (its scenes are run with /sim/scene?id=7)
+  mock.devices[501] = { c4i = "door_autolock.c4z", name = "Front Door", room = "Hall",
+    vars = { [1] = { name = "LAST_MENU_SELECTED", value = "" }, [1001] = { name = "DOOR_STATE", value = "Closed" }, [1002] = { name = "LOCK_STATE", value = "Locked" } } }
+  mock.devices[502] = { c4i = "garage_roller.c4z", name = "Garage Roller", room = "Garage", vars = { [1000] = { name = "STATE", value = "Down" } } }
   mock.add_contact(401, "Kitchen Door", "Kitchen", "1")   -- a door reed (opened with /sim/contact?id=401&open=1)
   mock.clock = os.time()
   ${process.env.EMPTY ? "" : `

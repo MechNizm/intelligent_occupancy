@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.14"
+DRIVER_VERSION = "0.3.15"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -39,6 +39,8 @@ local function stamp(t) return os.date("%Y-%m-%d %H:%M", t) end
 local DEBUG_LEVELS = { Error = 1, Info = 3, Debug = 4 }
 local function default_settings()
   return { debug = "Error", ui = { theme = "" }, setup = { snap = true, idle_pulse = true },
+    -- door devices: other drivers (a door or garage Experience button) and the variable that says it's open
+    doors = J.array({}),
     mode = "Setup",
     -- learning: half-life of the counts (days), how long a still room may stay occupied (minutes), the time bands
     learn = { fade_days = 30, vacancy_min = 2, vacancy_max = 30, bands = J.array(B.DEFAULT) },
@@ -172,7 +174,7 @@ local function selected()
 end
 
 function S.discover()
-  DV.discover(S.dev, selected())
+  DV.discover(S.dev, selected(), S.settings.doors)
   DV.watch(S.dev, now(), inverted())
   log(3, "Found %d lights and motion sensors (%s)", #S.dev.list, S.dev.how)
   update_checks()
@@ -745,7 +747,7 @@ local function device_list()
   local out = J.array({})
   for _, d in ipairs(S.dev.list) do
     out[#out + 1] = { id = d.id, kind = d.kind, name = d.name, room_name = d.room_name or J.null, selected = d.selected == true,
-      found = d.found == true, vars = d.vars, vars_by_name = d.vars_by_name == true }
+      found = d.found == true, vars = d.vars, vars_by_name = d.vars_by_name == true, door = d.door == true, door_var = d.door_var or J.null }
   end
   return out
 end
@@ -924,6 +926,49 @@ local function api_request(method, path, query, body)
     local ok, err = S.run_scene(agent, id, b.action)
     if not ok then return 400, { error = err } end
     return 200, { ok = true }
+  end
+  -- door devices: every other device in the project, one device's variables, and the chosen list
+  if method == "GET" and path == "/api/project/devices" then
+    local skip = { [IO.device_id()] = true }
+    for _, d in ipairs(S.dev.list) do if not d.door then skip[d.id] = true end end
+    local out = J.array({})
+    for id, v in pairs(IO.all_devices() or {}) do
+      id = tonumber(id)
+      if id and not skip[id] and type(v) == "table" and #out < 1000 then
+        out[#out + 1] = { id = id, name = v.deviceName or v.name or ("Device " .. id), room = v.roomName or J.null, driver = v.driverFileName or J.null }
+      end
+    end
+    table.sort(out, function(a, b) return tostring(a.name):lower() < tostring(b.name):lower() end)
+    return 200, { devices = out, can_list = IO.all_devices() ~= nil }
+  end
+  if method == "GET" and path == "/api/project/vars" then
+    local id = tonumber(query.id)
+    if not id then return 400, { error = "Which device?" } end
+    local out = J.array({})
+    for vid, v in pairs(IO.device_vars(id) or {}) do
+      if type(v) == "table" and tonumber(vid) then
+        out[#out + 1] = { id = tonumber(vid), name = tostring(v.name or v.varName or vid), value = v.value ~= nil and tostring(v.value) or (IO.get_device_var(id, vid) or "") }
+      end
+    end
+    table.sort(out, function(a, b) return a.id < b.id end)
+    return 200, { id = id, name = IO.device_name(id) or ("Device " .. id), vars = out }
+  end
+  if method == "PUT" and path == "/api/doors" then
+    local b = decoded() or {}
+    if type(b.doors) ~= "table" then return 400, { error = "Unreadable list" } end
+    local list, seen = J.array({}), {}
+    for _, x in ipairs(b.doors) do
+      local id = tonumber(type(x) == "table" and x.id)
+      local var = type(x) == "table" and x.var ~= nil and tostring(x.var) or ""
+      if id and id > 0 and var ~= "" and #var <= 80 and not seen[id] and #list < 40 then
+        seen[id] = true
+        list[#list + 1] = { id = math.floor(id), var = var, name = type(x.name) == "string" and x.name:sub(1, 80) or nil }
+      end
+    end
+    S.settings.doors = list
+    save_settings()
+    S.discover()
+    return 200, state()
   end
   if method == "POST" and path == "/api/devices/refresh" then
     S.discover()

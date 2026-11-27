@@ -447,7 +447,7 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
       <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>All</button>
     </div>
     <p className="hint">{show === "placed" ? "The lights and sensors already on the plan. Show takes you to one." : "Drag a device onto the plan, or press Place and click where it is."}</p>
-    {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors"]].filter(([kind]) => kind !== "contact" || counts.contact.length).map(([kind, label]) => <section key={kind}>
+    {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors and doors"]].filter(([kind]) => kind !== "contact" || counts.contact.length).map(([kind, label]) => <section key={kind}>
       <h3>{label} <span className="muted num">{counts[kind].filter(d => placed.has(devKey(d))).length} of {counts[kind].length} placed</span></h3>
       {group(kind).length ? <ul className="devs">{group(kind).map(item)}</ul>
         : <p className="muted small-note">{show === "placed" ? (kind === "light" ? "No lights placed yet." : kind === "contact" ? "No contact sensors placed yet." : "No motion sensors placed yet.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
@@ -847,9 +847,11 @@ function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setS
     <div className="row"><button type="button" className="btn" onClick={refresh} disabled={busy}>{busy ? "Looking…" : "Look for devices again"}</button>
       <span className="muted small-note">Missing one? Add it to the driver's Lights, Motion Sensors or Contact Sensors property in Composer.</span></div>
     {missing.length > 0 && <div className="banner bad">{missing.length} device{missing.length === 1 ? " on the plan isn't" : "s on the plan aren't"} in the project any more: {missing.map(d => d.id).join(", ")}.</div>}
+    <DoorDevices data={data} devices={devices} live={live} loaded={loaded} say={say} />
     {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors"]].map(([kind, label]) => {
       const list = Object.values(devices).filter(d => d.kind === kind);
       if (kind === "contact" && !list.length) return null;
+      if (kind === "contact") label = "Contact sensors and door devices";
       return <div key={kind} className="card table-card">
         <h2>{label} <span className="muted num">{list.length}</span></h2>
         {list.length === 0 ? <p className="muted">None found.</p> : <table>
@@ -865,13 +867,94 @@ function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setS
                 : (arr(p.covers).map(roomName).join(", ") || "Covers no room")) : <span className="muted">Not placed</span>}</td>
               <td className="num">{kind === "light" ? `${l.level ?? "–"}%` : kind === "contact" ? (l.seen ? (l.open ? <b className="motion-word">Open</b> : "Closed") : <span className="muted">Not heard</span>) : l.motion ? <b className="motion-word">Motion</b> : l.seen ? `Clear${l.t ? ", " + ago(l.t, now) : ""}` : <span className="muted">Not heard</span>}</td>
               <td className="num small-note">{Object.entries(vars).map(([k, v]) => `${k} ${v}`).join(", ")}{d.vars_by_name ? "" : " (usual ids)"}</td>
-              <td className="small-note">{d.found ? "Project" : ""}{d.found && d.selected ? " + " : ""}{d.selected ? "Composer property" : ""}</td>
+              <td className="small-note">{d.door ? "Door device" : <>{d.found ? "Project" : ""}{d.found && d.selected ? " + " : ""}{d.selected ? "Composer property" : ""}</>}</td>
               <td>{p && <button type="button" className="btn small" onClick={() => { setFloorId(p.floor); setSel({ kind: "device", id: key }); setSection("plan"); }}>Show</button>}</td>
             </tr>;
           })}</tbody>
         </table>}
       </div>;
     })}
+  </div>;
+}
+
+// Door devices: any other driver in the project (a door or garage Experience button, a lock) whose variable says
+// whether it's open. Chosen here; the driver then treats each one as a contact sensor.
+const DOOR_WORDS = /^(open|opened|opening|closed|close|closing|shut|up|down|0|1|true|false|secure|secured)$/i;
+function guessVar(vars) {
+  let best = null, bestScore = 0;
+  for (const v of vars) {
+    let s = 0;
+    if (/door/i.test(v.name)) s += 3;
+    if (/garage|contact|open|closed|position/i.test(v.name)) s += 2;
+    if (/state|status/i.test(v.name)) s += 2;
+    if (DOOR_WORDS.test(String(v.value).trim())) s += 3;
+    if (/lock|battery|menu|room_selected|icon|url|time|name|version/i.test(v.name)) s -= 4;
+    if (s > bestScore) { best = v; bestScore = s; }
+  }
+  return best;
+}
+function DoorDevices({ data, devices, live, loaded, say }) {
+  const doors = arr(data.settings.doors);
+  const [step, setStep] = useState(null);     // null | { list } | { dev, vars, pick }
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(list, msg) {
+    setBusy(true);
+    try { const s = await api("/api/doors", { method: "PUT", body: { doors: list } }); loaded(s, true); say(msg); setStep(null); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  async function open() {
+    setBusy(true);
+    try { const r = await api("/api/project/devices"); setStep({ list: arr(r.devices), can: r.can_list }); setQ(""); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  async function choose(dev) {
+    setBusy(true);
+    try { const r = await api(`/api/project/vars?id=${dev.id}`); const vars = arr(r.vars); const g = guessVar(vars); setStep({ dev, vars, pick: g ? g.name : null, guessed: !!g }); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = step && step.list ? step.list.filter(d => words.every(w => `${d.name} ${d.room || ""} ${d.driver || ""}`.toLowerCase().includes(w))).slice(0, 200) : [];
+  return <div className="card table-card">
+    <h2>Door devices <span className="muted num">{doors.length}</span></h2>
+    <p className="muted">Doors run by other drivers, such as a garage door or front door Experience button (door_autolock.c4z and similar). Choose the device and the variable that says whether it's open. Each one then works like a contact sensor: place it on its door on the plan.</p>
+    {doors.length > 0 && <table>
+      <thead><tr><th>Device</th><th>Variable</th><th>Now</th><th /></tr></thead>
+      <tbody>{doors.map(x => {
+        const d = devices[`${x.id}:contact`] || {}, l = live[x.id] || {};
+        return <tr key={x.id}>
+          <td><b>{d.name || x.name || `Device ${x.id}`}</b><br /><small className="muted num">id {x.id}</small></td>
+          <td className="num">{x.var}{d.vars && d.vars.state == null ? <small className="bad-word"> not found on the device</small> : null}</td>
+          <td className="num">{l.seen ? <>{l.open ? <b className="motion-word">Open</b> : "Closed"} <small className="muted">reports {l.raw}</small></> : <span className="muted">Not heard</span>}</td>
+          <td><button type="button" className="btn small" disabled={busy} onClick={() => save(doors.filter(y => y.id !== x.id), "Door device removed.")}>Remove</button></td>
+        </tr>;
+      })}</tbody>
+    </table>}
+    {!step && <div className="row"><button type="button" className="btn" onClick={open} disabled={busy}>{busy ? "Looking…" : "Add a door device"}</button></div>}
+    {step && step.list && <div className="stack">
+      {!step.can && <div className="banner bad">This controller can't list its devices for the driver (it needs OS 3 or later).</div>}
+      <div className="row"><input type="search" placeholder="Search by name, room or driver file" value={q} onChange={e => setQ(e.target.value)} autoFocus style={{ flex: 1 }} />
+        <button type="button" className="btn small" onClick={() => setStep(null)}>Cancel</button></div>
+      <div className="pick-list"><table><thead><tr><th>Device</th><th>Room</th><th>Driver</th><th /></tr></thead>
+        <tbody>{shown.map(d => <tr key={d.id}><td><b>{d.name}</b></td><td>{d.room || <span className="muted">–</span>}</td><td className="num small-note">{d.driver || ""}</td>
+          <td><button type="button" className="btn small" disabled={busy} onClick={() => choose(d)}>Choose</button></td></tr>)}</tbody></table>
+        {!shown.length && <p className="muted">No devices match.</p>}</div>
+    </div>}
+    {step && step.dev && <div className="stack">
+      <p><b>{step.dev.name}</b> <span className="muted">{step.dev.driver}</span>. {step.vars.length ? (step.guessed ? "The variable that looks right is picked. Open and close the door, press Read again, and check its value changes." : "Pick the variable that changes when the door opens and closes.") : ""}</p>
+      {step.vars.length ? <table><thead><tr><th /><th>Variable</th><th>Now</th></tr></thead>
+        <tbody>{step.vars.map(v => <tr key={v.id} onClick={() => setStep(s => ({ ...s, pick: v.name }))} style={{ cursor: "pointer" }}>
+          <td><input type="radio" name="doorvar" checked={step.pick === v.name} onChange={() => setStep(s => ({ ...s, pick: v.name }))} /></td>
+          <td className="num">{v.name} <small className="muted">id {v.id}</small></td><td className="num">{v.value}</td></tr>)}</tbody></table>
+        : <div className="banner bad">This device shares no variables with other drivers, so its state can't be watched. If its door has its own contact sensor, add that instead (the Contact Sensors property).</div>}
+      <div className="row">
+        <button type="button" className="btn primary" disabled={busy || !step.pick} onClick={() => save([...doors.filter(y => y.id !== step.dev.id), { id: step.dev.id, var: step.pick, name: step.dev.name }], `${step.dev.name} added. Place it on its door on the plan.`)}>Add</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => choose(step.dev)}>Read again</button>
+        <button type="button" className="btn" onClick={open} disabled={busy}>Back</button>
+        <button type="button" className="btn" onClick={() => setStep(null)}>Cancel</button>
+      </div>
+      <small className="muted">Open counts as: open, opened, opening, up, 0 or false. Closed: closed, shut, down, secure, 1 or true. If it shows the wrong way round, tick Reports open the other way round on its panel.</small>
+    </div>}
   </div>;
 }
 

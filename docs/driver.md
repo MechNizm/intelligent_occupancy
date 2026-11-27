@@ -54,6 +54,10 @@ Contact sensors (`contactsingle_contactswitch_c4.c4i`, such as door reeds) are p
 - **In a room:** not on a door, its door opening counts like motion in that room (a pantry, a wardrobe).
 - Each shows **Open** or **Closed** live on its panel; **Reports open the other way round** swaps them if needed.
 
+### Door devices
+
+Doors run by other drivers, such as a garage roller or front door Experience button (`door_autolock.c4z` and similar), are added on the Setup tab's **Devices** page: **Add a door device**, choose the device, then choose the variable that says whether it's open (the one that looks right is picked for you; open and close the door and press **Read again** to check). From then on it works exactly like a contact sensor: place it on its door on the plan. Open counts as open, opened, opening, up, 0 or false; closed as closed, shut, down, secure, 1 or true. If it reads the wrong way round, tick **Reports open the other way round**. A device that shares no variables can't be watched; use the door's own contact sensor instead.
+
 ## Rooms without a sensor
 
 A room with lights but no motion sensor of its own (a toilet or laundry off the hall) can be **Watched through** the room next door, on the room's panel. When that room's sensor sees someone and, within 90 seconds, a person turns on a light in this room, they're in here; it stays occupied until the room next door sees them again (or its lights are turned off, or an hour passes). Such a room is no longer a problem in the checks.

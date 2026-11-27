@@ -133,6 +133,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 
 /* tables and other sections */
 .table-card{overflow:auto}
+.pick-list{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.bad-word{color:#ff8a80}
 .table-card table{width:100%;border-collapse:collapse}
 .table-card th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .table-card td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}

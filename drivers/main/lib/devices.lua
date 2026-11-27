@@ -3,7 +3,9 @@
 
   Where they come from:
     1. the project itself (C4:GetDevices / GetDevicesByC4iName for the light and motion sensor proxies), and
-    2. the Lights and Motion Sensors properties in Composer (multi-select device selectors), which always work.
+    2. the Lights and Motion Sensors properties in Composer (multi-select device selectors), which always work, and
+    3. door devices chosen on the Setup page: any other device (a door or garage driver such as an Experience
+       button) with the variable that says whether it is open. They work as contact sensors from then on.
   For each device the level / state variable is found by name (C4:GetDeviceVariables), falling back to the usual
   proxy variable ids, then watched with C4:RegisterVariableListener. Nothing here ever sends a command.
 
@@ -59,8 +61,9 @@ local function ids_of(prop)
 end
 
 --- Find the devices. selected = { light = "<ids>", sensor = "<ids>" } from the Composer properties.
+--- doors = [{ id, var }] chosen on the Setup page (var: the variable's name, or its id).
 --- Keeps the live state of devices that are still there.
-function D.discover(st, selected)
+function D.discover(st, selected, doors)
   local reg = { list = {}, by_key = {} }
   local how = {}
   for kind, names in pairs(D.C4I) do
@@ -78,6 +81,14 @@ function D.discover(st, selected)
   for kind, prop in pairs(selected or {}) do
     for _, id in ipairs(ids_of(prop)) do add(reg, id, kind, nil, nil, "selected") end
   end
+  for _, x in ipairs(doors or {}) do
+    local id = tonumber(x.id)
+    if id then
+      add(reg, id, "contact", x.name, x.room, "door")
+      local d = reg.by_key[math.floor(id) .. ":contact"]
+      if d then d.door, d.door_var = true, tostring(x.var or "") end
+    end
+  end
   table.sort(reg.list, function(a, b)
     if a.kind ~= b.kind then return a.kind < b.kind end
     return (a.name or "") < (b.name or "")
@@ -89,6 +100,14 @@ function D.discover(st, selected)
     d.vars = {}
     for role, spec in pairs(D.VARS[d.kind]) do
       local found
+      if d.door then
+        -- the variable chosen for it: by name, else by its id
+        if vars then for vid, v in pairs(vars) do
+          if type(v) == "table" and (v.name or v.varName) == d.door_var then found = tonumber(vid) end
+        end end
+        found = found or tonumber(d.door_var)
+        spec = { names = {}, id = found }
+      end
       if vars then
         for vid, v in pairs(vars) do
           local vn = type(v) == "table" and (v.name or v.varName) or nil
@@ -118,6 +137,7 @@ end
 local function truthy(v)
   v = tostring(v or ""):lower()
   return v == "1" or v == "true" or v == "on" or v == "motion" or v == "closed" or v == "active"
+    or v == "close" or v == "shut" or v == "down" or v == "secure" or v == "secured"   -- door and garage drivers' words
 end
 function D.apply(st, d, role, value, t, invert)
   local l = st.live[d.id] or {}

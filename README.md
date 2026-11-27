@@ -8,6 +8,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 
 ## Contact sensors (0.3.6)
 
+- Door devices: any other driver (a door or garage Experience button) chosen on the Devices page with the variable that says it's open (`/api/project/devices`, `/api/project/vars`, `/api/doors`; saved in the settings); then a contact.
 - Motion sensors: STATE 0 (open) = motion, 1 = clear (Invert swaps); shown light orange on the plan while they see motion, with a faint blue pulse while clear (Settings: Sensor pulse when clear).
 - `contactsingle_contactswitch_c4.c4i` found in the project or chosen in the Contact Sensors property; STATE watched (1 closed, 0 open; Invert swaps).
 - On a door: opening it moves the person to the other side, and a sensorless room behind it is watched through it. In a room: opening counts like motion there. Logged as `{ c, o }` events.
@@ -88,6 +89,6 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 
 - Auto mode (phase 4), with Pause, Hold, Learn like and Replace.
 - The Live page, and a separate button driver.
-- Confirm on a controller: the contact sensor's STATE (1 = closed is assumed); C4:AddEvent renaming an existing event in place; the Advanced Lighting agent's driver file name (found by `advanced_lighting` in it); whether it answers any request for its scene list (`GET_SCENES` and similar are tried).
+- Confirm on a controller: which variables door_autolock.c4z and the garage driver share, and their values; the contact sensor's STATE (1 = closed is assumed); C4:AddEvent renaming an existing event in place; the Advanced Lighting agent's driver file name (found by `advanced_lighting` in it); whether it answers any request for its scene list (`GET_SCENES` and similar are tried).
 - The driver's own web server for a plain browser (port 14741).
 - Confirm on a controller: `C4:GetDevices` with a `C4iNames` filter, the proxy names in the Lights and Motion Sensors properties, and the light and motion sensor variable ids (marked SDK CHECK in `lib/devices.lua` and `lib/c4io.lua`).
