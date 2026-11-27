@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.11"
+DRIVER_VERSION = "0.3.12"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -185,7 +185,8 @@ function OnWatchedVariableChanged(idDevice, idVariable, strValue)
   local d = DV.changed(S.dev, idDevice, idVariable, strValue, now(), inverted())
   if d and S.heard then
     local l = S.dev.live[d.id] or {}
-    if d.kind == "light" and l.level ~= was_level then S.heard(d, "light", l.level, was_level or 0)
+    -- the first reading of a device (at start-up, or when it's first watched) is where it is, not a change
+    if d.kind == "light" and l.level ~= was_level and was_level ~= nil then S.heard(d, "light", l.level, was_level)
     elseif d.kind == "sensor" and l.motion ~= was_motion and was_motion ~= nil then S.heard(d, "sensor", l.motion)
     elseif d.kind == "contact" and l.open ~= was_open and was_open ~= nil then S.heard(d, "contact", l.open) end
   end

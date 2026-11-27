@@ -155,10 +155,11 @@ function D.watch(st, t, inverted)
   st.listening = st.listening or {}
   for _, d in ipairs(st.list) do
     for role, vid in pairs(d.vars or {}) do
-      local k = d.id .. ":" .. vid
-      if not st.listening[k] then st.listening[k] = IO.listen(d.id, vid) or nil end
+      -- read it first: registering sends the current value at once, and that is where it is, not a change
       local v = IO.get_device_var(d.id, vid)
       if v ~= nil then D.apply(st, d, role, v, t, inverted and inverted[d.id]) end
+      local k = d.id .. ":" .. vid
+      if not st.listening[k] then st.listening[k] = IO.listen(d.id, vid) or nil end
     end
   end
 end

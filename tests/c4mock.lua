@@ -108,7 +108,13 @@ function C4:GetDeviceVariable(id, vid)
   local d = mock.devices[id]
   return d and d.vars[vid] and d.vars[vid].value or nil
 end
-function C4:RegisterVariableListener(id, vid) mock.listening[id .. ":" .. vid] = true end
+-- as on a controller, registering sends the variable's current value straight away
+function C4:RegisterVariableListener(id, vid)
+  mock.listening[id .. ":" .. vid] = true
+  local d = mock.devices[tonumber(id)]
+  local v = d and d.vars and d.vars[tonumber(vid)]
+  if v and OnWatchedVariableChanged then OnWatchedVariableChanged(id, vid, tostring(v.value)) end
+end
 function C4:UnregisterVariableListener(id, vid) mock.listening[id .. ":" .. vid] = nil end
 --- a device's variable changes; listeners hear about it (unless quiet: a missed change)
 function mock.set_var(id, vid, value, quiet)
