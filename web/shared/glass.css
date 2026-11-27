@@ -3,12 +3,14 @@
    buttons, the selected choice as a bright pill. Light mode is the same glass, frosted white. */
 html[data-look]{--glass:rgba(255,255,255,.055);--glass2:rgba(255,255,255,.09);--edge:rgba(255,255,255,.13);--blur:22px;
   --line:rgba(255,255,255,.12);--panel:rgba(255,255,255,.055);--panel2:rgba(255,255,255,.08);--fg:#f4f6f8;--muted:rgba(235,240,245,.62);color-scheme:dark}
-html[data-look="night"]{--bg:#06080d;--glow1:rgba(240,140,70,.30);--glow2:rgba(80,140,170,.26);--glow3:rgba(120,90,200,.14);--accent:#9cc7dc;--lamp:#f2a35c;--motion:#8fd0e0;--planbg:#0b0f16}
+html[data-look="night"]{--bg:#07090e;--glow1:rgba(232,140,80,.20);--glow2:rgba(80,140,170,.17);--glow3:rgba(120,95,200,.09);--accent:#9cc7dc;--lamp:#f2a35c;--motion:#8fd0e0;--planbg:#0b0f16}
 
 html[data-look] body{background-color:var(--bg);background-attachment:fixed;
-  background-image:radial-gradient(1100px 760px at 10% 4%,var(--glow1),transparent 62%),
-    radial-gradient(1000px 760px at 92% 28%,var(--glow2),transparent 64%),
-    radial-gradient(900px 640px at 45% 108%,var(--glow3),transparent 66%);font-feature-settings:"tnum"}
+  background-image:radial-gradient(130vmax 110vmax at 0% 0%, color-mix(in srgb, var(--glow1) 100%, transparent) 0%, color-mix(in srgb, var(--glow1) 86%, transparent) 10%, color-mix(in srgb, var(--glow1) 70%, transparent) 20%, color-mix(in srgb, var(--glow1) 54%, transparent) 30%, color-mix(in srgb, var(--glow1) 39%, transparent) 40%, color-mix(in srgb, var(--glow1) 27%, transparent) 50%, color-mix(in srgb, var(--glow1) 17%, transparent) 60%, color-mix(in srgb, var(--glow1) 9%, transparent) 70%, color-mix(in srgb, var(--glow1) 4%, transparent) 80%, color-mix(in srgb, var(--glow1) 0%, transparent) 92%),
+    radial-gradient(120vmax 110vmax at 100% 35%, color-mix(in srgb, var(--glow2) 100%, transparent) 0%, color-mix(in srgb, var(--glow2) 86%, transparent) 10%, color-mix(in srgb, var(--glow2) 70%, transparent) 20%, color-mix(in srgb, var(--glow2) 54%, transparent) 30%, color-mix(in srgb, var(--glow2) 39%, transparent) 40%, color-mix(in srgb, var(--glow2) 27%, transparent) 50%, color-mix(in srgb, var(--glow2) 17%, transparent) 60%, color-mix(in srgb, var(--glow2) 9%, transparent) 70%, color-mix(in srgb, var(--glow2) 4%, transparent) 80%, color-mix(in srgb, var(--glow2) 0%, transparent) 92%),
+    radial-gradient(120vmax 90vmax at 45% 115%, color-mix(in srgb, var(--glow3) 100%, transparent) 0%, color-mix(in srgb, var(--glow3) 86%, transparent) 10%, color-mix(in srgb, var(--glow3) 70%, transparent) 20%, color-mix(in srgb, var(--glow3) 54%, transparent) 30%, color-mix(in srgb, var(--glow3) 39%, transparent) 40%, color-mix(in srgb, var(--glow3) 27%, transparent) 50%, color-mix(in srgb, var(--glow3) 17%, transparent) 60%, color-mix(in srgb, var(--glow3) 9%, transparent) 70%, color-mix(in srgb, var(--glow3) 4%, transparent) 80%, color-mix(in srgb, var(--glow3) 0%, transparent) 92%);font-feature-settings:"tnum"}
+/* a faint grain over the glow, so the long fades don't show steps (banding) on dark screens */
+html[data-look] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
 /* frosted surfaces */
 html[data-look] .card,html[data-look] .nav,html[data-look] .top,html[data-look] .side,html[data-look] .tools,html[data-look] .empty-start,
 html[data-look] .sheet .box,html[data-look] .plan-hint,html[data-look] .floors{background:var(--glass);border:1px solid var(--edge);
@@ -60,7 +62,7 @@ html[data-look] .liveview .floors{background:none;border:0;box-shadow:none;-webk
 html[data-look] .plan-wrap{background:rgba(0,0,0,.18)}
 
 /* light mode: frosted white over a pale, softly lit background */
-html[data-look][data-theme="light"]{--bg:#e8edf2;--glow1:rgba(255,170,110,.38);--glow2:rgba(110,180,210,.34);--glow3:rgba(160,140,230,.18);
+html[data-look][data-theme="light"]{--bg:#e9eef2;--glow1:rgba(255,175,120,.26);--glow2:rgba(115,180,210,.22);--glow3:rgba(160,145,230,.12);
   --glass:rgba(255,255,255,.55);--glass2:rgba(255,255,255,.7);--edge:rgba(255,255,255,.85);--line:rgba(20,40,60,.12);
   --panel:rgba(255,255,255,.6);--panel2:rgba(255,255,255,.75);--fg:#13212a;--muted:#566872;--accent:#1d6fbf;--lamp:#e08a1e;--motion:#0f9c90;--planbg:#f3f6f8;color-scheme:light}
 html[data-look][data-theme="light"] .card,html[data-look][data-theme="light"] .nav,html[data-look][data-theme="light"] .top,html[data-look][data-theme="light"] .side,
