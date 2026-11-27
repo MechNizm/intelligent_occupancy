@@ -603,7 +603,7 @@ function FloorInspector({ fp, edit, floor, images, setImages, say, setFloorId, s
     </>}
     <Field label="Grid">
       <select value={fp.grid} onChange={e => edit(p => { p.grid = Number(e.target.value); })}>
-        {[0.1, 0.25, 0.5, 1].map(g => <option key={g} value={g}>{g < 1 ? `${g * 100} cm` : "1 m"}</option>)}
+        {[0.05, 0.1, 0.25, 0.5, 1].map(g => <option key={g} value={g}>{g < 1 ? `${Math.round(g * 100)} cm` : "1 m"}</option>)}
       </select></Field>
     {fp.floors.length > 1 && <button type="button" className="btn danger small" onClick={del}>Delete this floor</button>}
   </div>;

@@ -39,6 +39,10 @@ T.eq(#bad.rooms[1].name, FP.LIMITS.name, "long name cut")
 T.eq(bad.rooms[1].color, "#6c8ebf", "bad colour replaced")
 T.eq(bad.devices[1].room, J.null, "light in a dropped room has no room")
 T.ok(not FP.clean({ floors = {} }), "no floors refused")
+local g5 = X.plan(); g5.grid = 0.05
+T.eq(assert(FP.clean(g5)).grid, 0.05, "a 5 cm grid is kept")
+g5.grid = 0.01
+T.eq(assert(FP.clean(g5)).grid, 0.05, "finer than 5 cm becomes 5 cm")
 T.ok(not FP.clean("x"), "not a table refused")
 
 -- each check
