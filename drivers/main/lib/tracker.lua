@@ -23,7 +23,7 @@ T.AGREE_WINDOW = 20
 --- fp: the floorplan (lib/floorplan.lua). levels: { [light id] = level } where the lights are now.
 function T.new(fp, sink, timer, levels)
   local tr = { sink = sink or {}, timer = timer or function() return 300 end,
-    covers = {}, rooms_of = {}, adj = {}, names = {}, kind = {},
+    covers = {}, rooms_of = {}, programmed = {}, adj = {}, names = {}, kind = {},
     occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {} }
   -- rooms joined by openings or open plan (lib/floorplan.lua)
   tr.adj = require("lib.floorplan").graph(fp)
@@ -48,6 +48,7 @@ function T.new(fp, sink, timer, levels)
       if d.room and d.room ~= "" and tr.adj[d.room] then rs[#rs + 1] = d.room end
       for _, x in ipairs(d.shared or {}) do if tr.adj[x] then rs[#rs + 1] = x end end
       tr.rooms_of[d.id] = rs
+      if d.programmed then tr.programmed[d.id] = true end
     end
   end
   -- Advanced Lighting scenes count like lights, under their key ("s<agent>_<id>"); "level" 100 while active
@@ -74,7 +75,8 @@ local function call(tr, name, ...) local f = tr.sink[name]; if f then f(...) end
 
 local function lights_in(tr, room)
   local out = {}
-  for id, rs in pairs(tr.rooms_of) do for _, r in ipairs(rs) do if r == room then out[#out + 1] = id end end end
+  -- (not the lights the home's own programming switches: the driver leaves those alone)
+  for id, rs in pairs(tr.rooms_of) do if not tr.programmed[id] then for _, r in ipairs(rs) do if r == room then out[#out + 1] = id end end end end
   return out
 end
 
@@ -160,7 +162,7 @@ T.VIA_MAX = 3600      -- s: and the room counts as occupied at most this long wi
 function T.light(tr, t, light, level, prev, who)
   level, prev = tonumber(level) or 0, tonumber(prev) or tr.levels[light] or 0
   tr.levels[light] = level
-  if who ~= "person" then return end
+  if who ~= "person" or tr.programmed[light] then return end   -- (also old log entries, from before it was marked)
   for _, room in ipairs(tr.rooms_of[light] or {}) do
     local via = tr.via[room]
     if via and level > 0 and prev == 0 and not tr.occupied[room] and tr.last[via] and t - tr.last[via] <= T.VIA_WINDOW then

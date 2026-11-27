@@ -60,4 +60,12 @@ R.light(rec, 1000, 1, 0, 100); R.light(rec, 1000.2, 2, 0, 100)
 e = R.ready(rec, 1100, false, rooms_of)
 T.eq(e[1].w, "quiet", "no motion: quiet")
 
+-- a light marked as switched by programming: tagged so, and it doesn't make the others a scene
+local prog = function(l) return l == 3 end
+rec = R.new(); R.motion(rec, 0)
+R.light(rec, 10, 3, 100, 0); R.light(rec, 10.2, 1, 100, 0)
+e = R.ready(rec, 100, false, rooms_of, prog)
+local by = {}; for _, x in ipairs(e) do by[x.l] = x end
+T.eq(by[3].w, "programmed", "marked light: programmed"); T.eq(by[1].w, "person", "the other light: still a person"); T.eq(by[1].g, nil, "not together")
+
 return T.n

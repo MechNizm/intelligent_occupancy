@@ -67,7 +67,7 @@ A room with lights but no motion sensor of its own (a toilet or laundry off the 
 
 ## Record mode and the Insights tab
 
-While recording, every motion and light change is written to an event log (one file a day, kept 30 days) and learned from. Each light change is tagged with who made it: **a person** (also when several lights in the same room change together, such as a touchscreen or keypad doing the room's lights), **a scene or programming** (an Advanced Lighting scene ran, or lights in other rooms changed within 1.5 s), **no one about** (no motion anywhere for 3 minutes: a timer or the app from away), or later **this driver**. Only changes by a person count as what people want.
+While recording, every motion and light change is written to an event log (one file a day, kept 30 days) and learned from. Each light change is tagged with who made it: **a person** (also when several lights in the same room change together, such as a touchscreen or keypad doing the room's lights), **a scene or programming** (an Advanced Lighting scene ran, or lights in other rooms changed within 1.5 s), **no one about** (no motion anywhere for 3 minutes: a timer or the app from away), **programming** (a light ticked **Switched by programming** on its panel, such as a porch light your programming turns on from a camera's motion: the driver can't see that motion, so tick it and the light is never learned from and the driver leaves it alone), or later **this driver**. Only changes by a person count as what people want.
 
 What is learned, separately for each time of day (six bands, weekdays and weekends):
 

@@ -13,7 +13,7 @@
     openings = [ { id, type = door|sliding|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
     scenes   = [ { agent = <Advanced Lighting agent id>, id = <scene id>, name, room, shared = [ids] } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
-                   light_type = dimmer|switch|colour, radius, cone, dir, covers = [ids], covers_auto, invert } ],
+                   light_type = dimmer|switch|colour, programmed (lights: switched by the home's own programming), radius, cone, dir, covers = [ids], covers_auto, invert } ],
                contact sensors (kind = contact): opening = <opening id> (a door reed) or room (a cupboard, a pantry), invert
   }
   Room, floor and opening ids are strings made by the page and never reused, so programming that names a room
@@ -123,6 +123,7 @@ function F.clean(raw)
       if d.kind == "light" then
         x.light_type = F.LIGHT_TYPES[d.light_type] and d.light_type or "dimmer"
         x.shared = room_list(d.shared)
+        x.programmed = d.programmed == true
       elseif d.kind == "contact" then
         x.opening = seen[tostring(d.opening or "")] and tostring(d.opening) or J.null
         x.opening_auto = d.opening_auto ~= false

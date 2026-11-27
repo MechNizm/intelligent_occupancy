@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.12"
+DRIVER_VERSION = "0.3.13"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -313,6 +313,7 @@ local PATH_BAND = { night = "path_night", late = "path_night", early = "path_nig
 local function shadow_ctx()
   local a = S.settings.auto
   return { band = band_of, conf = (a.confidence or 60) / 100, min_n = a.min_n or 10, levels = L.tracker and L.tracker.levels or {},
+    skip = L.tracker and L.tracker.programmed or {},
     path_level = function(t) local id = band_of(t):match(":(.+)$"); local k = PATH_BAND[id]; return k and (a[k] or 0) or 0 end }
 end
 local function stats() L.model.shadow = L.model.shadow or { days = {} }; return L.model.shadow end
@@ -413,7 +414,8 @@ end
 
 function S.tag_lights(all)
   local rooms_of = L.tracker and function(l) return L.tracker.rooms_of[l] end or nil
-  for _, ev in ipairs(RC.ready(L.rec, now(), all, rooms_of)) do
+  local programmed = L.tracker and function(l) return L.tracker.programmed[l] == true end or nil
+  for _, ev in ipairs(RC.ready(L.rec, now(), all, rooms_of, programmed)) do
     LG.add(L.log, ev); TR.event(L.tracker, ev)
     L.model_dirty = true
   end
@@ -681,7 +683,7 @@ local function insights()
       local v, learned = MD.timer(m, r.id, key, S.settings.learn.vacancy_min * 60, S.settings.learn.vacancy_max * 60, 300)
       timers[key] = { s = v, learned = learned }
       for _, x in ipairs(MD.links(m, key, r.id)) do
-        if x.n >= 1 then links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null, linked = x.linked } end
+        if x.n >= 1 and not (L.tracker and L.tracker.programmed[x.light]) then links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null, linked = x.linked } end
       end
       local b = m.bands[key]
       local rv = b and b.rooms[r.id]

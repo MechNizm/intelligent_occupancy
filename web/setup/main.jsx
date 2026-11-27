@@ -567,6 +567,8 @@ function Inspector(props) {
         <div className="livebox"><span className={"state light" + ((l.level || 0) > 0 ? " on" : "")} /><span>Now <b className="num">{l.level ?? "–"}%</b></span></div>
         <Field label="In room">{<b className="plain">{d.room ? roomName(d.room) : "Not inside a room"}</b>}</Field>
         <Field label="Kind of light"><select value={d.light_type} onChange={e => set(x => { x.light_type = e.target.value; })}>{LIGHT_TYPES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field>
+        <Check label="Switched by programming" checked={d.programmed === true} onChange={v => set(x => { x.programmed = v; })}
+          hint="Tick this for a light your own programming turns on and off, such as a porch light on camera motion or a garden light on a timer. Its changes are logged as programming and never learned from, and the driver leaves it alone. Takes effect when you save." />
         <div className="f"><span>Also lights</span>
           {floorRooms.filter(r => r.id !== d.room).length ? <div className="checks">{floorRooms.filter(r => r.id !== d.room).map(r => <Check key={r.id} label={r.name} checked={arr(d.shared).includes(r.id)}
             onChange={v => set(x => { x.shared = v ? [...arr(x.shared), r.id] : arr(x.shared).filter(y => y !== r.id); })} />)}</div> : <small className="muted">No other rooms on this floor.</small>}

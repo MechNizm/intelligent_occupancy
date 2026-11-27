@@ -18,7 +18,7 @@ const dur = s => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 6
 const hm = t => { const d = new Date(t * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`; };
 const day = t => (t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "–");
 const SECTIONS = [["overview", "Overview"], ["shadow", "Shadow report"], ["rooms", "Rooms"], ["routes", "Routes"], ["devices", "Devices"], ["log", "Event log"], ["settings", "Learning settings"]];
-const WHO = { person: "A person", scene: "A scene or programming", quiet: "No one about (timer or the app)", driver: "This driver" };
+const WHO = { person: "A person", scene: "A scene or programming", quiet: "No one about (timer or the app)", driver: "This driver", programmed: "Programming (marked on the light)" };
 
 function App() {
   const [d, setD] = useState(null);

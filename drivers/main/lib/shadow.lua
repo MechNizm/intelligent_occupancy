@@ -70,9 +70,9 @@ function SH.predict(model, band, prev, from, conf, min_n)
 end
 
 --- the lights linked to a room at this time of day: [{ light, level }]
-function SH.lights(model, band, room)
+function SH.lights(model, band, room, skip)
   local out = {}
-  for _, x in ipairs(MD.links(model, band, room)) do if x.linked then out[#out + 1] = { light = x.light, level = x.level or 100 } end end
+  for _, x in ipairs(MD.links(model, band, room)) do if x.linked and not (skip and skip[x.light]) then out[#out + 1] = { light = x.light, level = x.level or 100 } end end
   return out
 end
 
@@ -97,7 +97,7 @@ function SH.move(st, stats, model, ctx, prev, from, to, t)
     st.pending = { from = to, rooms = rooms, t = t }
     local level = ctx.path_level(t)
     local path = {}
-    if level > 0 then for _, x in ipairs(SH.lights(model, ctx.band(t), rooms[1].room)) do path[#path + 1] = { light = x.light, level = math.min(level, x.level) } end end
+    if level > 0 then for _, x in ipairs(SH.lights(model, ctx.band(t), rooms[1].room, ctx.skip)) do path[#path + 1] = { light = x.light, level = math.min(level, x.level) } end end
     note(st, { t = t, kind = "predict", from = to, to = rooms[1].room, p = rooms[1].p, path = path })
   end
 end
@@ -106,7 +106,7 @@ end
 function SH.enter(st, stats, model, ctx, room, t)
   local want = {}
   local list = {}
-  for _, x in ipairs(SH.lights(model, ctx.band(t), room)) do
+  for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip)) do
     if (ctx.levels[x.light] or 0) == 0 then want[x.light] = x.level; list[#list + 1] = x end
   end
   st.would_on[room] = want

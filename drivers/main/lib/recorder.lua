@@ -5,6 +5,7 @@
               seconds of it (programming, a whole-house button)
     person, with g = 1: other lights changed with it, all in the same room (a touchscreen or keypad doing the
               room's lights together, or a light group): someone chose that room's lights
+    programmed - a light marked as switched by the home's own programming (a porch light on camera motion)
     quiet   - no motion anywhere in the home for QUIET_S seconds (a timer, the app from away)
     person  - anything else: someone at a switch, a keypad or the app at home
   Only person changes count as evidence of what people want.
@@ -34,7 +35,8 @@ local function same_room(rooms_of, a, b)
 end
 
 --- rooms_of(light) -> { room ids } from the floorplan (optional: without it, lights together are a scene)
-function R.ready(rec, t, all, rooms_of)
+--- programmed(light) -> true for a light marked as switched by programming (optional)
+function R.ready(rec, t, all, rooms_of, programmed)
   local out, keep = {}, {}
   rec.done = rec.done or {}
   -- the changes tagged a moment ago still count as "changed with it" for the ones waiting
@@ -46,10 +48,11 @@ function R.ready(rec, t, all, rooms_of)
       local who, g = "person", nil
       local s = rec.sent[c.l]
       if s and c.t - s <= R.DRIVER_S and c.t >= s then who = "driver"
+      elseif programmed and programmed(c.l) then who = "programmed"
       else
         local with, apart = false, false
         local function check(o)
-          if o ~= c and o.l ~= c.l and math.abs(o.t - c.t) <= R.SCENE_S then
+          if o ~= c and o.l ~= c.l and math.abs(o.t - c.t) <= R.SCENE_S and not (programmed and programmed(o.l)) then
             with = true
             if not same_room(rooms_of, c.l, o.l) then apart = true end
           end
