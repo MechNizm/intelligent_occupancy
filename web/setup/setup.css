@@ -189,3 +189,8 @@ div.f > span{color:var(--muted)}
 .tools{position:relative;z-index:6}
 .floors{position:relative;z-index:6}
 main > .top{position:relative;z-index:7}
+/* show / hide lights and sensors */
+.showhide{display:inline-flex;gap:6px;margin-right:6px}
+.showhide .btn{display:inline-flex;align-items:center;gap:6px}
+.showhide .btn[aria-pressed="false"]{opacity:.6}
+.hidden-note{position:absolute;right:12px;bottom:10px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px;pointer-events:none}

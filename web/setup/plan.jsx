@@ -28,7 +28,7 @@ export function removeCorner(edit, fp, roomId, i, notice) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, show = { lights: true, sensors: true } }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -339,12 +339,16 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         </g>;
       })}
 
-      {placed.filter(d => d.kind === "sensor").map(d => {
+      {show.sensors && placed.filter(d => d.kind === "sensor").map(d => {
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const selected = isSel("device", key);
         return <g key={key} className={"sensor" + (l.motion ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}>
           <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
-          {l.motion && <circle cx={d.x} cy={d.y} r={d.radius} className="pulse" strokeWidth={2 * px} />}
+          {/* the pulse spreads out from the sensor, only inside what it sees (a cone for a narrow sensor) */}
+          {l.motion && <>
+            <clipPath id={`cov-${d.id}`}><path d={coveragePath(d)} /></clipPath>
+            <g clipPath={`url(#cov-${d.id})`}><circle cx={d.x} cy={d.y} r={d.radius} className="pulse" strokeWidth={2 * px} /></g>
+          </>}
           <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
             <rect x={d.x - 8 * px} y={d.y - 8 * px} width={16 * px} height={16 * px} rx={4 * px} className="sensor-icon" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} />
             <path d={`M${d.x - 3 * px} ${d.y + 2 * px}a${4 * px} ${4 * px} 0 0 1 ${6 * px} 0M${d.x - 5 * px} ${d.y - 1 * px}a${7 * px} ${7 * px} 0 0 1 ${10 * px} 0`} className="sensor-waves" strokeWidth={1.4 * px} fill="none" />
@@ -360,7 +364,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         </g>;
       })}
 
-      {placed.filter(d => d.kind === "light").map(d => {
+      {show.lights && placed.filter(d => d.kind === "light").map(d => {
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const lvl = l.level || 0, selected = isSel("device", key);
         return <g key={key} className={"light" + (lvl > 0 ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}

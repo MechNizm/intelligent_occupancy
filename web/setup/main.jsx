@@ -330,6 +330,12 @@ function PlanSection(props) {
   useEffect(() => { if (sel) setSide("inspect"); }, [sel && sel.kind, sel && sel.id]);
   // the floorplan picture card: shown by itself on an empty floor (until closed), and again from Picture
   const [card, setCard] = useState({});
+  // lights and sensors can be hidden while drawing, so the plan isn't crowded (this page only, not saved)
+  const [show, setShow] = useState({ lights: true, sensors: true });
+  useEffect(() => {   // placing a light or sensor shows that kind again, so it doesn't vanish when it's dropped
+    if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: true })); }
+  }, [tool]);
+  const toggle = k => { setShow(x => ({ ...x, [k]: !x[k] })); if (sel && sel.kind === "device" && sel.id.startsWith(k === "lights" ? "light:" : "sensor:")) setSel(null); };
   const empty = !images[floor.id] && !fp.rooms.some(r => r.floor === floor.id);
   const showCard = tool === "select" && (card[floor.id] === "open" || (empty && card[floor.id] !== "closed"));
   return <div className="plan-section">
@@ -337,6 +343,14 @@ function PlanSection(props) {
       {fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => { setFloorId(f.id); setSel(null); }}>{f.name}</button>)}
       {fp.floors.length < 8 && <button type="button" className="add" onClick={addFloor} title="Add a floor">+ Floor</button>}
       <span className="grow" />
+      <div className="showhide" role="group" aria-label="Show on the plan">
+        <button type="button" className="btn small" aria-pressed={show.lights} onClick={() => toggle("lights")}
+          data-tip={show.lights ? "Hide the lights, to draw without them in the way" : "Show the lights again"}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill={show.lights ? "var(--lamp)" : "none"} stroke="var(--lamp)" strokeWidth="1.6" /></svg>Lights</button>
+        <button type="button" className="btn small" aria-pressed={show.sensors} onClick={() => toggle("sensors")}
+          data-tip={show.sensors ? "Hide the motion sensors and what they cover" : "Show the motion sensors again"}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2.5" fill={show.sensors ? "var(--motion)" : "none"} stroke="var(--motion)" strokeWidth="1.6" /></svg>Sensors</button>
+      </div>
       <button type="button" className="btn small" aria-pressed={showCard} data-tip="Add, change or remove this floor's floorplan picture, set its scale, or find the rooms in it."
         onClick={() => { setTool("select"); setCard(c => ({ ...c, [floor.id]: showCard ? "closed" : "open" })); }}>Picture</button>
       <button type="button" className="btn small" onClick={() => window.dispatchEvent(new CustomEvent("io-zoom", { detail: 1 / 1.25 }))} aria-label="Zoom out" data-tip="Zoom out (or the mouse wheel)">−</button>
@@ -352,7 +366,8 @@ function PlanSection(props) {
       <div className="plan-stage">
         <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
-          onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} />
+          onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} />
+        {(!show.lights || !show.sensors) && <div className="hidden-note">{!show.lights && !show.sensors ? "Lights and sensors hidden" : !show.lights ? "Lights hidden" : "Sensors hidden"}</div>}
         {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}
           go={(ev, after) => { setCard(c => ({ ...c, [floor.id]: "closed" })); setSel(null); setSide("inspect"); setTimeout(() => { if (ev) window.dispatchEvent(new Event(ev)); if (after) after(); }, 50); }}
           measure={() => { setCard(c => ({ ...c, [floor.id]: "closed" })); setTool("measure"); }} />}
