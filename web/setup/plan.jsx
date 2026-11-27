@@ -6,7 +6,7 @@ import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, 
 export const ROOM_COLORS = ["#6c8ebf", "#82b366", "#d79b00", "#b85450", "#9673a6", "#3d9c9c", "#c27ba0", "#8c8c3c"];
 export const devKey = d => `${d.kind}:${d.id}`;
 // an opening's width in metres: as set, or the usual for its type
-export const openingWidth = o => Number(o.width) > 0 ? Number(o.width) : o.type === "stairs" ? 1.0 : o.type === "arch" ? 1.2 : 0.9;
+export const openingWidth = o => Number(o.width) > 0 ? Number(o.width) : o.type === "stairs" ? 1.0 : o.type === "arch" ? 1.2 : o.type === "sliding" ? 1.6 : 0.9;
 
 // where a light belongs and what a sensor covers, after it moved or the rooms changed
 export function settleDevice(fp, d) {
@@ -333,7 +333,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const bold = 3.4 * px, thin = 2 * px;
         return <g key={o.id} className={"opening " + o.type + (isSel("opening", o.id) ? " sel" : "") + (incomplete ? " incomplete" : "")}
           transform={`translate(${o.x} ${o.y}) rotate(${deg})`} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "opening", id: o.id }); }}>
-          <title>{o.type === "stairs" ? "Stairs" : o.type === "arch" ? "Archway" : "Door"}</title>
+          <title>{o.type === "stairs" ? "Stairs" : o.type === "arch" ? "Archway" : o.type === "sliding" ? "Sliding door" : "Door"}</title>
           {/* the gap in the wall (paper colour over the room edges), and a wider invisible area to click */}
           <rect className="gap" x={-len / 2} y={-3 * px} width={len} height={6 * px} strokeWidth={0} />
           <rect className="hit" x={-len / 2 - 0.1} y={o.type === "door" ? Math.min(-t, side * len) - 0.05 : -0.25} width={len + 0.2} height={o.type === "door" ? len + t + 0.1 : 0.5} />
@@ -344,6 +344,19 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             <line className="leaf" x1={hx} y1={0} x2={hx} y2={side * len} strokeWidth={bold} strokeLinecap="round" />
             <path className="swing" d={`M${hx} ${side * len}A${len} ${len} 0 0 ${(hinge > 0) === (side > 0) ? 1 : 0} ${fx} 0`} fill="none" strokeWidth={thin} />
           </>}
+          {o.type === "sliding" && (() => {
+            // two panels in the wall, one each side of its line, overlapping in the middle; the moving one (Swap side
+            // picks it) has an arrow the way it slides open, over the fixed one
+            const h = hinge, pt = Math.max(0.035, 2.5 * px), th = Math.max(0.04, 3 * px), lap = Math.min(0.1, len * 0.08);
+            const fixed = [Math.min(h * len / 2, -h * lap), Math.max(h * len / 2, -h * lap)];
+            const moving = [Math.min(-h * len / 2, h * lap), Math.max(-h * len / 2, h * lap)];
+            const ay = side * (pt + th + Math.max(0.08, 6 * px)), a0 = -h * len * 0.32, a1 = h * len * 0.02;
+            return <g className="slide">
+              <rect className="panel" x={fixed[0]} y={-side * (pt + th)} width={fixed[1] - fixed[0]} height={th} strokeWidth={thin} />
+              <rect className="panel moving" x={moving[0]} y={side * pt} width={moving[1] - moving[0]} height={th} strokeWidth={thin} />
+              <path className="swing" d={`M${a0} ${ay}H${a1}m${-h * Math.max(0.08, 6 * px)} ${-Math.max(0.05, 4 * px)}l${h * Math.max(0.08, 6 * px)} ${Math.max(0.05, 4 * px)}l${-h * Math.max(0.08, 6 * px)} ${Math.max(0.05, 4 * px)}`} fill="none" strokeWidth={thin} strokeLinecap="round" strokeLinejoin="round" />
+            </g>;
+          })()}
           {o.type === "arch" && <g className="jambs" strokeWidth={thin} strokeDasharray={`${6 * px} ${4 * px}`}>
             <line x1={-len / 2} x2={len / 2} y1={-t} y2={-t} /><line x1={-len / 2} x2={len / 2} y1={t} y2={t} /></g>}
           {o.type === "stairs" && <g className="treads" strokeWidth={thin}>

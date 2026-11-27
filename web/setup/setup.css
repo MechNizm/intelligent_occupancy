@@ -204,3 +204,6 @@ main > .top{position:relative;z-index:7}
 .contact-link{stroke:var(--warn);stroke-opacity:.8;pointer-events:none}
 .state.contact{border-radius:3px;border-color:var(--warn)}
 .state.contact.on{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.opening .slide .panel{fill:var(--planbg);stroke:var(--fg)}
+.opening .slide .panel.moving{fill:color-mix(in srgb,var(--fg) 18%,var(--planbg))}
+.opening.sel .slide .panel{stroke:var(--accent)}

@@ -10,7 +10,7 @@
                    via = <room id: no sensor of its own, watched through that neighbouring room's sensor> } ],
   Rooms whose edges meet (no gap between them) are one open-plan space and are joined with no door; a gap between
   two rooms' edges is a wall, and needs a door, archway or stairs to join them.
-    openings = [ { id, type = door|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
+    openings = [ { id, type = door|sliding|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
     scenes   = [ { agent = <Advanced Lighting agent id>, id = <scene id>, name, room, shared = [ids] } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
                    light_type = dimmer|switch|colour, radius, cone, dir, covers = [ids], covers_auto, invert } ],
@@ -25,7 +25,7 @@ local F = {}
 
 F.LIMITS = { floors = 8, rooms = 250, points = 64, openings = 600, devices = 600, scenes = 400, name = 40 }
 F.ROOM_TYPES = { bedroom = true, bathroom = true, hall = true, kitchen = true, living = true, outside = true, other = true }
-F.OPENING_TYPES = { door = true, arch = true, stairs = true }
+F.OPENING_TYPES = { door = true, sliding = true, arch = true, stairs = true }
 F.LIGHT_TYPES = { dimmer = true, switch = true, colour = true }
 
 function F.empty()
