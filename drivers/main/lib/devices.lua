@@ -24,6 +24,8 @@ D.C4I = {
 D.VARS = {
   light = { level = { names = { "LIGHT_LEVEL", "Brightness Percent", "LEVEL" }, id = 1001 },
             state = { names = { "LIGHT_STATE", "STATE" }, id = 1000 } },
+  -- Control4 motion sensors (contact proxies) report STATE 1 while clear and 0 on motion (seen on a controller,
+  -- 0.3.8); Invert on a sensor swaps them for one that reports the other way
   sensor = { state = { names = { "STATE", "MOTION", "SENSOR_STATE" }, id = 1000 } },
   -- SDK CHECK: STATE is 1 while the contact is closed (the door shut), 0 when it opens; Invert swaps them
   contact = { state = { names = { "STATE", "CONTACT_STATE" }, id = 1000 } },
@@ -134,7 +136,7 @@ function D.apply(st, d, role, value, t, invert)
     l.raw = tostring(value)
     l.open = not closed
   else
-    local m = truthy(value)
+    local m = not truthy(value)   -- STATE 0 (open) = motion
     if invert then m = not m end
     l.raw = tostring(value)
     l.motion = m

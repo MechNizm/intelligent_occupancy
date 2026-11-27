@@ -31,7 +31,7 @@ T.eq(mock.props_updated["Setup Checks"], "1 problem to fix before Record", "empt
 
 -- live changes, and the page's key
 local key = s.live_key
-mock.set_var(301, 1000, "1")
+mock.set_var(301, 1000, "0")   -- 0 = motion
 local _, l = mock.api("GET", "/api/live?key=" .. key)
 T.ok(not l.same, "changed")
 T.eq(l.live["301"].motion, true, "motion now")
@@ -87,10 +87,10 @@ T.eq(st7, 400, "no floors refused"); T.ok(r7.error:find("at least one floor", 1,
 plan = s6.floorplan
 plan.devices[5].invert = true
 mock.api("PUT", "/api/floorplan", { floorplan = plan, base_rev = 3 })
-mock.set_var(301, 1000, "0")
+mock.set_var(301, 1000, "1")
 local _, l5 = mock.api("GET", "/api/live")
-T.eq(l5.live["301"].motion, true, "inverted sensor: 0 is motion")
-T.eq(l5.live["301"].raw, "0", "raw value kept for the page")
+T.eq(l5.live["301"].motion, true, "inverted sensor: 1 is motion")
+T.eq(l5.live["301"].raw, "1", "raw value kept for the page")
 
 -- background picture
 local pic = "data:image/png;base64," .. string.rep("iVBORw0KGgo", 800)
@@ -136,7 +136,7 @@ T.eq(nav("PUT", "/api/floorplan", { floorplan = X.plan(), force = true }).status
 T.eq(nav("GET", "/api/backup").status, 403, "or read a backup")
 
 -- Composer property: add a sensor that GetDevices doesn't list
-mock.devices[399] = { c4i = "other.c4i", name = "Porch PIR", vars = { [1000] = { name = "STATE", value = "1" } } }
+mock.devices[399] = { c4i = "other.c4i", name = "Porch PIR", vars = { [1000] = { name = "STATE", value = "0" } } }
 Properties["Motion Sensors"] = "399"
 OnPropertyChanged("Motion Sensors")
 local _, s8 = mock.api("GET", "/api/state")

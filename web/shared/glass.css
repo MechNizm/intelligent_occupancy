@@ -3,7 +3,7 @@
    buttons, the selected choice as a bright pill. Light mode is the same glass, frosted white. */
 html[data-look]{--glass:rgba(255,255,255,.055);--glass2:rgba(255,255,255,.09);--edge:rgba(255,255,255,.13);--blur:22px;
   --line:rgba(255,255,255,.12);--panel:rgba(255,255,255,.055);--panel2:rgba(255,255,255,.08);--fg:#f4f6f8;--muted:rgba(235,240,245,.62);color-scheme:dark}
-html[data-look="night"]{--bg:#06080d;--glow1:rgba(240,140,70,.30);--glow2:rgba(80,140,170,.26);--glow3:rgba(120,90,200,.14);--accent:#9cc7dc;--lamp:#f2a35c;--motion:#8fd0e0;--planbg:#0b0f16}
+html[data-look="night"]{--bg:#06080d;--glow1:rgba(240,140,70,.30);--glow2:rgba(80,140,170,.26);--glow3:rgba(120,90,200,.14);--accent:#9cc7dc;--lamp:#f2a35c;--motion:#8fd0e0;--motion-on:#ffc28f;--planbg:#0b0f16}
 
 html[data-look] body{background-color:var(--bg);background-attachment:fixed;
   background-image:radial-gradient(1250px 870px at 10% 4%,color-mix(in srgb,var(--glow1) 100%,transparent) 0%,color-mix(in srgb,var(--glow1) 78%,transparent) 18%,color-mix(in srgb,var(--glow1) 50%,transparent) 35%,color-mix(in srgb,var(--glow1) 24%,transparent) 50%,color-mix(in srgb,var(--glow1) 8%,transparent) 62%,color-mix(in srgb,var(--glow1) 0%,transparent) 70%),
@@ -62,7 +62,7 @@ html[data-look] .plan-wrap{background:rgba(0,0,0,.18)}
 /* light mode: frosted white over a pale, softly lit background */
 html[data-look][data-theme="light"]{--bg:#e8edf2;--glow1:rgba(255,170,110,.38);--glow2:rgba(110,180,210,.34);--glow3:rgba(160,140,230,.18);
   --glass:rgba(255,255,255,.55);--glass2:rgba(255,255,255,.7);--edge:rgba(255,255,255,.85);--line:rgba(20,40,60,.12);
-  --panel:rgba(255,255,255,.6);--panel2:rgba(255,255,255,.75);--fg:#13212a;--muted:#566872;--accent:#1d6fbf;--lamp:#e08a1e;--motion:#0f9c90;--planbg:#f3f6f8;color-scheme:light}
+  --panel:rgba(255,255,255,.6);--panel2:rgba(255,255,255,.75);--fg:#13212a;--muted:#566872;--accent:#1d6fbf;--lamp:#e08a1e;--motion:#0f9c90;--motion-on:#ea8a35;--planbg:#f3f6f8;color-scheme:light}
 html[data-look][data-theme="light"] .card,html[data-look][data-theme="light"] .nav,html[data-look][data-theme="light"] .top,html[data-look][data-theme="light"] .side,
 html[data-look][data-theme="light"] .tools,html[data-look][data-theme="light"] .empty-start,html[data-look][data-theme="light"] .sheet .box,
 html[data-look][data-theme="light"] .plan-hint,html[data-look][data-theme="light"] .floors{box-shadow:0 10px 30px rgba(30,50,70,.10),inset 0 1px 0 rgba(255,255,255,.7);outline:1px solid rgba(20,40,60,.06)}

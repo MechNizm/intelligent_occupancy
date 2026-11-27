@@ -1,7 +1,7 @@
 /* Setup page. Tokens from ../shared/ui.css, plus the plan's own colours. */
-:root{ --accent:#58abf5; --lamp:#ffc24a; --motion:#4fd1c5; --planbg:#23272b; --gridc:rgba(255,255,255,.05); --gridm:rgba(255,255,255,.11); }
-:root[data-theme="light"]{ --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); }
-@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); } }
+:root{ --accent:#58abf5; --lamp:#ffc24a; --motion:#4fd1c5; --motion-on:#ffb36e; --planbg:#23272b; --gridc:rgba(255,255,255,.05); --gridm:rgba(255,255,255,.11); }
+:root[data-theme="light"]{ --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); }
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); } }
 body{overflow:hidden}
 .app{display:grid;grid-template-columns:188px minmax(0,1fr);height:100vh}
 .nav{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -60,12 +60,12 @@ button.pill{cursor:pointer}
 .opening.sel .hit{fill:color-mix(in srgb,var(--accent) 7%,transparent)}
 .opening.incomplete .treads rect,.opening.incomplete .treads line{stroke:var(--crit)}
 .coverage{fill:var(--motion);fill-opacity:.06;stroke:var(--motion);stroke-opacity:.55;pointer-events:none}
-.sensor.motion .coverage{fill-opacity:.2;stroke-opacity:.9}
+.sensor.motion .coverage{fill:var(--motion-on);stroke:var(--motion-on);fill-opacity:.18;stroke-opacity:.9}
 .sensor.sel .coverage{stroke-opacity:1}
-.pulse{fill:none;stroke:var(--motion);pointer-events:none;transform-box:fill-box;transform-origin:center;animation:pulse 1.4s ease-out infinite}
+.pulse{fill:none;stroke:var(--motion-on);pointer-events:none;transform-box:fill-box;transform-origin:center;animation:pulse 1.4s ease-out infinite}
 @keyframes pulse{from{opacity:.9;transform:scale(.15)}to{opacity:0;transform:scale(1)}}
 .sensor-icon{fill:var(--panel);stroke:var(--motion);cursor:move}
-.sensor.motion .sensor-icon{fill:var(--motion)}
+.sensor.motion .sensor-icon{fill:var(--motion-on);stroke:var(--motion-on)}
 .sensor-waves{stroke:var(--motion);pointer-events:none}
 .sensor.motion .sensor-waves{stroke:var(--planbg)}
 .light{cursor:move}
@@ -106,7 +106,7 @@ button.pill{cursor:pointer}
 .state{width:12px;height:12px;flex:none;border-radius:50%;border:2px solid var(--lamp)}
 .state.sensor{border-radius:3px;border-color:var(--motion)}
 .state.light.on{background:var(--lamp);box-shadow:0 0 8px var(--lamp)}
-.state.sensor.on{background:var(--motion);box-shadow:0 0 8px var(--motion)}
+.state.sensor.on{background:var(--motion-on);border-color:var(--motion-on);box-shadow:0 0 8px var(--motion-on)}
 .livebox{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel2);border-radius:10px;padding:10px 12px;font-size:14px}
 .devname{margin:0;display:grid;gap:2px}
 .devname small{font-size:12px}
@@ -134,7 +134,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .table-card td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
 .table-card td input[type=text]{min-height:34px;padding:4px 8px;width:180px}
 .table-card td select{min-height:34px;padding:4px 8px}
-.motion-word{color:var(--motion)}
+.motion-word{color:var(--motion-on)}
 .verdict{display:grid;gap:4px;font-size:16px}
 .verdict.ok{border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}
 .verdict.ok b{color:var(--ok)}

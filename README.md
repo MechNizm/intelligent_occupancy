@@ -8,6 +8,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 
 ## Contact sensors (0.3.6)
 
+- Motion sensors: STATE 0 (open) = motion, 1 = clear (Invert swaps); shown light orange on the plan while they see motion.
 - `contactsingle_contactswitch_c4.c4i` found in the project or chosen in the Contact Sensors property; STATE watched (1 closed, 0 open; Invert swaps).
 - On a door: opening it moves the person to the other side, and a sensorless room behind it is watched through it. In a room: opening counts like motion there. Logged as `{ c, o }` events.
 

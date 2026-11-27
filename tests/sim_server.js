@@ -86,5 +86,5 @@ const steps = [
 let i = 0;
 if (!process.env.STILL) setInterval(() => {
   const [k, id, v] = steps[i++ % steps.length];
-  run(`mock.set_var(${id}, ${k === "s" ? 1000 : 1001}, "${v}")`);
+  run(`mock.set_var(${id}, ${k === "s" ? 1000 : 1001}, "${k === "s" ? (v ? 0 : 1) : v}")`);   // a sensor's STATE: 0 = motion
 }, 2500);

@@ -66,9 +66,9 @@ function mock.add_light(id, name, room, level)
   mock.devices[id] = { c4i = "light_v2.c4i", name = name, room = room,
     vars = { [1000] = { name = "LIGHT_STATE", value = (level or 0) > 0 and "1" or "0" }, [1001] = { name = "LIGHT_LEVEL", value = tostring(level or 0) } } }
 end
-function mock.add_sensor(id, name, room, state)
+function mock.add_sensor(id, name, room, state)   -- STATE "1" clear, "0" motion, as Control4's motion sensors
   mock.devices[id] = { c4i = "contactsingle_motionsensor_c4.c4i", name = name, room = room,
-    vars = { [1000] = { name = "STATE", value = state or "0" } } }
+    vars = { [1000] = { name = "STATE", value = state or "1" } } }
 end
 -- a contact sensor (door reed): STATE 1 while closed, 0 while open
 function mock.add_contact(id, name, room, state)

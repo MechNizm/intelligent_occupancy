@@ -5,9 +5,9 @@ function X.project(mock)
   mock.add_light(202, "Kitchen Downlights", "Kitchen", 60)
   mock.add_light(203, "Living Lamp", "Living Room", 0)
   mock.add_light(204, "Landing Light", "Landing", 0)
-  mock.add_sensor(301, "Hall Motion", "Hall", "0")
-  mock.add_sensor(302, "Kitchen Motion", "Kitchen", "0")
-  mock.add_sensor(303, "Landing Motion", "Landing", "0")
+  mock.add_sensor(301, "Hall Motion", "Hall", "1")      -- STATE 1: clear (0 is motion)
+  mock.add_sensor(302, "Kitchen Motion", "Kitchen", "1")
+  mock.add_sensor(303, "Landing Motion", "Landing", "1")
 end
 local function rect(x, y, w, h) return { { x, y }, { x + w, y }, { x + w, y + h }, { x, y + h } } end
 function X.plan()
@@ -46,7 +46,7 @@ function X.mornings(mock, days)
     if t > mock.clock then mock.jump(t - mock.clock) end
   end
   local function wait(s) mock.jump(s); S._internal.learn_tick() end
-  local function motion(id) mock.set_var(id, 1000, "1"); wait(4); mock.set_var(id, 1000, "0") end
+  local function motion(id) mock.set_var(id, 1000, "0"); wait(4); mock.set_var(id, 1000, "1") end   -- 0 = motion, 1 = clear
   local function light(id, lvl) mock.set_var(id, 1001, tostring(lvl)); mock.advance(3) end
   local function next_day() local d = os.date("*t", mock.clock); mock.jump(os.time({ year = d.year, month = d.month, day = d.day + 1, hour = 6 }) - mock.clock); S._internal.learn_tick() end
   for day = 1, days do
