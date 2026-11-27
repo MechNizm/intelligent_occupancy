@@ -425,8 +425,7 @@ function PictureCard({ floor, image, close, go, measure }) {
 function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel, floor, setFloorId, now }) {
   const placed = new Map(fp.devices.map(d => [devKey(d), d]));
   const [show, setShow] = useState("unplaced");
-  const active = d => { const l = live[d.id] || {}; return d.kind === "light" ? (l.level || 0) > 0 : !!l.motion; };
-  const list = Object.values(devices).filter(d => show === "all" || (show === "active" ? active(d) : !placed.has(devKey(d))));
+  const list = Object.values(devices).filter(d => show === "all" || (show === "placed" ? placed.has(devKey(d)) : !placed.has(devKey(d))));
   const group = kind => list.filter(d => d.kind === kind);
   const item = d => {
     const key = devKey(d), p = placed.get(key), l = live[d.id] || {};
@@ -442,14 +441,14 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
   return <div className="palette">
     <div className="seg small" role="group" aria-label="Which devices">
       <button type="button" aria-pressed={show === "unplaced"} onClick={() => setShow("unplaced")}>Not placed</button>
-      <button type="button" aria-pressed={show === "active"} onClick={() => setShow("active")} data-tip="Lights that are on and sensors seeing motion now: switch one on, or walk past one, to find it">Active</button>
+      <button type="button" aria-pressed={show === "placed"} onClick={() => setShow("placed")} data-tip="The lights and sensors already on the plan: Show finds one on its floor">Placed</button>
       <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>All</button>
     </div>
-    <p className="hint">{show === "active" ? "Only lights that are on and sensors seeing motion right now. Switch a light on or walk past a sensor to find it here." : "Drag a device onto the plan, or press Place and click where it is."}</p>
+    <p className="hint">{show === "placed" ? "The lights and sensors already on the plan. Show takes you to one." : "Drag a device onto the plan, or press Place and click where it is."}</p>
     {[["light", "Lights"], ["sensor", "Motion sensors"]].map(([kind, label]) => <section key={kind}>
       <h3>{label} <span className="muted num">{counts[kind].filter(d => placed.has(devKey(d))).length} of {counts[kind].length} placed</span></h3>
       {group(kind).length ? <ul className="devs">{group(kind).map(item)}</ul>
-        : <p className="muted small-note">{show === "active" ? (kind === "light" ? "No lights on." : "No motion right now.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
+        : <p className="muted small-note">{show === "placed" ? (kind === "light" ? "No lights placed yet." : "No motion sensors placed yet.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
     </section>)}
   </div>;
 }

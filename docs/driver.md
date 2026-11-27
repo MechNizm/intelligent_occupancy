@@ -23,7 +23,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 
 | Page | What it's for |
 | --- | --- |
-| Floorplan | Draw floors, rooms, openings; place lights and sensors; see them live. Hover over a tool to see what it does. **Names**, **Doors**, **Lights** and **Sensors** above the plan hide or show them, to draw without them in the way. The Devices list's **Active** choice shows only the lights that are on and the sensors seeing motion, to find one by switching it on. To remove a room's corner, double-click it, or click it and press Delete (or Remove corner on the right). Ctrl+Z undoes, Ctrl+S saves. |
+| Floorplan | Draw floors, rooms, openings; place lights and sensors; see them live. Hover over a tool to see what it does. **Names**, **Doors**, **Lights** and **Sensors** above the plan hide or show them, to draw without them in the way. The Devices list shows the devices **Not placed** yet, the ones **Placed** on the plan, or **All**. To remove a room's corner, double-click it, or click it and press Delete (or Remove corner on the right). Ctrl+Z undoes, Ctrl+S saves. |
 | Rooms | Every room with its lights, sensors and openings. Manual only and Not connected are set here or on the plan. |
 | Devices | What the driver found, the variables it watches, and where each device is on the plan. |
 | Scenes | Advanced Lighting scenes: find, listen for or import them, give each a room, and test them. |
