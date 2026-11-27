@@ -49,7 +49,7 @@ const wide = r.openings.find(o => o.width > 1.4);
 ok(wide && Math.abs(wide.width - 1.8) < 0.3, "the archway is about 1.8 m wide");
 ok(r.openings.filter(o => o.width < 1.2).length === 2, "two door-sized gaps");
 const hall = boxes.find(b => near(b, [0, 0, 5, 8])), kit = boxes.find(b => near(b, [5, 0, 12, 4]));
-ok(Math.abs(hall[2] - kit[0]) < 0.15, "hall and kitchen meet at the wall");
+ok(kit[0] - hall[2] > 0.08 && kit[0] - hall[2] < 0.3, "hall and kitchen stop at the wall's faces, leaving the wall as a gap: " + (kit[0] - hall[2]).toFixed(2));
 
 // a 1 m wide corridor between two rooms survives the default (0.8 m)
 const cor = plan(({ box, clear }) => {

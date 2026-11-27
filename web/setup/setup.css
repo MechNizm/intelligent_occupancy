@@ -194,3 +194,4 @@ main > .top{position:relative;z-index:7}
 .showhide .btn{display:inline-flex;align-items:center;gap:6px}
 .showhide .btn[aria-pressed="false"]{opacity:.6}
 .hidden-note{position:absolute;right:12px;bottom:10px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px;pointer-events:none}
+.openplan{stroke:var(--fg);stroke-opacity:.55;pointer-events:none}

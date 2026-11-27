@@ -158,3 +158,32 @@ export function tidy(pts) {
   }
   return out;
 }
+
+// Rooms whose edges meet are open plan (no wall between them); a gap between two rooms' edges is a wall.
+// The same rule as lib/floorplan.lua F.open_pairs. Returns [{ a, b, edge: [[x, y], [x, y]] }] (the shared stretch).
+export const TOUCH = 0.03, TOUCH_MIN = 0.3;
+function sharedStretch(a, b, c, d) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+  if (len < TOUCH_MIN) return null;
+  const ux = dx / len, uy = dy / len;
+  const off = p => Math.abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux);
+  if (off(c) > TOUCH || off(d) > TOUCH) return null;
+  const t1 = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy, t2 = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy;
+  const lo = Math.max(0, Math.min(t1, t2)), hi = Math.min(len, Math.max(t1, t2));
+  if (hi - lo < TOUCH_MIN) return null;
+  return [[a[0] + ux * lo, a[1] + uy * lo], [a[0] + ux * hi, a[1] + uy * hi]];
+}
+export function openPlanPairs(rooms) {
+  const out = [];
+  for (let i = 0; i < rooms.length; i++) for (let j = i + 1; j < rooms.length; j++) {
+    const A = rooms[i], B = rooms[j];
+    if (A.floor !== B.floor) continue;
+    const edges = [];
+    for (let k = 0; k < A.points.length; k++) for (let m = 0; m < B.points.length; m++) {
+      const e = sharedStretch(A.points[k], A.points[(k + 1) % A.points.length], B.points[m], B.points[(m + 1) % B.points.length]);
+      if (e) edges.push(e);
+    }
+    if (edges.length) out.push({ a: A.id, b: B.id, edges });
+  }
+  return out;
+}

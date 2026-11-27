@@ -6,9 +6,9 @@ html[data-look]{--glass:rgba(255,255,255,.055);--glass2:rgba(255,255,255,.09);--
 html[data-look="night"]{--bg:#06080d;--glow1:rgba(240,140,70,.30);--glow2:rgba(80,140,170,.26);--glow3:rgba(120,90,200,.14);--accent:#9cc7dc;--lamp:#f2a35c;--motion:#8fd0e0;--planbg:#0b0f16}
 
 html[data-look] body{background-color:var(--bg);background-attachment:fixed;
-  background-image:radial-gradient(1100px 760px at 10% 4%,var(--glow1),transparent 62%),
-    radial-gradient(1000px 760px at 92% 28%,var(--glow2),transparent 64%),
-    radial-gradient(900px 640px at 45% 108%,var(--glow3),transparent 66%);font-feature-settings:"tnum"}
+  background-image:radial-gradient(1250px 870px at 10% 4%,color-mix(in srgb,var(--glow1) 100%,transparent) 0%,color-mix(in srgb,var(--glow1) 78%,transparent) 18%,color-mix(in srgb,var(--glow1) 50%,transparent) 35%,color-mix(in srgb,var(--glow1) 24%,transparent) 50%,color-mix(in srgb,var(--glow1) 8%,transparent) 62%,color-mix(in srgb,var(--glow1) 0%,transparent) 70%),
+    radial-gradient(1150px 870px at 92% 28%,color-mix(in srgb,var(--glow2) 100%,transparent) 0%,color-mix(in srgb,var(--glow2) 78%,transparent) 18%,color-mix(in srgb,var(--glow2) 50%,transparent) 36%,color-mix(in srgb,var(--glow2) 24%,transparent) 52%,color-mix(in srgb,var(--glow2) 8%,transparent) 63%,color-mix(in srgb,var(--glow2) 0%,transparent) 72%),
+    radial-gradient(1030px 740px at 45% 108%,color-mix(in srgb,var(--glow3) 100%,transparent) 0%,color-mix(in srgb,var(--glow3) 78%,transparent) 18%,color-mix(in srgb,var(--glow3) 50%,transparent) 37%,color-mix(in srgb,var(--glow3) 24%,transparent) 53%,color-mix(in srgb,var(--glow3) 8%,transparent) 65%,color-mix(in srgb,var(--glow3) 0%,transparent) 74%);font-feature-settings:"tnum"}
 /* frosted surfaces */
 html[data-look] .card,html[data-look] .nav,html[data-look] .top,html[data-look] .side,html[data-look] .tools,html[data-look] .empty-start,
 html[data-look] .sheet .box,html[data-look] .plan-hint,html[data-look] .floors{background:var(--glass);border:1px solid var(--edge);

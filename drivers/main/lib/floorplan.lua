@@ -6,7 +6,10 @@
   floorplan = {
     version = 1, rev = <n, +1 each save>, grid = 0.25,
     floors   = [ { id, name, w, h, image = { on, opacity, x, y, w, h } } ],
-    rooms    = [ { id, floor, name, type, color, points = [[x,y],...], manual_only, island_ok } ],
+    rooms    = [ { id, floor, name, type, color, points = [[x,y],...], manual_only, island_ok,
+                   via = <room id: no sensor of its own, watched through that neighbouring room's sensor> } ],
+  Rooms whose edges meet (no gap between them) are one open-plan space and are joined with no door; a gap between
+  two rooms' edges is a wall, and needs a door, archway or stairs to join them.
     openings = [ { id, type = door|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
     scenes   = [ { agent = <Advanced Lighting agent id>, id = <scene id>, name, room, shared = [ids] } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
@@ -82,7 +85,8 @@ function F.clean(raw)
         local color = tostring(r.color or "")
         fp.rooms[#fp.rooms + 1] = { id = id, floor = tostring(r.floor), name = name_of(r.name, "Room"),
           type = F.ROOM_TYPES[r.type] and r.type or "other", color = color:match("^#%x%x%x%x%x%x$") and color or "#6c8ebf",
-          points = pts, manual_only = r.manual_only == true, island_ok = r.island_ok == true }
+          points = pts, manual_only = r.manual_only == true, island_ok = r.island_ok == true,
+          via = id_of(r.via) or J.null }
         rooms[id] = fp.rooms[#fp.rooms]
       end
     end
@@ -101,6 +105,7 @@ function F.clean(raw)
       seen[id] = true
     end
   end
+  for _, r in ipairs(fp.rooms) do if r.via ~= J.null and (not rooms[r.via] or r.via == r.id) then r.via = J.null end end
   local devs = {}
   local function room_list(t)
     local out = J.array({})
@@ -145,7 +150,53 @@ function F.clean(raw)
   return fp
 end
 
---- Rooms joined by openings, across floors (stairs). Returns { [roomId] = { [otherId] = true } }
+F.TOUCH = 0.03      -- m: edges this close are the same line (rooms drawn against each other)
+F.TOUCH_MIN = 0.3   -- m: and they share at least this much of it
+
+-- do edges a-b and c-d lie on one line, sharing at least TOUCH_MIN of it?
+local function shared(a, b, c, d)
+  local dx, dy = b[1] - a[1], b[2] - a[2]
+  local len = math.sqrt(dx * dx + dy * dy)
+  if len < F.TOUCH_MIN then return false end
+  local ux, uy = dx / len, dy / len
+  local function off(p) return math.abs((p[1] - a[1]) * uy - (p[2] - a[2]) * ux) end
+  if off(c) > F.TOUCH or off(d) > F.TOUCH then return false end
+  local t1, t2 = (c[1] - a[1]) * ux + (c[2] - a[2]) * uy, (d[1] - a[1]) * ux + (d[2] - a[2]) * uy
+  local lo, hi = math.max(0, math.min(t1, t2)), math.min(len, math.max(t1, t2))
+  return hi - lo >= F.TOUCH_MIN
+end
+local function bbox(pts)
+  local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+  for _, p in ipairs(pts) do x0 = math.min(x0, p[1]); y0 = math.min(y0, p[2]); x1 = math.max(x1, p[1]); y1 = math.max(y1, p[2]) end
+  return x0, y0, x1, y1
+end
+
+--- Rooms on the same floor whose edges meet: open plan. Returns a list of { a, b } room id pairs.
+function F.open_pairs(fp)
+  local out, rs = {}, fp.rooms
+  local boxes = {}
+  for i, r in ipairs(rs) do boxes[i] = { bbox(r.points) } end
+  for i = 1, #rs do
+    for j = i + 1, #rs do
+      local a, b = rs[i], rs[j]
+      local A, Bx = boxes[i], boxes[j]
+      if a.floor == b.floor and A[1] <= Bx[3] + F.TOUCH and Bx[1] <= A[3] + F.TOUCH and A[2] <= Bx[4] + F.TOUCH and Bx[2] <= A[4] + F.TOUCH then
+        local found = false
+        for k = 1, #a.points do
+          local p, q = a.points[k], a.points[k % #a.points + 1]
+          for m = 1, #b.points do
+            if shared(p, q, b.points[m], b.points[m % #b.points + 1]) then found = true; break end
+          end
+          if found then break end
+        end
+        if found then out[#out + 1] = { a.id, b.id } end
+      end
+    end
+  end
+  return out
+end
+
+--- Rooms joined by openings (stairs across floors) or open plan. Returns { [roomId] = { [otherId] = true } }
 function F.graph(fp)
   local g = {}
   for _, r in ipairs(fp.rooms) do g[r.id] = {} end
@@ -153,6 +204,7 @@ function F.graph(fp)
     local a, b = o.rooms[1], o.rooms[2]
     if g[a] and g[b] then g[a][b] = true; g[b][a] = true end
   end
+  for _, pr in ipairs(F.open_pairs(fp)) do g[pr[1]][pr[2]] = true; g[pr[2]][pr[1]] = true end
   return g
 end
 
@@ -196,6 +248,7 @@ function F.checks(fp, known, live)
   if #fp.rooms == 0 then add(blocks, "Draw at least one room.") end
   local lights_in, covered, opened = {}, {}, {}
   for _, o in ipairs(fp.openings) do opened[o.rooms[1]] = true; opened[o.rooms[2]] = true end
+  for _, pr in ipairs(F.open_pairs(fp)) do opened[pr[1]] = true; opened[pr[2]] = true end
   local placed_lights, placed_sensors = 0, 0
   for _, d in ipairs(fp.devices) do
     local k = known[d.id]
@@ -220,9 +273,21 @@ function F.checks(fp, known, live)
     if x.room and x.room ~= J.null then lights_in[x.room] = true end
     for _, r in ipairs(x.shared or {}) do lights_in[r] = true end
   end
+  local g = F.graph(fp)
+  local name_of_room = {}
+  for _, r in ipairs(fp.rooms) do name_of_room[r.id] = r.name end
   for _, r in ipairs(fp.rooms) do
+    local via = r.via ~= J.null and r.via or nil
     if lights_in[r.id] and not covered[r.id] and not r.manual_only then
-      add(blocks, r.name .. " has lights but no motion sensor covering it. Add a sensor, or mark the room Manual only.", { room = r.id })
+      if via and covered[via] and g[r.id][via] then
+        -- fine: watched through the neighbouring room's sensor
+      elseif via and not g[r.id][via] then
+        add(blocks, r.name .. " is watched through " .. (name_of_room[via] or "?") .. ", but no door or opening joins them. Add one, or choose another room.", { room = r.id })
+      elseif via then
+        add(blocks, r.name .. " is watched through " .. (name_of_room[via] or "?") .. ", which has no motion sensor either.", { room = r.id })
+      else
+        add(blocks, r.name .. " has lights but no motion sensor covering it. Add a sensor, choose a neighbouring room it's watched through, or mark it Manual only.", { room = r.id })
+      end
     end
   end
   local groups = F.groups(fp)

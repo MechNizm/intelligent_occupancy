@@ -12,7 +12,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
     - **From a picture:** press **Add a floorplan picture** on the card an empty floor shows (or Add picture on the Floor panel). **Draw it myself** closes the card; the **Picture** button above the plan opens it again to replace, rescale or remove the picture, or find the rooms again. Use **Set the scale**: click both ends of a wall you know the length of (or drag from one end to the other) and type its length. Then press **Find rooms**: the driver traces the rooms and doorways in the picture and adds them as ordinary rooms, which you then name, reshape or delete. Undo takes them all away again.
     - **By hand:** **Room** drags out a rectangle, **Room shape** places corners one click at a time.
     - Name each room and choose its type. **Split room** (on a selected room) cuts a room in two along a line and puts an archway between the halves, for an open-plan area or an archway the picture joined up.
-4. Add the doors, archways and stairs between rooms with **Door or stairs**: click on the wall between two rooms. A click on a room's edge with no room beside it makes stairs; choose the room they lead to on the right. Doors are drawn as on a plan (jambs, the open leaf and its swing); set each one's width, and use **Flip swing** and **Swap hinge** to match the real door.
+4. Rooms drawn against each other (their edges meet) are **open plan**: joined, with no wall, shown by a dotted line. A gap between two rooms' edges is a wall: add the doors, archways and stairs through it with **Door or stairs**: click on the wall between two rooms. A click on a room's edge with no room beside it makes stairs; choose the room they lead to on the right. Doors are drawn as on a plan (jambs, the open leaf and its swing); set each one's width, and use **Flip swing** and **Swap hinge** to match the real door.
 5. Drag each light and motion sensor from the **Devices** list onto the plan, or press **Place** and click where it is. Set each sensor's range (and its field of view, if it only looks one way); the rooms it covers are worked out from that.
 6. Walk around the home. Each sensor lights up on the plan when it sees you, and lights glow at their level.
 7. Press **Save**. The **Checks** page says when the plan is ready for Record mode.
@@ -23,7 +23,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 
 | Page | What it's for |
 | --- | --- |
-| Floorplan | Draw floors, rooms, openings; place lights and sensors; see them live. Hover over a tool to see what it does. **Lights** and **Sensors** above the plan hide or show them, to draw without them in the way. To remove a room's corner, double-click it, or click it and press Delete (or Remove corner on the right). Ctrl+Z undoes, Ctrl+S saves. |
+| Floorplan | Draw floors, rooms, openings; place lights and sensors; see them live. Hover over a tool to see what it does. **Names**, **Doors**, **Lights** and **Sensors** above the plan hide or show them, to draw without them in the way. The Devices list's **Active** choice shows only the lights that are on and the sensors seeing motion, to find one by switching it on. To remove a room's corner, double-click it, or click it and press Delete (or Remove corner on the right). Ctrl+Z undoes, Ctrl+S saves. |
 | Rooms | Every room with its lights, sensors and openings. Manual only and Not connected are set here or on the plan. |
 | Devices | What the driver found, the variables it watches, and where each device is on the plan. |
 | Scenes | Advanced Lighting scenes: find, listen for or import them, give each a room, and test them. |
@@ -33,7 +33,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 
 A background picture (a photo or export of the real plan) can be added to each floor. It is shrunk to 1600 pixels and saved on the controller.
 
-**Find rooms** works best on a plain plan with dark walls. Its settings: **Widest doorway to close** (0.8 m): gaps up to this wide are doorways; wider openings join rooms together (split them afterwards), and a hall narrower than this is lost. **Ignore thin lines** drops furniture, dimensions and hatching drawn in thin lines. **Square up corners** makes walls within 12 degrees of level or upright exactly so.
+**Find rooms** works best on a plain plan with dark walls. It leaves each wall as a gap between the rooms either side, with the doorways it finds in it. Its settings: **Widest doorway to close** (0.8 m): gaps up to this wide are doorways; wider openings join rooms together (split them afterwards), and a hall narrower than this is lost. **Ignore thin lines** drops furniture, dimensions and hatching drawn in thin lines. **Square up corners** makes walls within 12 degrees of level or upright exactly so.
 
 ## Advanced Lighting scenes
 
@@ -46,11 +46,15 @@ A room can be lit by an Advanced Lighting scene rather than its single lights. T
 
 Scenes save with the floorplan. While recording, the driver logs each scene run and learns it like a light: in which rooms and at which times people run it. The light changes a scene makes are tagged as the scene's, so they aren't counted again as a person's. Shadow mode then says it would run the scene (for example "Into Kitchen: would turn on Kitchen Bright") instead of the single lights.
 
+## Rooms without a sensor
+
+A room with lights but no motion sensor of its own (a toilet or laundry off the hall) can be **Watched through** the room next door, on the room's panel. When that room's sensor sees someone and, within 90 seconds, a person turns on a light in this room, they're in here; it stays occupied until the room next door sees them again (or its lights are turned off, or an hour passes). Such a room is no longer a problem in the checks.
+
 ## Checks before Record
 
-- Every room with a light has a motion sensor covering it, or is marked **Manual only**.
+- Every room with a light has a motion sensor covering it, is **Watched through** a neighbouring room that has one, or is marked **Manual only**.
 - Every placed device is still in the project, and every placed sensor has reported.
-- All rooms are joined by doors, archways or stairs, unless a room is marked **Not connected**.
+- All rooms are joined by doors, archways, stairs or open plan, unless a room is marked **Not connected**.
 - Warnings (not problems): a sensor that covers no room, a light outside any room, a room with no openings, a scene with no room.
 
 ## Record mode and the Insights tab

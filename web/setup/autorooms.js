@@ -8,7 +8,8 @@
 // (furniture, dimensions) are dropped. Walls are thickened by about half a door's width so doorways close, and
 // each enclosed light area that doesn't reach the picture's edge is a room. Rooms then grow back into the walls
 // until they meet, so neighbours share an edge, and each outline is traced, simplified and (optionally) squared
-// up. Where two rooms meet and the original drawing has no wall, there is a doorway.
+// up. Where two rooms meet in a gap in the wall, there is a doorway. Rooms stop at their walls' faces, so the
+// wall is left as a gap between neighbours (on the plan, edges that meet are open plan).
 
 export function grayOf({ data, width, height }) {
   const g = new Uint8Array(width * height);
@@ -175,6 +176,20 @@ function squareUp(pts, tolDeg = 12) {
   }
   return dropStraight(p);
 }
+// corners within eps of each other across (x) or down (y) line up: small steps where a doorway pulled an edge
+function clusterSnap(pts, eps) {
+  const snapAxis = k => {
+    const vals = pts.map((p, i) => [p[k], i]).sort((a, b) => a[0] - b[0]);
+    let group = [vals[0]];
+    const flush = () => { const m = group.reduce((s, v) => s + v[0], 0) / group.length; for (const v of group) pts[v[1]][k] = m; };
+    for (let i = 1; i < vals.length; i++) {
+      if (vals[i][0] - group[group.length - 1][0] <= eps) group.push(vals[i]); else { flush(); group = [vals[i]]; }
+    }
+    flush();
+  };
+  if (pts.length) { snapAxis(0); snapAxis(1); }
+  return pts;
+}
 function dropStraight(p, minLen = 0) {
   let out = p.slice(), changed = true;
   while (changed && out.length > 3) {
@@ -250,9 +265,8 @@ export function findRooms(img, opt = {}) {
     }
   };
   grow(q => !wall[q], 1e9);
-  queue = [];
-  for (let i = 0; i < lab.length; i++) if (lab[i]) queue.push(i);
-  grow(q => !!wall[q], Math.ceil(0.25 * pxPerM));
+  // (not into the walls: rooms stop at the wall's face, so the wall stays a gap between neighbours. On the plan a
+  // gap is a wall that needs a door, and rooms whose edges meet are open plan.)
   for (let i = 0; i < lab.length; i++) if (lab[i] < 0) lab[i] = 0;
   // outlines
   const out = [];
@@ -268,7 +282,7 @@ export function findRooms(img, opt = {}) {
   rooms.forEach((_, k) => trim(lab, w, k + 1, bbs[k], cut));
   rooms.forEach((_, k) => {
     let pts = simplify(outline(lab, w, k + 1, bbs[k]), eps);
-    if (opt.square !== false) pts = squareUp(pts);
+    if (opt.square !== false) pts = squareUp(clusterSnap(squareUp(pts), Math.max(2, 0.1 * pxPerM)));
     pts = dropStraight(pts, 0.15 * pxPerM);
     if (pts.length < 3) return;
     idOf[k + 1] = out.length;

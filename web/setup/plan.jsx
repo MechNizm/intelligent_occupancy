@@ -1,7 +1,7 @@
 // The floorplan canvas: draws one floor (picture, grid, rooms, openings, lights, sensors and their live state)
 // and turns pointer input into edits. All coordinates are metres; the view is { x, y, z } with z pixels per metre.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, coveragePath, newId, inPolygon } from "./geom.js";
+import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, coveragePath, newId, inPolygon, openPlanPairs } from "./geom.js";
 
 export const ROOM_COLORS = ["#6c8ebf", "#82b366", "#d79b00", "#b85450", "#9673a6", "#3d9c9c", "#c27ba0", "#8c8c3c"];
 export const devKey = d => `${d.kind}:${d.id}`;
@@ -28,7 +28,7 @@ export function removeCorner(edit, fp, roomId, i, notice) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, show = { lights: true, sensors: true } }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, show = { lights: true, sensors: true, names: true, doors: true } }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -39,6 +39,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
   const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
   const rooms = fp.rooms.filter(r => r.floor === floor.id);
   const openings = fp.openings.filter(o => o.floor === floor.id);
+  const open = React.useMemo(() => openPlanPairs(rooms), [JSON.stringify(rooms.map(r => r.points))]);
   const placed = fp.devices.filter(d => d.floor === floor.id);
   const g = fp.grid || 0.25;
   const sn = v => (snap ? round(snapTo(v, g)) : round(v));
@@ -297,12 +298,15 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         return <g key={r.id} className={"room" + (selected ? " sel" : "")}>
           <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={r.color} fillOpacity={selected ? 0.3 : 0.18} stroke={r.color}
             strokeWidth={(selected ? 3 : 2) * px} strokeLinejoin="round" onPointerDown={e => { e.stopPropagation(); down(e, { kind: "room", id: r.id }); }} />
-          <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className="room-label" strokeWidth={3 * px} textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>{r.name}</text>
-          {r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>manual only</text>}
+          {show.names !== false && <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className="room-label" strokeWidth={3 * px} textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>{r.name}</text>}
+          {show.names !== false && r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>manual only</text>}
         </g>;
       })}
 
-      {openings.map(o => {
+      {/* open plan: where two rooms' edges meet there is no wall, drawn as a dotted line */}
+      {show.doors !== false && open.map(x => x.edges.map((e, i) => <line key={x.a + x.b + i} x1={e[0][0]} y1={e[0][1]} x2={e[1][0]} y2={e[1][1]} className="openplan"
+        strokeWidth={3 * px} strokeDasharray={`${1 * px} ${6 * px}`} strokeLinecap="round"><title>Open plan: no wall between these rooms</title></line>))}
+      {show.doors !== false && openings.map(o => {
         const r = fp.rooms.find(x => x.id === o.rooms[0]);
         const w = r ? nearestWall([o.x, o.y], r.points) : { angle: 0 };
         const deg = (w.angle * 180) / Math.PI;

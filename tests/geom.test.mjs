@@ -1,5 +1,5 @@
 // Page geometry (web/setup/geom.js): node tests/geom.test.mjs
-import { splitPolygon, area, inPolygon, coveredRooms, centroid } from "../web/setup/geom.js";
+import { splitPolygon, area, inPolygon, coveredRooms, centroid, openPlanPairs } from "../web/setup/geom.js";
 let n = 0;
 const ok = (c, msg) => { n++; if (!c) { console.error("FAIL geom: " + msg); process.exit(1); } };
 const rect = [[0, 0], [10, 0], [10, 8], [0, 8]];
@@ -19,4 +19,9 @@ const cov = coveredRooms({ x: 9, y: 4, radius: 3, cone: 360 }, [{ id: "a", point
 ok(cov.includes("a") && cov.includes("b"), "a sensor near a wall covers both rooms");
 const cone = coveredRooms({ x: 9, y: 4, radius: 3, cone: 90, dir: 0 }, [{ id: "a", points: rect }, { id: "b", points: [[10, 0], [20, 0], [20, 8], [10, 8]] }]);
 ok(cone.includes("b") && !cone.includes("a"), "facing right, it sees only the room on the right: " + cone);
+// open plan, the same rule as the driver: edges that meet, over 30 cm or more
+const R = (id, x, y, w, h) => ({ id, floor: "f1", points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] });
+const op = openPlanPairs([R("kit", 0, 0, 4, 4), R("din", 4, 0, 4, 4), R("bed", 8.15, 0, 4, 4), R("nook", 0, 4, 0.2, 0.2)]);
+ok(op.length === 1 && op[0].a === "kit" && op[0].b === "din", "kitchen and dining open plan; the bedroom behind a wall gap isn't");
+ok(Math.abs(op[0].edges[0][0][1] - op[0].edges[0][1][1]) === 4, "the shared stretch is the whole 4 m edge");
 console.log(`ok   geom.test.mjs (${n} checks)`);

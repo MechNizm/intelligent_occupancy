@@ -25,10 +25,12 @@ function T.new(fp, sink, timer, levels)
   local tr = { sink = sink or {}, timer = timer or function() return 300 end,
     covers = {}, rooms_of = {}, adj = {}, names = {}, kind = {},
     occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {} }
-  for _, r in ipairs(fp.rooms) do tr.adj[r.id] = {}; tr.names[r.id] = r.name end
-  for _, o in ipairs(fp.openings) do
-    local a, b = o.rooms[1], o.rooms[2]
-    if tr.adj[a] and tr.adj[b] then tr.adj[a][b] = true; tr.adj[b][a] = true end
+  -- rooms joined by openings or open plan (lib/floorplan.lua)
+  tr.adj = require("lib.floorplan").graph(fp)
+  tr.via = {}
+  for _, r in ipairs(fp.rooms) do
+    tr.names[r.id] = r.name
+    if r.via and r.via ~= "" and type(r.via) == "string" and tr.adj[r.id] and tr.adj[r.id][r.via] then tr.via[r.id] = r.via end
   end
   for _, d in ipairs(fp.devices) do
     tr.kind[d.id] = d.kind
@@ -48,6 +50,9 @@ function T.new(fp, sink, timer, levels)
     for _, r in ipairs(x.shared or {}) do if tr.adj[r] then rs[#rs + 1] = r end end
     tr.rooms_of[SC.key(x.agent, x.id)] = rs
   end
+  local seen = {}
+  for _, cs in pairs(tr.covers) do for _, r in ipairs(cs) do seen[r] = true end end
+  for r in pairs(tr.via) do if seen[r] then tr.via[r] = nil end end
   for id, v in pairs(levels or {}) do tr.levels[tonumber(id) or id] = tonumber(v) or 0 end
   return tr
 end
@@ -81,6 +86,14 @@ end
 
 -- someone is in room (motion just started there)
 local function here(tr, room, t)
+  -- in a room watched through this one (or next to it)? Motion here means they've come out of it
+  for r, via in pairs(tr.via) do
+    if tr.occupied[r] and tr.visit[r] and t - tr.visit[r].t0 > T.VIA_SETTLE and (via == room or (tr.adj[r] and tr.adj[r][room])) then
+      if tr.cur == r then call(tr, "move", tr.prev, r, room, t); tr.prev = r; tr.cur = room end
+      tr.last[r] = t; tr.visit[r].last = t
+      leave(tr, r, t)
+    end
+  end
   local cur = tr.cur
   if cur ~= room then
     if cur and tr.adj[cur] and tr.adj[cur][room] and tr.last[cur] and t - tr.last[cur] <= T.MOVE_WINDOW then
@@ -127,10 +140,25 @@ function T.motion(tr, t, sensor, on)
   end
 end
 
+T.VIA_SETTLE = 15     -- s: motion next door this soon after they went in is them going in, not coming out
+T.VIA_WINDOW = 90     -- s: a light turned on in a watched-through room this soon after motion next door
+T.VIA_MAX = 3600      -- s: and the room counts as occupied at most this long without anything else happening
+
 function T.light(tr, t, light, level, prev, who)
   level, prev = tonumber(level) or 0, tonumber(prev) or tr.levels[light] or 0
   tr.levels[light] = level
   if who ~= "person" then return end
+  for _, room in ipairs(tr.rooms_of[light] or {}) do
+    local via = tr.via[room]
+    if via and level > 0 and prev == 0 and not tr.occupied[room] and tr.last[via] and t - tr.last[via] <= T.VIA_WINDOW then
+      -- someone came through the room next door and switched this room's light on: they are in here
+      if tr.cur and tr.cur ~= room and tr.adj[tr.cur] and tr.adj[tr.cur][room] then call(tr, "move", tr.prev, tr.cur, room, t); tr.prev = tr.cur end
+      tr.cur = room
+      enter(tr, room, t)
+      tr.visit[room].before[light] = nil   -- this light was off until just now: they turned it on for this visit
+      tr.last[room] = t
+    end
+  end
   for _, room in ipairs(tr.rooms_of[light] or {}) do
     local v = tr.visit[room]
     if level > 0 then
@@ -139,6 +167,12 @@ function T.light(tr, t, light, level, prev, who)
     elseif prev > 0 then
       -- (turned off on the way out still counts as turned on for this visit)
       if tr.last[room] then call(tr, "off", room, light, t - tr.last[room], t) end
+      if tr.via[room] and tr.occupied[room] then
+        -- the last light off in a watched-through room: they're on their way out
+        local any = false
+        for _, l in ipairs(lights_in(tr, room)) do if (tr.levels[l] or 0) > 0 then any = true end end
+        if not any then tr.last[room] = t; tr.visit[room].last = t; leave(tr, room, t) end
+      end
     end
   end
 end
@@ -157,7 +191,9 @@ end
 --- every few seconds: rooms still long enough are empty
 function T.tick(tr, t)
   for room, occ in pairs(tr.occupied) do
-    if occ and not busy(tr, room) and tr.last[room] and t - tr.last[room] > tr.timer(room, t) then leave(tr, room, t) end
+    -- a watched-through room has no sensor to keep it occupied: it stays until they come out (or VIA_MAX)
+    local limit = tr.via[room] and T.VIA_MAX or tr.timer(room, t)
+    if occ and not busy(tr, room) and tr.last[room] and t - tr.last[room] > limit then leave(tr, room, t) end
   end
 end
 

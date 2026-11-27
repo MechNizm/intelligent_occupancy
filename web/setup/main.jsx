@@ -9,7 +9,7 @@ import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
 import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner } from "./plan.jsx";
-import { coveredRooms, newId, round, snapTo, splitPolygon } from "./geom.js";
+import { coveredRooms, newId, round, snapTo, splitPolygon, openPlanPairs } from "./geom.js";
 import { findRooms } from "./autorooms.js";
 import "./setup.css";
 
@@ -331,7 +331,7 @@ function PlanSection(props) {
   // the floorplan picture card: shown by itself on an empty floor (until closed), and again from Picture
   const [card, setCard] = useState({});
   // lights and sensors can be hidden while drawing, so the plan isn't crowded (this page only, not saved)
-  const [show, setShow] = useState({ lights: true, sensors: true });
+  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true });
   useEffect(() => {   // placing a light or sensor shows that kind again, so it doesn't vanish when it's dropped
     if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: true })); }
   }, [tool]);
@@ -344,6 +344,12 @@ function PlanSection(props) {
       {fp.floors.length < 8 && <button type="button" className="add" onClick={addFloor} title="Add a floor">+ Floor</button>}
       <span className="grow" />
       <div className="showhide" role="group" aria-label="Show on the plan">
+        <button type="button" className="btn small" aria-pressed={show.names} onClick={() => toggle("names")}
+          data-tip={show.names ? "Hide the room names" : "Show the room names again"}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 4h10M8 4v9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>Names</button>
+        <button type="button" className="btn small" aria-pressed={show.doors} onClick={() => toggle("doors")}
+          data-tip={show.doors ? "Hide the doors, archways, stairs and open-plan joins" : "Show the doors, archways and stairs again"}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 13h10M4 13V4M4 4a9 9 0 019 9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>Doors</button>
         <button type="button" className="btn small" aria-pressed={show.lights} onClick={() => toggle("lights")}
           data-tip={show.lights ? "Hide the lights, to draw without them in the way" : "Show the lights again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill={show.lights ? "var(--lamp)" : "none"} stroke="var(--lamp)" strokeWidth="1.6" /></svg>Lights</button>
@@ -367,7 +373,7 @@ function PlanSection(props) {
         <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
           onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} />
-        {(!show.lights || !show.sensors) && <div className="hidden-note">{!show.lights && !show.sensors ? "Lights and sensors hidden" : !show.lights ? "Lights hidden" : "Sensors hidden"}</div>}
+        {Object.values(show).some(v => !v) && <div className="hidden-note">Hidden: {[["names", "names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"]].filter(([k]) => !show[k]).map(x => x[1]).join(", ")}</div>}
         {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}
           go={(ev, after) => { setCard(c => ({ ...c, [floor.id]: "closed" })); setSel(null); setSide("inspect"); setTimeout(() => { if (ev) window.dispatchEvent(new Event(ev)); if (after) after(); }, 50); }}
           measure={() => { setCard(c => ({ ...c, [floor.id]: "closed" })); setTool("measure"); }} />}
@@ -419,7 +425,8 @@ function PictureCard({ floor, image, close, go, measure }) {
 function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel, floor, setFloorId, now }) {
   const placed = new Map(fp.devices.map(d => [devKey(d), d]));
   const [show, setShow] = useState("unplaced");
-  const list = Object.values(devices).filter(d => show === "all" || !placed.has(devKey(d)));
+  const active = d => { const l = live[d.id] || {}; return d.kind === "light" ? (l.level || 0) > 0 : !!l.motion; };
+  const list = Object.values(devices).filter(d => show === "all" || (show === "active" ? active(d) : !placed.has(devKey(d))));
   const group = kind => list.filter(d => d.kind === kind);
   const item = d => {
     const key = devKey(d), p = placed.get(key), l = live[d.id] || {};
@@ -435,13 +442,14 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
   return <div className="palette">
     <div className="seg small" role="group" aria-label="Which devices">
       <button type="button" aria-pressed={show === "unplaced"} onClick={() => setShow("unplaced")}>Not placed</button>
+      <button type="button" aria-pressed={show === "active"} onClick={() => setShow("active")} data-tip="Lights that are on and sensors seeing motion now: switch one on, or walk past one, to find it">Active</button>
       <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>All</button>
     </div>
-    <p className="hint">Drag a device onto the plan, or press Place and click where it is.</p>
+    <p className="hint">{show === "active" ? "Only lights that are on and sensors seeing motion right now. Switch a light on or walk past a sensor to find it here." : "Drag a device onto the plan, or press Place and click where it is."}</p>
     {[["light", "Lights"], ["sensor", "Motion sensors"]].map(([kind, label]) => <section key={kind}>
       <h3>{label} <span className="muted num">{counts[kind].filter(d => placed.has(devKey(d))).length} of {counts[kind].length} placed</span></h3>
       {group(kind).length ? <ul className="devs">{group(kind).map(item)}</ul>
-        : <p className="muted small-note">{counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
+        : <p className="muted small-note">{show === "active" ? (kind === "light" ? "No lights on." : "No motion right now.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
     </section>)}
   </div>;
 }
@@ -461,6 +469,12 @@ function Inspector(props) {
     const lights = fp.devices.filter(d => d.kind === "light" && (d.room === r.id || arr(d.shared).includes(r.id)));
     const sensors = fp.devices.filter(d => d.kind === "sensor" && arr(d.covers).includes(r.id));
     const doors = fp.openings.filter(o => o.rooms.includes(r.id));
+    // rooms it joins: through a door, archway or stairs, or open plan (edges that meet)
+    const openNext = openPlanPairs(fp.rooms.filter(x => x.floor === r.floor)).filter(x => x.a === r.id || x.b === r.id)
+      .map(x => fp.rooms.find(y => y.id === (x.a === r.id ? x.b : x.a))).filter(Boolean);
+    const covered = id => fp.devices.some(d => d.kind === "sensor" && arr(d.covers).includes(id));
+    const neighbours = [...new Map([...doors.map(o => fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id))), ...openNext]
+      .filter(Boolean).map(x => [x.id, { id: x.id, name: x.name, covered: covered(x.id) }])).values()];
     return <div className="inspect">
       <h3>Room</h3>
       <Field label="Name"><input type="text" value={r.name} maxLength={40} onChange={e => set("name", e.target.value)} /></Field>
@@ -473,8 +487,15 @@ function Inspector(props) {
         <dt>Lights</dt><dd>{lights.length ? lights.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "None"}</dd>
         <dt>Covered by</dt><dd>{sensors.length ? sensors.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "No sensor"}</dd>
         <dt>Scenes</dt><dd>{arr(fp.scenes).filter(x => x.room === r.id || arr(x.shared).includes(r.id)).map(x => x.name).join(", ") || "None"}</dd>
-        <dt>Openings</dt><dd>{doors.length ? doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }).join(", ") : "None"}</dd>
+        <dt>Openings</dt><dd>{[...doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }),
+          ...openNext.map(x => `Open plan to ${x.name}`)].join(", ") || "None"}</dd>
       </dl>
+      {!sensors.length && !r.manual_only && <div className="f"><span>Watched through</span>
+        <select value={r.via || ""} onChange={e => set("via", e.target.value || null)} className={lights.length && !r.via ? "bad" : ""}>
+          <option value="">No neighbouring room</option>
+          {neighbours.map(x => <option key={x.id} value={x.id} disabled={!x.covered}>{x.name}{x.covered ? "" : " (no sensor)"}</option>)}
+        </select>
+        <small className="muted">For a room with no sensor of its own, such as a toilet off the hall: the way in is seen by the room next door. When that room sees someone and this room's light goes on just after, they're in here; when the room next door sees them again, they've come out.</small></div>}
       {sel.corner != null && sel.corner < r.points.length && <div className="livebox">
         <span>Corner {sel.corner + 1} of {r.points.length} selected</span>
         <button type="button" className="btn small danger" disabled={r.points.length <= 3}
@@ -529,7 +550,7 @@ function Inspector(props) {
         <div className="f"><span>Also lights</span>
           {floorRooms.filter(r => r.id !== d.room).length ? <div className="checks">{floorRooms.filter(r => r.id !== d.room).map(r => <Check key={r.id} label={r.name} checked={arr(d.shared).includes(r.id)}
             onChange={v => set(x => { x.shared = v ? [...arr(x.shared), r.id] : arr(x.shared).filter(y => y !== r.id); })} />)}</div> : <small className="muted">No other rooms on this floor.</small>}
-          <small className="muted">For a light that lights more than one room, such as a landing light.</small></div>
+          <small className="muted">Tick the other rooms this light also lights: a landing light that lights the top of the stairs, or a pendant over an open-plan kitchen and dining room. The driver then treats it as one of those rooms' lights too. It learns when people turn it on for them, and in Auto mode it may turn it on for someone in either room (it only turns it off when all of them are empty).</small></div>
       </> : <>
         <div className="livebox"><span className={"state sensor" + (l.motion ? " on" : "")} />
           <span>{l.motion ? <b>Motion now</b> : l.seen ? <>Clear{l.t ? <> · last change {ago(l.t, now)}</> : null}</> : "Not heard from yet"}</span>
