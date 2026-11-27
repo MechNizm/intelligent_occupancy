@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.10"
+DRIVER_VERSION = "0.3.11"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -411,7 +411,8 @@ function S.heard(d, kind, value, prev)
 end
 
 function S.tag_lights(all)
-  for _, ev in ipairs(RC.ready(L.rec, now(), all)) do
+  local rooms_of = L.tracker and function(l) return L.tracker.rooms_of[l] end or nil
+  for _, ev in ipairs(RC.ready(L.rec, now(), all, rooms_of)) do
     LG.add(L.log, ev); TR.event(L.tracker, ev)
     L.model_dirty = true
   end
@@ -717,8 +718,11 @@ local function insights()
   local recent = J.array({})
   for i = #L.log.recent, 1, -1 do
     local ev = L.log.recent[i]
-    recent[#recent + 1] = { t = ev.t, what = ev.s and (ev.m == 1 and "motion" or "clear") or "light", device = ev.s or ev.l,
-      name = device_name(ev.s or ev.l), level = ev.v or J.null, prev = ev.p or J.null, who = ev.w or J.null }
+    local what = ev.s and (ev.m == 1 and "motion" or "clear") or ev.c and (ev.o == 1 and "open" or "closed")
+      or ev.sc and (ev.a == 1 and "scene on" or "scene off") or "light"
+    local id = ev.s or ev.l or ev.c or ev.sc
+    recent[#recent + 1] = { t = ev.t, what = what, device = id, name = device_name(id), level = ev.v or J.null, prev = ev.p or J.null,
+      who = ev.w or J.null, together = ev.g == 1 }
   end
   local bands = J.array({})
   for _, key in ipairs(B.all(edges)) do bands[#bands + 1] = { key = key, label = B.label(key, edges) } end

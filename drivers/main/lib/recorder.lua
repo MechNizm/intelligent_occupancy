@@ -1,8 +1,10 @@
 --[[
   Who changed a light. Each change is held for SCENE_S seconds, then tagged:
     driver  - this driver sent that light a command in the last DRIVER_S seconds (from phase 4)
-    scene   - another light changed within SCENE_S seconds of it (a scene, a keypad button doing several lights,
-              or other programming), or an Advanced Lighting scene ran just then
+    scene   - an Advanced Lighting scene ran just then, or other lights in other rooms changed within SCENE_S
+              seconds of it (programming, a whole-house button)
+    person, with g = 1: other lights changed with it, all in the same room (a touchscreen or keypad doing the
+              room's lights together, or a light group): someone chose that room's lights
     quiet   - no motion anywhere in the home for QUIET_S seconds (a timer, the app from away)
     person  - anything else: someone at a switch, a keypad or the app at home
   Only person changes count as evidence of what people want.
@@ -24,24 +26,45 @@ function R.light(rec, t, light, level, prev)
 end
 
 --- the changes old enough to tag, in time order
-function R.ready(rec, t, all)
+-- true when lights a and b share a room on the plan
+local function same_room(rooms_of, a, b)
+  if not rooms_of then return false end
+  for _, x in ipairs(rooms_of(a) or {}) do for _, y in ipairs(rooms_of(b) or {}) do if x == y then return true end end end
+  return false
+end
+
+--- rooms_of(light) -> { room ids } from the floorplan (optional: without it, lights together are a scene)
+function R.ready(rec, t, all, rooms_of)
   local out, keep = {}, {}
+  rec.done = rec.done or {}
+  -- the changes tagged a moment ago still count as "changed with it" for the ones waiting
+  local done = {}
+  for _, o in ipairs(rec.done) do if t - o.t <= 2 * R.SCENE_S + 2 then done[#done + 1] = o end end
+  rec.done = done
   for _, c in ipairs(rec.pending) do
     if all or t - c.t >= R.SCENE_S then
-      local who = "person"
+      local who, g = "person", nil
       local s = rec.sent[c.l]
       if s and c.t - s <= R.DRIVER_S and c.t >= s then who = "driver"
       else
-        if c.scene then who = "scene" end
-        if rec.last_scene and math.abs(c.t - rec.last_scene) <= R.SCENE_S + 1 then who = "scene" end
-        for _, o in ipairs(rec.pending) do if o ~= c and o.l ~= c.l and math.abs(o.t - c.t) <= R.SCENE_S then who = "scene" end end
+        local with, apart = false, false
+        local function check(o)
+          if o ~= c and o.l ~= c.l and math.abs(o.t - c.t) <= R.SCENE_S then
+            with = true
+            if not same_room(rooms_of, c.l, o.l) then apart = true end
+          end
+        end
+        for _, o in ipairs(rec.pending) do check(o) end
+        for _, o in ipairs(done) do check(o) end
+        if rec.last_scene and math.abs(c.t - rec.last_scene) <= R.SCENE_S + 1 then who = "scene"
+        elseif apart then who = "scene"
+        elseif with then g = 1 end
         if who == "person" and c.quiet then who = "quiet" end
       end
-      out[#out + 1] = { t = c.t, l = c.l, v = c.v, p = c.p, w = who }
+      out[#out + 1] = { t = c.t, l = c.l, v = c.v, p = c.p, w = who, g = g }
     else keep[#keep + 1] = c end
   end
-  -- a change tagged now still decides for the changes still waiting (a scene is all its lights)
-  for _, c in ipairs(keep) do for _, o in ipairs(out) do if o.l ~= c.l and math.abs(o.t - c.t) <= R.SCENE_S then c.scene = true end end end
+  for _, o in ipairs(out) do rec.done[#rec.done + 1] = { t = o.t, l = o.l } end
   rec.pending = keep
   return out
 end

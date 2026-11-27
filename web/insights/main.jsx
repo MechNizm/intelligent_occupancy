@@ -285,8 +285,9 @@ function Log({ d, load, say }) {
         <thead><tr><th>Time</th><th>Device</th><th>What</th><th>Who</th></tr></thead>
         <tbody>{arr(d.recent).map((e, i) => <tr key={i}>
           <td className="num">{new Date(e.t * 1000).toDateString() === new Date().toDateString() ? hm(e.t) : `${day(e.t)} ${hm(e.t)}`}</td><td>{e.name}</td>
-          <td>{e.what === "light" ? <span className="num">{e.prev}% → {e.level}%</span> : e.what === "motion" ? <b className="motion-word">Motion</b> : "Clear"}</td>
-          <td className="small-note">{e.who ? WHO[e.who] || e.who : ""}</td></tr>)}</tbody>
+          <td>{e.what === "light" ? <span className="num">{e.prev}% → {e.level}%</span> : e.what === "motion" ? <b className="motion-word">Motion</b>
+            : e.what === "open" ? "Opened" : e.what === "closed" ? "Closed" : e.what === "scene on" ? "Scene ran" : e.what === "scene off" ? "Scene off" : "Clear"}</td>
+          <td className="small-note">{e.who ? (e.who === "person" && e.together ? "A person (with other lights in the room)" : WHO[e.who] || e.who) : ""}</td></tr>)}</tbody>
       </table> : <p className="muted">Nothing logged since the driver started{d.mode === "Record" ? "" : " (it only logs while recording)"}.</p>}
     </div>
   </>;
