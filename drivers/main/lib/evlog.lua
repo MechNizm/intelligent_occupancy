@@ -57,6 +57,28 @@ function L.read(f)
   return out
 end
 
+--- after a restart: the latest events back from the files (for the Insights page), and today's count.
+--- Only the last RECENT lines are decoded, so a long day's file stays cheap to open.
+function L.resume(lg, now)
+  local today = L.file_for(now)
+  local files = L.files()
+  local recent = {}
+  for i = #files, 1, -1 do
+    local text = IO.fs.read(files[i]) or ""
+    local lines = {}
+    for line in text:gmatch("[^\n]+") do lines[#lines + 1] = line end
+    if files[i] == today then lg.today, lg.today_n = today, #lines end
+    local got = {}
+    for j = #lines, math.max(1, #lines - (L.RECENT - #recent) + 1), -1 do
+      local ev = J.decode(lines[j])
+      if type(ev) == "table" and tonumber(ev.t) then table.insert(got, 1, ev) end
+    end
+    for j = #got, 1, -1 do table.insert(recent, 1, got[j]) end
+    if #recent >= L.RECENT or i <= #files - 2 then break end   -- today and yesterday at most
+  end
+  lg.recent = recent
+end
+
 --- delete files older than KEEP_DAYS
 function L.prune(now)
   local cut = "events-" .. os.date("%Y-%m-%d", now - L.KEEP_DAYS * 86400) .. ".jsonl"

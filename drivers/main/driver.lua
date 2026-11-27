@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.13"
+DRIVER_VERSION = "0.3.14"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1171,6 +1171,7 @@ function OnDriverLateInit()
   load_floorplan()
   load_model()
   L.log, L.rec = LG.new(), RC.new()
+  pcall(LG.resume, L.log, now())   -- the Insights page's latest events and today's count, back after a restart
   for _, v in ipairs(VARS) do IO.add_var(v[1], v[2] == "BOOL" and "0" or "", v[2]) end
   S.discover()
   check_new_devices()

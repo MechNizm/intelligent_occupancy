@@ -46,4 +46,19 @@ local v = S.L.tracker.visit["hall"]
 T.ok(v and v.on[201] == nil, "not learned as wanted in the hall")
 for _, l in ipairs(v.lights) do T.ok(l ~= 201, "not one of the hall's lights to turn off") end
 
+-- an update or reboot: the event log's latest events and today's count come back from the file
+local before_n, before_last = S.L.log.today_n, S.L.log.recent[#S.L.log.recent]
+local model_n = S.L.model.n
+T.ok(before_n >= 3, "events today before the restart")
+OnDriverDestroyed()
+mock.clock = mock.clock + 30
+mock.boot()
+T.eq(S.L.log.today_n, before_n, "today's count kept")
+local after_last = S.L.log.recent[#S.L.log.recent]
+T.eq(after_last and after_last.t, before_last.t, "latest event back"); T.eq(after_last.l, before_last.l, "the same one")
+local _, ins = mock.api("GET", "/api/insights")
+T.ok(#ins.recent >= before_n, "the Insights page lists them again")
+T.eq(ins.log.today, before_n, "and counts them")
+T.eq(S.L.model.n, model_n, "what it learned is kept")
+
 return T.n
