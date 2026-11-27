@@ -122,6 +122,15 @@ mock.api("PUT", "/api/prefs", { theme = "light" })
 local _, pr = mock.api("GET", "/api/prefs")
 T.eq(pr.theme, "light", "theme kept in the driver")
 
+-- the sensor pulse when clear: on by default; turning it off leaves snap alone
+local _, st0 = mock.api("GET", "/api/settings")
+T.eq(st0.setup.idle_pulse, true, "idle pulse on by default")
+mock.api("PUT", "/api/settings", { setup = { snap = false } })
+local _, st1 = mock.api("PUT", "/api/settings", { setup = { idle_pulse = false } })
+T.eq(st1.setup.idle_pulse, false, "idle pulse turned off")
+T.eq(st1.setup.snap, false, "snap untouched by the pulse setting")
+mock.api("PUT", "/api/settings", { setup = { snap = true, idle_pulse = true } })
+
 -- the Navigator bridge: reading only
 local PL = require("lib.pagelink")
 local function nav(method, path, body)

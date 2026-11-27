@@ -64,6 +64,10 @@ button.pill{cursor:pointer}
 .sensor.sel .coverage{stroke-opacity:1}
 .pulse{fill:none;stroke:var(--motion-on);pointer-events:none;transform-box:fill-box;transform-origin:center;animation:pulse 1.4s ease-out infinite}
 @keyframes pulse{from{opacity:.9;transform:scale(.15)}to{opacity:0;transform:scale(1)}}
+/* clear: the same pulse in the sensor's blue, slower and fainter */
+.pulse.idle{stroke:var(--motion);animation:pulse-idle 3.2s ease-out infinite}
+@keyframes pulse-idle{from{opacity:.45;transform:scale(.15)}to{opacity:0;transform:scale(1)}}
+@media (prefers-reduced-motion: reduce){.pulse.idle{display:none}.pulse{animation:none;opacity:.5;transform:none}}
 .sensor-icon{fill:var(--panel);stroke:var(--motion);cursor:move}
 .sensor.motion .sensor-icon{fill:var(--motion-on);stroke:var(--motion-on)}
 .sensor-waves{stroke:var(--motion);pointer-events:none}

@@ -38,7 +38,7 @@ export function removeCorner(edit, fp, roomId, i, notice) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, show = { lights: true, sensors: true, names: true, doors: true } }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true } }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -373,9 +373,9 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         return <g key={key} className={"sensor" + (l.motion ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}>
           <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
           {/* the pulse spreads out from the sensor, only inside what it sees (a cone for a narrow sensor) */}
-          {l.motion && <>
+          {(l.motion || idlePulse) && <>
             <clipPath id={`cov-${d.id}`}><path d={coveragePath(d)} /></clipPath>
-            <g clipPath={`url(#cov-${d.id})`}><circle cx={d.x} cy={d.y} r={d.radius} className="pulse" strokeWidth={2 * px} /></g>
+            <g clipPath={`url(#cov-${d.id})`}><circle key={l.motion ? "on" : "idle"} cx={d.x} cy={d.y} r={d.radius} className={"pulse" + (l.motion ? "" : " idle")} strokeWidth={(l.motion ? 2 : 1.5) * px} /></g>
           </>}
           <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
             <rect x={d.x - 8 * px} y={d.y - 8 * px} width={16 * px} height={16 * px} rx={4 * px} className="sensor-icon" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} />

@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.9"
+DRIVER_VERSION = "0.3.10"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -38,7 +38,7 @@ local function stamp(t) return os.date("%Y-%m-%d %H:%M", t) end
 --------------------------------------------------------------------------------
 local DEBUG_LEVELS = { Error = 1, Info = 3, Debug = 4 }
 local function default_settings()
-  return { debug = "Error", ui = { theme = "" }, setup = { snap = true },
+  return { debug = "Error", ui = { theme = "" }, setup = { snap = true, idle_pulse = true },
     mode = "Setup",
     -- learning: half-life of the counts (days), how long a still room may stay occupied (minutes), the time bands
     learn = { fade_days = 30, vacancy_min = 2, vacancy_max = 30, bands = J.array(B.DEFAULT) },
@@ -839,7 +839,10 @@ local function api_request(method, path, query, body)
       local b = decoded()
       if not b then return 400, { error = "Unreadable settings" } end
       if b.debug and DEBUG_LEVELS[b.debug] then S.settings.debug = b.debug; IO.update_prop("Debug Level", b.debug) end
-      if type(b.setup) == "table" then S.settings.setup.snap = b.setup.snap ~= false end
+      if type(b.setup) == "table" then
+        if b.setup.snap ~= nil then S.settings.setup.snap = b.setup.snap ~= false end
+        if b.setup.idle_pulse ~= nil then S.settings.setup.idle_pulse = b.setup.idle_pulse ~= false end
+      end
       S.settings_unreadable = nil
       save_settings(); apply_debug()
     end

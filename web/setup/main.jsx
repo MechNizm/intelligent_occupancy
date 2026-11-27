@@ -209,7 +209,7 @@ function App() {
         </div>
       </header>
       {arr(data.issues).map((t, i) => <div key={i} className="banner bad">{t}</div>)}
-      {section === "plan" && <PlanSection {...ctx} tool={tool} begin={begin} preview={preview} end={end} side={side} setSide={setSide} remove={remove} snap={data.settings.setup.snap !== false} />}
+      {section === "plan" && <PlanSection {...ctx} tool={tool} begin={begin} preview={preview} end={end} side={side} setSide={setSide} remove={remove} snap={data.settings.setup.snap !== false} idlePulse={data.settings.setup.idle_pulse !== false} />}
       {section === "rooms" && <RoomsSection {...ctx} />}
       {section === "devices" && <DevicesSection {...ctx} loaded={loaded} />}
       {section === "scenes" && <ScenesSection {...ctx} />}
@@ -294,7 +294,7 @@ function ToolIcon({ id }) {
 }
 
 function PlanSection(props) {
-  const { fp, edit, floor, setFloorId, tool, setTool, images, devices, live, sel, setSel, begin, preview, end, side, setSide, say, snap, setSheet } = props;
+  const { fp, edit, floor, setFloorId, tool, setTool, images, devices, live, sel, setSel, begin, preview, end, side, setSide, say, snap, setSheet, idlePulse } = props;
   function addFloor() {
     const id = newId("f");
     const n = fp.floors.length;
@@ -372,7 +372,7 @@ function PlanSection(props) {
       <div className="plan-stage">
         <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
-          onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} />
+          onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} idlePulse={idlePulse} />
         {Object.values(show).some(v => !v) && <div className="hidden-note">Hidden: {[["names", "names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"]].filter(([k]) => !show[k]).map(x => x[1]).join(", ")}</div>}
         {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}
           go={(ev, after) => { setCard(c => ({ ...c, [floor.id]: "closed" })); setSel(null); setSide("inspect"); setTimeout(() => { if (ev) window.dispatchEvent(new Event(ev)); if (after) after(); }, 50); }}
@@ -1005,6 +1005,8 @@ function SettingsSection({ data, setData, say }) {
     <div className="card form-grid">
       <Field label="Snap to the grid" hint="Corners, lights and sensors line up with the grid while you draw.">
         <select value={s.setup.snap !== false ? "on" : "off"} onChange={e => put({ setup: { snap: e.target.value === "on" } })}><option value="on">On</option><option value="off">Off</option></select></Field>
+      <Field label="Sensor pulse when clear" hint="A slow, faint blue pulse in each motion sensor's area while it sees no one. Off shows a still area; motion still pulses orange.">
+        <select value={s.setup.idle_pulse !== false ? "on" : "off"} onChange={e => put({ setup: { idle_pulse: e.target.value === "on" } })}><option value="on">On</option><option value="off">Off</option></select></Field>
       <Field label="Debug level" hint="Also the Debug Level property in Composer. Info or Debug writes more to the Lua log.">
         <select value={s.debug} onChange={e => put({ debug: e.target.value })}>{["Error", "Info", "Debug"].map(x => <option key={x}>{x}</option>)}</select></Field>
     </div>
