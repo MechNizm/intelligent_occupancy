@@ -74,6 +74,30 @@ end
 function mock.add_contact(id, name, room, state)
   mock.devices[id] = { c4i = "contactsingle_contactswitch_c4.c4i", name = name, room = room, vars = { [1000] = { name = "STATE", value = state or "1" } } }
 end
+-- a Control4 room (roomdevice.c4i) with its AV variables, and what is bound to it: mock.add_room(id, name,
+-- { video = <TV id>, audio = { ids } }). mock.room_av(id, { video = src, audio = src }) plays a source (0 / nil = off).
+mock.bindings = {}
+function mock.add_room(id, name, ends)
+  mock.devices[id] = { c4i = "roomdevice.c4i", name = name, room = name, vars = {
+    [1000] = { name = "CURRENT_SELECTED_DEVICE", value = "0" }, [1001] = { name = "CURRENT_AUDIO_DEVICE", value = "0" },
+    [1002] = { name = "CURRENT_VIDEO_DEVICE", value = "0" }, [1010] = { name = "POWER_STATE", value = "0" },
+    [1011] = { name = "CURRENT_VOLUME", value = "-1" }, [1031] = { name = "HAS_DISCRETE_VOLUME", value = "1" } } }
+  ends = ends or {}
+  mock.bindings[id] = { [1] = ends.video }
+  for i, a in ipairs(ends.audio or {}) do mock.bindings[id][1 + i] = a end
+end
+function mock.room_av(id, play, quiet)
+  play = play or {}
+  local v, a = tonumber(play.video) or 0, tonumber(play.audio) or 0
+  local on = v > 0 or a > 0
+  mock.set_var(id, 1002, v, quiet); mock.set_var(id, 1001, a, quiet)
+  mock.set_var(id, 1000, v > 0 and v or a, quiet); mock.set_var(id, 1010, on and "1" or "0", quiet)
+end
+function C4:GetBoundProviderDevice(id, binding)
+  if mock.no_bindings then error("not on this OS") end
+  local b = mock.bindings[tonumber(id)]
+  return b and b[tonumber(binding)] or 0
+end
 function C4:GetDevices(filter)
   if mock.no_get_devices then error("no GetDevices") end
   local out = {}

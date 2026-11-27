@@ -1,7 +1,7 @@
 /* Setup page. Tokens from ../shared/ui.css, plus the plan's own colours. */
-:root{ --accent:#58abf5; --lamp:#ffc24a; --motion:#4fd1c5; --motion-on:#ffb36e; --planbg:#23272b; --gridc:rgba(255,255,255,.05); --gridm:rgba(255,255,255,.11); }
-:root[data-theme="light"]{ --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); }
-@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); } }
+:root{ --av:#b99bff; --accent:#58abf5; --lamp:#ffc24a; --motion:#4fd1c5; --motion-on:#ffb36e; --planbg:#23272b; --gridc:rgba(255,255,255,.05); --gridm:rgba(255,255,255,.11); }
+:root[data-theme="light"]{ --av:#7444d6; --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); }
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ --av:#7444d6; --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); } }
 body{overflow:hidden}
 .app{display:grid;grid-template-columns:188px minmax(0,1fr);height:100vh}
 .nav{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -213,3 +213,14 @@ main > .top{position:relative;z-index:7}
 .opening .slide .panel{fill:var(--planbg);stroke:var(--fg)}
 .opening .slide .panel.moving{fill:color-mix(in srgb,var(--fg) 18%,var(--planbg))}
 .opening.sel .slide .panel{stroke:var(--accent)}
+/* room audio and video: dim outlines while off, filled and glowing while on */
+.av-icon{fill:none;stroke:var(--av);stroke-opacity:.45}
+.av-icon.lit{stroke-opacity:1}
+.av-icon.lit rect,.av-icon.lit path:not(.av-waves){fill:var(--av);fill-opacity:.85}
+.av-glow{fill:var(--av);fill-opacity:.22;stroke:none;animation:av-glow 2.4s ease-in-out infinite}
+@keyframes av-glow{50%{fill-opacity:.08}}
+@media (prefers-reduced-motion: reduce){ .av-glow{animation:none} }
+.state.av{border-radius:3px;border-color:var(--av)}
+.state.av.on{background:var(--av);box-shadow:0 0 8px var(--av)}
+.pill.av-pill{color:var(--av);border-color:color-mix(in srgb,var(--av) 45%,var(--line))}
+.av-cell{display:inline-flex;align-items:center;gap:8px}

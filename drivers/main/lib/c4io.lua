@@ -295,6 +295,15 @@ end
 
 --- Advanced Lighting scenes (the agent) ------------------------------------------------------------
 -- C4:GetDevices({}) lists every device with its driverFileName (DriverWorks API, GetDevices)
+-- SDK CHECK (confirmed in the Energy Dashboard driver): C4:GetBoundProviderDevice(idDevice, idBinding)
+function IO.bindings_supported() return has("GetBoundProviderDevice") end
+function IO.bound_provider(id, binding)
+  if not has("GetBoundProviderDevice") then return nil end
+  local ok, v = pcall(function() return C4:GetBoundProviderDevice(tonumber(id), tonumber(binding)) end)
+  if not ok then return nil, "failed" end
+  v = tonumber(v)
+  return v and v > 0 and v or nil
+end
 function IO.all_devices()
   if not has("GetDevices") then return nil end
   local ok, t = pcall(function() return C4:GetDevices({}) end)

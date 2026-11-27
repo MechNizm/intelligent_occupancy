@@ -6,6 +6,13 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Room audio and video (0.3.16)
+
+- Each plan room shows the audio and video of a Control4 room (`roomdevice.c4i`): the one with the same name, or the one chosen on the room's panel or the Rooms page (`c4room` in the floorplan: a device id, 0 = none). Ported from the Energy Dashboard driver's `lib/rooms.lua` (`lib/avrooms.lua`).
+- The room's `CURRENT_SELECTED_DEVICE`, `CURRENT_AUDIO_DEVICE`, `CURRENT_VIDEO_DEVICE` and `POWER_STATE` variables (1000, 1001, 1002, 1010) are watched with listeners and read again every 5 minutes; its bindings (1 = TV, 2-5 = audio) say whether it has a TV, speakers or both.
+- On the plan, a TV and / or speaker in the room's corner lights up while it's on: the TV for a video source, the speaker for music or for a TV's sound through separate speakers. On the Setup tab and on touchscreens; **AV** on the plan's toolbar hides them.
+- `AV_ON_ROOMS` variable: the plan rooms whose audio or video is on. Nothing is sent to a room.
+
 ## Contact sensors (0.3.6)
 
 - Door devices: any other driver (a door or garage Experience button) chosen on the Devices page with the variable that says it's open (`/api/project/devices`, `/api/project/vars`, `/api/doors`; saved in the settings); then a contact.
@@ -91,4 +98,5 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 - The Live page, and a separate button driver.
 - Confirm on a controller: which variables door_autolock.c4z and the garage driver share, and their values; the contact sensor's STATE (1 = closed is assumed); C4:AddEvent renaming an existing event in place; the Advanced Lighting agent's driver file name (found by `advanced_lighting` in it); whether it answers any request for its scene list (`GET_SCENES` and similar are tried).
 - The driver's own web server for a plain browser (port 14741).
+- Room audio and video as a sign that someone is in the room (it is only shown for now, not learned from), and per-room AV events and conditionals.
 - Confirm on a controller: `C4:GetDevices` with a `C4iNames` filter, the proxy names in the Lights and Motion Sensors properties, and the light and motion sensor variable ids (marked SDK CHECK in `lib/devices.lua` and `lib/c4io.lua`).

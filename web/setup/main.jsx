@@ -250,12 +250,14 @@ function LiveView({ fp, data, live, floorId, setFloorId, images }) {
   const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
   const on = fp.devices.filter(d => d.kind === "light" && (live[d.id] || {}).level > 0).length;
   const motion = fp.devices.filter(d => d.kind === "sensor" && (live[d.id] || {}).motion).length;
+  const av = fp.rooms.filter(r => (live[`av:${r.id}`] || {}).on).length;
   const none = () => {};
   return <div className="std liveview">
     <header className="top">
       <div className="brand"><Mark /><b>Intelligent Occupancy</b></div>
       <div className="floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>
-      <div className="row"><span className="pill">{on} light{on === 1 ? "" : "s"} on</span><span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion} place${motion === 1 ? "" : "s"}` : "No motion"}</span><ThemeToggle /></div>
+      <div className="row"><span className="pill">{on} light{on === 1 ? "" : "s"} on</span><span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion} place${motion === 1 ? "" : "s"}` : "No motion"}</span>
+        {av > 0 && <span className="pill av-pill">AV on in {av} room{av === 1 ? "" : "s"}</span>}<ThemeToggle /></div>
     </header>
     {fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
       : <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
@@ -331,7 +333,7 @@ function PlanSection(props) {
   // the floorplan picture card: shown by itself on an empty floor (until closed), and again from Picture
   const [card, setCard] = useState({});
   // lights and sensors can be hidden while drawing, so the plan isn't crowded (this page only, not saved)
-  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true });
+  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true, av: true });
   useEffect(() => {   // placing a light or sensor shows that kind again, so it doesn't vanish when it's dropped
     if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: true })); }
   }, [tool]);
@@ -356,6 +358,9 @@ function PlanSection(props) {
         <button type="button" className="btn small" aria-pressed={show.sensors} onClick={() => toggle("sensors")}
           data-tip={show.sensors ? "Hide the motion and contact sensors, and what they cover" : "Show the sensors again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2.5" fill={show.sensors ? "var(--motion)" : "none"} stroke="var(--motion)" strokeWidth="1.6" /></svg>Sensors</button>
+        <button type="button" className="btn small" aria-pressed={show.av} onClick={() => toggle("av")}
+          data-tip={show.av ? "Hide each room's TV and speaker (lit while its audio or video is on)" : "Show each room's TV and speaker again"}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="7.5" rx="1.2" fill={show.av ? "var(--av)" : "none"} stroke="var(--av)" strokeWidth="1.6" /><path d="M5.5 13.5h5" stroke="var(--av)" strokeWidth="1.6" strokeLinecap="round" /></svg>AV</button>
       </div>
       <button type="button" className="btn small" aria-pressed={showCard} data-tip="Add, change or remove this floor's floorplan picture, set its scale, or find the rooms in it."
         onClick={() => { setTool("select"); setCard(c => ({ ...c, [floor.id]: showCard ? "closed" : "open" })); }}>Picture</button>
@@ -373,7 +378,7 @@ function PlanSection(props) {
         <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
           onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} idlePulse={idlePulse} />
-        {Object.values(show).some(v => !v) && <div className="hidden-note">Hidden: {[["names", "names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"]].filter(([k]) => !show[k]).map(x => x[1]).join(", ")}</div>}
+        {Object.values(show).some(v => !v) && <div className="hidden-note">Hidden: {[["names", "names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"], ["av", "TVs and speakers"]].filter(([k]) => !show[k]).map(x => x[1]).join(", ")}</div>}
         {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}
           go={(ev, after) => { setCard(c => ({ ...c, [floor.id]: "closed" })); setSel(null); setSide("inspect"); setTimeout(() => { if (ev) window.dispatchEvent(new Event(ev)); if (after) after(); }, 50); }}
           measure={() => { setCard(c => ({ ...c, [floor.id]: "closed" })); setTool("measure"); }} />}
@@ -460,8 +465,40 @@ function Check({ label, checked, onChange, hint }) {
   return <label className="check"><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} /><span>{label}{hint && <small className="muted">{hint}</small>}</span></label>;
 }
 
+// which Control4 room's audio and video this plan room shows (the room of the same name unless chosen)
+const AV_KIND = { av: "TV and speakers", video: "TV", audio: "speakers", none: "no TV or speakers connected" };
+const normName = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+function AvRoomField({ r, set, rooms, listed, a }) {
+  const same = rooms.filter(x => normName(x.name) === normName(r.name));
+  const auto = same.length === 1 ? same[0] : null;
+  const value = r.c4room == null ? "" : String(r.c4room);
+  const linked = r.c4room == null ? auto : rooms.find(x => x.id === r.c4room);
+  const state = a ? (a.on ? `On${a.tv && a.speaker ? ": TV and speakers" : a.tv ? ": TV" : a.speaker ? ": speakers" : ""}` : a.known ? "Off" : "Not known yet") : null;
+  return <div className="f"><span>Control4 room</span>
+    <select value={value} onChange={e => set("c4room", e.target.value === "" ? null : Number(e.target.value))}>
+      <option value="">{auto ? `Same name (${auto.name})` : same.length > 1 ? "Same name (more than one: choose)" : "Same name (none found)"}</option>
+      <option value="0">None: no TV or speakers here</option>
+      {rooms.map(x => <option key={x.id} value={x.id}>{x.name}{x.kind && x.kind !== "av" ? ` (${AV_KIND[x.kind]})` : ""}</option>)}
+      {r.c4room > 0 && !rooms.some(x => x.id === r.c4room) && <option value={r.c4room}>Room {r.c4room} (not found)</option>}
+    </select>
+    <small className="muted">{!rooms.length ? (listed ? "No Control4 rooms found in the project." : "The project's rooms couldn't be listed on this controller.")
+      : linked ? <>Its audio and video show as a TV and / or speaker in this room, lit while on{linked.kind ? ` (${AV_KIND[linked.kind]})` : ""}.{state && <> Now: <b>{state}</b>.</>}</>
+      : "No audio or video shown for this room."}</small></div>;
+}
+
+function AvCell({ r, set, rooms, a }) {
+  const same = rooms.filter(x => normName(x.name) === normName(r.name));
+  return <span className="av-cell">
+    <span className={"state av" + (a && a.on ? " on" : "")} title={a ? (a.on ? "On" : "Off") : "Not linked"} />
+    <select value={r.c4room == null ? "" : String(r.c4room)} onChange={e => set("c4room", e.target.value === "" ? null : Number(e.target.value))} aria-label="Control4 room">
+      <option value="">{same.length === 1 ? `Same name (${same[0].name})` : "Same name (none)"}</option>
+      <option value="0">None</option>
+      {rooms.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select></span>;
+}
+
 function Inspector(props) {
-  const { fp, edit, sel, setSel, devices, live, floor, remove, now } = props;
+  const { fp, edit, sel, setSel, devices, live, floor, remove, now, data } = props;
   if (!sel) return <FloorInspector {...props} />;
   if (sel.kind === "room") {
     const r = fp.rooms.find(x => x.id === sel.id);
@@ -483,6 +520,7 @@ function Inspector(props) {
       <div className="f"><span>Colour</span><div className="swatches">{ROOM_COLORS.map(c => <button key={c} type="button" style={{ background: c }} aria-label={c} aria-pressed={r.color === c} onClick={() => set("color", c)} />)}</div></div>
       <Check label="Manual only" checked={r.manual_only} onChange={v => set("manual_only", v)} hint="The driver will never control this room's lights, so it needs no sensor." />
       <Check label="Not connected" checked={r.island_ok} onChange={v => set("island_ok", v)} hint="This room really has no way through to the others (a garage reached from outside)." />
+      <AvRoomField r={r} set={set} rooms={arr(data && data.c4rooms)} listed={data && data.c4rooms_listed} a={live[`av:${r.id}`]} />
       <dl className="facts">
         <dt>Corners</dt><dd>{r.points.length}</dd>
         <dt>Lights</dt><dd>{lights.length ? lights.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "None"}</dd>
@@ -802,14 +840,15 @@ function shrink(file) {
 // ---------------------------------------------------------------------------------------------------------
 function Head({ title, children }) { return <div className="page-head"><h1>{title}</h1>{children && <p>{children}</p>}</div>; }
 
-function RoomsSection({ fp, edit, devices, setSection, setSel, setFloorId }) {
+function RoomsSection({ fp, edit, devices, setSection, setSel, setFloorId, data, live }) {
+  const c4rooms = arr(data && data.c4rooms);
   const show = r => { setFloorId(r.floor); setSel({ kind: "room", id: r.id }); setSection("plan"); };
   return <div className="pad stack">
     <Head title="Rooms">Every room on the plan, with what's in it. Names and types can be changed here too.</Head>
     <div className="card table-card">
       {fp.rooms.length === 0 ? <p className="muted">No rooms yet. Draw them on the Floorplan.</p> :
         <table>
-          <thead><tr><th>Room</th><th>Floor</th><th>Type</th><th>Lights</th><th>Sensors</th><th>Openings</th><th>Manual only</th><th>Not connected</th><th /></tr></thead>
+          <thead><tr><th>Room</th><th>Floor</th><th>Type</th><th>Lights</th><th>Sensors</th><th>Openings</th><th>Manual only</th><th>Not connected</th><th>Audio &amp; video (Control4 room)</th><th /></tr></thead>
           <tbody>{fp.rooms.map(r => {
             const set = (k, v) => edit(p => { p.rooms.find(x => x.id === r.id)[k] = v; });
             const lights = fp.devices.filter(d => d.kind === "light" && (d.room === r.id || arr(d.shared).includes(r.id))).length;
@@ -824,6 +863,7 @@ function RoomsSection({ fp, edit, devices, setSection, setSel, setFloorId }) {
               <td className="num">{doors}</td>
               <td><input type="checkbox" checked={!!r.manual_only} onChange={e => set("manual_only", e.target.checked)} aria-label="Manual only" /></td>
               <td><input type="checkbox" checked={!!r.island_ok} onChange={e => set("island_ok", e.target.checked)} aria-label="Not connected" /></td>
+              <td><AvCell r={r} set={set} rooms={c4rooms} a={live && live[`av:${r.id}`]} /></td>
               <td><button type="button" className="btn small" onClick={() => show(r)}>Show</button></td>
             </tr>;
           })}</tbody>

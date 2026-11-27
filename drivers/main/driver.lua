@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.15"
+DRIVER_VERSION = "0.3.16"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -26,6 +26,7 @@ local MD = require("lib.model")
 local RC = require("lib.recorder")
 local SH = require("lib.shadow")
 local SC = require("lib.scenes")
+local AV = require("lib.avrooms")
 
 S = S or {}
 local floor = math.floor
@@ -181,6 +182,7 @@ function S.discover()
 end
 
 function OnWatchedVariableChanged(idDevice, idVariable, strValue)
+  if S.av_heard and S.av_heard(idDevice, idVariable, strValue) then return end
   if not S.dev then return end
   local before = S.dev.live[tonumber(idDevice)]
   local was_level, was_motion, was_open = before and before.level, before and before.motion, before and before.open
@@ -199,6 +201,130 @@ function OnWatchedVariableChanged(idDevice, idVariable, strValue)
     update_checks()
     if was ~= S.checks.summary then log(3, "Setup checks: %s", S.checks.summary) end
   end
+end
+
+--------------------------------------------------------------------------------
+-- Room audio and video (lib/avrooms.lua): each plan room linked to a Control4 room shows a TV and / or speaker
+-- that lights up while the room's AV is on. Read only: nothing is sent to a room.
+--------------------------------------------------------------------------------
+S.av = S.av or { rooms = {}, links = {}, watching = {}, raw = {}, live = {} }
+
+-- every plan room's icons, from its linked room's variables; the page's live key moves on when one changes
+local function av_update()
+  local av, on = S.av, {}
+  local changed = false
+  for _, pr in ipairs(S.fp.rooms) do
+    local link = av.links[pr.id]
+    local x = J.null
+    if link then
+      local st = AV.read(av.raw[link.id])
+      local ic = AV.icons(st, link.kind)
+      x = { c4 = link.id, kind = link.kind or J.null, on = st.on == true, known = st.on ~= nil, tv = ic.tv, speaker = ic.speaker }
+      if x.on then on[#on + 1] = pr.name end
+    end
+    local was = av.live[pr.id]
+    local sig = function(v) return v == J.null and "-" or string.format("%s|%s|%s|%s|%s", v.c4, tostring(v.kind), tostring(v.on), tostring(v.tv), tostring(v.speaker)) end
+    if not was or sig(was) ~= sig(x) then
+      changed = true
+      if was and was ~= J.null and x ~= J.null and was.on ~= x.on then log(3, "%s: audio and video %s", pr.name, x.on and "on" or "off") end
+    end
+    av.live[pr.id] = x
+  end
+  for id in pairs(av.live) do
+    local keep = false
+    for _, pr in ipairs(S.fp.rooms) do if pr.id == id then keep = true end end
+    if not keep then av.live[id] = nil; changed = true end
+  end
+  if changed and S.dev then S.dev.key = S.dev.key + 1 end
+  local text = table.concat(on, ", ")
+  if text ~= av.on_text then av.on_text = text; IO.set_var("AV_ON_ROOMS", text) end
+end
+
+-- which Control4 room each plan room shows, and watch just those rooms' variables
+local function av_relink()
+  local av, want = S.av, {}
+  av.links = {}
+  for _, pr in ipairs(S.fp.rooms) do
+    local r, how = AV.link(pr, av.rooms)
+    if r then av.links[pr.id] = { id = r.id, name = r.name, kind = r.kind, how = how }; want[r.id] = true end
+  end
+  for id, ids in pairs(av.watching) do
+    if not want[id] then
+      for _, vid in pairs(ids) do IO.unlisten(id, vid) end
+      av.watching[id], av.raw[id] = nil, nil
+    end
+  end
+  for id in pairs(want) do
+    if not av.watching[id] then
+      -- the variables by name, else by their usual ids
+      local vars, ids = IO.device_vars(id), {}
+      for role, spec in pairs(AV.VARS) do
+        ids[role] = spec[2]
+        for vid, v in pairs(vars or {}) do
+          if type(v) == "table" and (v.name or v.varName) == spec[1] and tonumber(vid) then ids[role] = tonumber(vid) end
+        end
+      end
+      av.watching[id], av.raw[id] = ids, {}
+      for role, vid in pairs(ids) do av.raw[id][role] = IO.get_device_var(id, vid) end
+      for _, vid in pairs(ids) do IO.listen(id, vid) end
+    end
+  end
+  av_update()
+end
+
+--- the project's Control4 rooms (and what each has, from its bindings), then the links
+function S.av_discover()
+  local t = IO.get_devices(AV.C4I)
+  local rooms = {}
+  for id, v in pairs(t or {}) do
+    id = tonumber(id)
+    if id and #rooms < 300 then
+      local name = type(v) == "table" and (v.deviceName or v.name) or (type(v) == "string" and v) or nil
+      local r = { id = math.floor(id), name = name or IO.device_name(id) or ("Room " .. id) }
+      if IO.bindings_supported() then
+        -- (when the controller won't say, the kind stays unknown and both icons are drawn)
+        local failed = false
+        local kind = AV.kind(function(b) local v, err = IO.bound_provider(id, b); if err then failed = true end; return v end)
+        if not failed then r.kind = kind end
+      end
+      rooms[#rooms + 1] = r
+    end
+  end
+  table.sort(rooms, function(a, b) return a.name:lower() < b.name:lower() end)
+  S.av.rooms, S.av.listed = rooms, t ~= nil
+  av_relink()
+  log(3, "Found %d Control4 rooms for audio and video", #rooms)
+end
+
+--- a room variable changed: true when it was one of ours
+function S.av_heard(id, vid, value)
+  id = tonumber(id)
+  local ids = id and S.av.watching[id]
+  if not ids then return false end
+  for role, v in pairs(ids) do
+    if v == tonumber(vid) then
+      S.av.raw[id][role] = value
+      av_update()
+      log(4, "Room %d variable %s = %s", id, tostring(vid), tostring(value))
+      return true
+    end
+  end
+  return false
+end
+
+--- read every watched room variable again (listeners can miss a change)
+function S.av_reread()
+  for id, ids in pairs(S.av.watching) do
+    for role, vid in pairs(ids) do local v = IO.get_device_var(id, vid); if v ~= nil then S.av.raw[id][role] = v end end
+  end
+  av_update()
+end
+S.av_relink = av_relink
+
+local function av_rooms_list()
+  local out = J.array({})
+  for _, r in ipairs(S.av.rooms) do out[#out + 1] = { id = r.id, name = r.name, kind = r.kind or J.null } end
+  return out
 end
 
 --------------------------------------------------------------------------------
@@ -259,7 +385,8 @@ end
 
 -- variables for programming
 local VARS = { { "MODE", "STRING" }, { "HOME_OCCUPIED", "BOOL" }, { "OCCUPIED_ROOMS", "STRING" }, { "LAST_ROOM", "STRING" },
-  { "LEARNING_PROGRESS", "NUMBER" }, { "NEW_DEVICES", "NUMBER" }, { "PREDICTED_ROOM", "STRING" }, { "PREDICTION_SCORE", "NUMBER" } }
+  { "LEARNING_PROGRESS", "NUMBER" }, { "NEW_DEVICES", "NUMBER" }, { "PREDICTED_ROOM", "STRING" }, { "PREDICTION_SCORE", "NUMBER" },
+  { "AV_ON_ROOMS", "STRING" } }
 local function room_var(id) return room_name(id) .. " Occupied" end
 
 -- each room has its own Occupied and Vacant events and Occupied variable, kept by room id so renaming and
@@ -618,6 +745,7 @@ end
 -- the floorplan was saved: the tracker follows the new plan, the rooms' events and variables follow its rooms
 function S.plan_changed()
   sync_scene_events()
+  av_relink()
   if not L.model then return end
   sync_rooms()
   if recording() then build_tracker() end
@@ -758,6 +886,7 @@ local function live_list()
     out[tostring(id)] = { level = l.level, motion = l.motion, open = l.open, raw = l.raw, t = l.t, seen = l.seen == true }
   end
   for k, l in pairs(S.scene_live) do out[k] = { on = l.on, t = l.t, seen = true } end
+  for id, x in pairs(S.av.live) do if x ~= J.null then out["av:" .. id] = x end end
   return out
 end
 
@@ -772,6 +901,7 @@ end
 local function state()
   return { version = DRIVER_VERSION, settings = S.settings, mode = S.settings.mode, floorplan = S.fp, devices = device_list(), discovery = S.dev.how,
     live = live_list(), live_key = S.dev.key, checks = S.checks, issues = issues(),
+    c4rooms = av_rooms_list(), c4rooms_listed = S.av.listed == true,
     saved = { floorplan = S.fp_saved_at or J.null, has_prev = IO.persist_get("floorplan.prev") ~= nil and IO.persist_get("floorplan.prev") ~= "" },
     now = now() }
 end
@@ -972,6 +1102,7 @@ local function api_request(method, path, query, body)
   end
   if method == "POST" and path == "/api/devices/refresh" then
     S.discover()
+    S.av_discover()
     return 200, state()
   end
   if method == "GET" and path == "/api/insights" then return 200, insights() end
@@ -1219,6 +1350,8 @@ function OnDriverLateInit()
   pcall(LG.resume, L.log, now())   -- the Insights page's latest events and today's count, back after a restart
   for _, v in ipairs(VARS) do IO.add_var(v[1], v[2] == "BOOL" and "0" or "", v[2]) end
   S.discover()
+  S.av = { rooms = {}, links = {}, watching = {}, raw = {}, live = {} }
+  S.av_discover()
   check_new_devices()
   sync_rooms()
   S.find_agents()
@@ -1237,8 +1370,8 @@ function OnDriverLateInit()
   for _, x in ipairs(AUTO_PROPS) do IO.update_prop(x[1], tostring(S.settings.auto[x[2]])) end
   S.learn_timer = IO.timer(15000, learn_tick, true)
   -- listeners can miss a change: read everything again every 5 minutes; look for new devices every 30
-  S.reread_timer = IO.timer(300000, function() DV.reread(S.dev, now(), inverted()) end, true)
-  S.discover_timer = IO.timer(1800000, function() S.discover(); check_new_devices() end, true)
+  S.reread_timer = IO.timer(300000, function() DV.reread(S.dev, now(), inverted()); S.av_reread() end, true)
+  S.discover_timer = IO.timer(1800000, function() S.discover(); S.av_discover(); check_new_devices() end, true)
   log(3, "Intelligent Occupancy %s started", DRIVER_VERSION)
 end
 
@@ -1248,6 +1381,7 @@ function OnDriverDestroyed()
   if L.log then pcall(LG.flush, L.log) end
   if L.model_dirty then pcall(save_model) end
   for _, d in ipairs((S.dev and S.dev.list) or {}) do for _, vid in pairs(d.vars or {}) do IO.unlisten(d.id, vid) end end
+  for id, ids in pairs((S.av and S.av.watching) or {}) do for _, vid in pairs(ids) do IO.unlisten(id, vid) end end
 end
 
 -- exported for tests

@@ -38,7 +38,7 @@ export function removeCorner(edit, fp, roomId, i, notice) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true } }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true, av: true } }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -311,6 +311,35 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             strokeWidth={(selected ? 3 : 2) * px} strokeLinejoin="round" onPointerDown={e => { e.stopPropagation(); down(e, { kind: "room", id: r.id }); }} />
           {show.names !== false && <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className="room-label" strokeWidth={3 * px} textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>{r.name}</text>}
           {show.names !== false && r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>manual only</text>}
+        </g>;
+      })}
+
+      {/* room audio and video: a TV and / or speaker in the room's bottom-right corner, lit while the room's AV is on */}
+      {show.av !== false && rooms.map(r => {
+        const a = live[`av:${r.id}`];
+        if (!a) return null;
+        // what to draw: what the room has (both when that isn't known), plus anything playing
+        const tv = a.tv || a.kind === "av" || a.kind === "video" || a.kind == null;
+        const sp = a.speaker || a.kind === "av" || a.kind === "audio" || a.kind == null;
+        if (!tv && !sp) return null;
+        const s = 8.5 * px, gap = 26 * px;
+        const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
+        let at = [Math.max(...xs) - 22 * px, Math.max(...ys) - 20 * px];
+        if (!inPolygon(at, r.points) || !inPolygon([at[0] - gap * (tv && sp ? 1 : 0) - s, at[1]], r.points)) { const c = centroid(r.points); at = [c[0] + (tv && sp ? gap / 2 : 0), c[1] + 26 * px]; }
+        const label = `${r.name}: audio and video ${a.on ? "on" : a.known ? "off" : "not known yet"}`;
+        const tvAt = [at[0] - (sp ? gap : 0), at[1]];
+        return <g key={"av" + r.id} className={"av" + (a.on ? " on" : "")} style={{ pointerEvents: "none" }}>
+          <title>{label}</title>
+          {tv && <g className={"av-icon" + (a.tv ? " lit" : "")} strokeWidth={1.4 * px}>
+            {a.tv && <circle cx={tvAt[0]} cy={tvAt[1]} r={s * 1.6} className="av-glow" />}
+            <rect x={tvAt[0] - s} y={tvAt[1] - s * 0.75} width={2 * s} height={s * 1.3} rx={1.5 * px} />
+            <path d={`M${tvAt[0] - s * 0.45} ${tvAt[1] + s * 0.95}H${tvAt[0] + s * 0.45}`} fill="none" strokeLinecap="round" />
+          </g>}
+          {sp && <g className={"av-icon" + (a.speaker ? " lit" : "")} strokeWidth={1.4 * px} strokeLinejoin="round">
+            {a.speaker && <circle cx={at[0]} cy={at[1]} r={s * 1.6} className="av-glow" />}
+            <path d={`M${at[0] - s} ${at[1] - s * 0.35}h${s * 0.5}l${s * 0.65} ${-s * 0.55}v${s * 1.8}l${-s * 0.65} ${-s * 0.55}h${-s * 0.5}z`} />
+            <path d={`M${at[0] + s * 0.45} ${at[1] - s * 0.4}a${s * 0.55} ${s * 0.55} 0 0 1 0 ${s * 0.8}M${at[0] + s * 0.75} ${at[1] - s * 0.8}a${s} ${s} 0 0 1 0 ${s * 1.6}`} fill="none" strokeLinecap="round" className="av-waves" />
+          </g>}
         </g>;
       })}
 

@@ -2,6 +2,7 @@
 // for checking the page in a browser:  node tests/sim_server.js [port]   then open http://localhost:8765/
 //   ?view=1   the read-only Navigator view; /insights.html the Insights tab
 //   LEARN=1   starts in Record mode with three weeks of weekday mornings learned (SHADOW=1: then two weeks in Shadow mode)
+//   /sim/av?id=601&video=61 turns a room's TV on (&audio=70 plays music; neither turns it off)
 //   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
 // People "walk" through the sample home every few seconds, so sensors and lights change.
 const http = require("http");
@@ -29,6 +30,10 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
     vars = { [1] = { name = "LAST_MENU_SELECTED", value = "" }, [1001] = { name = "DOOR_STATE", value = "Closed" }, [1002] = { name = "LOCK_STATE", value = "Locked" } } }
   mock.devices[502] = { c4i = "garage_roller.c4z", name = "Garage Roller", room = "Garage", vars = { [1000] = { name = "STATE", value = "Down" } } }
   mock.add_contact(401, "Kitchen Door", "Kitchen", "1")   -- a door reed (opened with /sim/contact?id=401&open=1)
+  -- Control4 rooms with audio and video (/sim/av?id=601&video=61 or &audio=70; neither = off)
+  mock.add_room(601, "Living Room", { video = 81, audio = { 82 } })
+  mock.add_room(602, "Kitchen", { audio = { 83 } })
+  mock.add_room(603, "Landing", { video = 84 })
   mock.clock = os.time()
   ${process.env.EMPTY ? "" : `
   -- start from the sample plan, as if it had been saved before
@@ -58,6 +63,11 @@ http.createServer((req, res) => {
   if (req.url.startsWith("/sim/scene")) {   // a keypad running a scene: /sim/scene?id=7 (&off=1)
     const q = new URL(req.url, "http://x").searchParams;
     run(`mock.${q.get("off") ? "scene_off" : "run_scene"}(900, ${Number(q.get("id")) || 0})`);
+    res.writeHead(200); res.end("ok"); return;
+  }
+  if (req.url.startsWith("/sim/av")) {
+    const q = new URL(req.url, "http://x").searchParams;
+    run(`mock.room_av(${Number(q.get("id")) || 0}, { video = ${Number(q.get("video")) || 0}, audio = ${Number(q.get("audio")) || 0} })`);
     res.writeHead(200); res.end("ok"); return;
   }
   if (req.url.startsWith("/sim/contact")) {

@@ -58,6 +58,17 @@ Contact sensors (`contactsingle_contactswitch_c4.c4i`, such as door reeds) are p
 
 Doors run by other drivers, such as a garage roller or front door Experience button (`door_autolock.c4z` and similar), are added on the Setup tab's **Devices** page: **Add a door device**, choose the device, then choose the variable that says whether it's open (the one that looks right is picked for you; open and close the door and press **Read again** to check). From then on it works exactly like a contact sensor: place it on its door on the plan. Open counts as open, opened, opening, up, 0 or false; closed as closed, shut, down, secure, 1 or true. If it reads the wrong way round, tick **Reports open the other way round**. A device that shares no variables can't be watched; use the door's own contact sensor instead.
 
+## Room audio and video
+
+Each room on the plan can show what its Control4 room's audio and video are doing. It uses the Control4 room with the same name, or choose another (or **None**) under **Control4 room** on the room's panel, or in the **Audio & video** column on the Rooms page.
+
+- A **TV** lights up while a video source is on in that room.
+- A **speaker** lights up while music (or any audio source of its own) is playing, or while the TV's sound comes through separate speakers.
+- While the room is off they are drawn faint. A room with only a TV shows only the TV; one with only speakers, only the speaker (worked out from what is connected to the room in Composer).
+- They show on the Setup tab and on touchscreens and in the app. **AV** on the plan's toolbar hides them while drawing.
+
+The driver only watches the rooms; it never turns anything on or off.
+
 ## Rooms without a sensor
 
 A room with lights but no motion sensor of its own (a toilet or laundry off the hall) can be **Watched through** the room next door, on the room's panel. When that room's sensor sees someone and, within 90 seconds, a person turns on a light in this room, they're in here; it stays occupied until the room next door sees them again (or its lights are turned off, or an hour passes). Such a room is no longer a problem in the checks.
@@ -112,7 +123,7 @@ It is **ready for Auto mode** when the next room is right at least 70% of the ti
 | | |
 | --- | --- |
 | Events | Mode Changed, Home Occupied, Home Vacant, Learning Ready, New Device Found, Device Ready, and for each room `<Room> Occupied` and `<Room> Vacant` (Automation Paused, Automation Resumed and Override Detected arrive with Auto mode) |
-| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow mode), `PREDICTION_SCORE` (last 7 days), and `<Room> Occupied` for each room |
+| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow mode), `PREDICTION_SCORE` (last 7 days), `AV_ON_ROOMS` (the rooms whose audio or video is on), and `<Room> Occupied` for each room |
 | Conditionals | Mode is, Someone is home, Learning progress, Prediction score |
 | Commands | Set Mode, Forget Room Learning (room name), Forget All Learning (Confirm = FORGET), Relearn From History |
 
@@ -143,7 +154,7 @@ The pages use a frosted-glass look over a softly lit background (Night glass), d
 
 ## Navigator
 
-The driver's own button shows the plan with lights and sensors live, on touchscreens and in the app (also away from home). Nothing can be changed from there.
+The driver's own button shows the plan with lights, sensors and each room's TV and speaker live, on touchscreens and in the app (also away from home). Nothing can be changed from there.
 
 ## How settings are kept
 

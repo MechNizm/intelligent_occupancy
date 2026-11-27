@@ -7,7 +7,8 @@
     version = 1, rev = <n, +1 each save>, grid = 0.25,
     floors   = [ { id, name, w, h, image = { on, opacity, x, y, w, h } } ],
     rooms    = [ { id, floor, name, type, color, points = [[x,y],...], manual_only, island_ok,
-                   via = <room id: no sensor of its own, watched through that neighbouring room's sensor> } ],
+                   via = <room id: no sensor of its own, watched through that neighbouring room's sensor>,
+                   c4room = <Control4 room device id for its audio and video; 0 = none; null = the room of the same name> } ],
   Rooms whose edges meet (no gap between them) are one open-plan space and are joined with no door; a gap between
   two rooms' edges is a wall, and needs a door, archway or stairs to join them.
     openings = [ { id, type = door|sliding|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
@@ -87,7 +88,9 @@ function F.clean(raw)
         fp.rooms[#fp.rooms + 1] = { id = id, floor = tostring(r.floor), name = name_of(r.name, "Room"),
           type = F.ROOM_TYPES[r.type] and r.type or "other", color = color:match("^#%x%x%x%x%x%x$") and color or "#6c8ebf",
           points = pts, manual_only = r.manual_only == true, island_ok = r.island_ok == true,
-          via = id_of(r.via) or J.null }
+          via = id_of(r.via) or J.null,
+          -- the Control4 room whose audio and video it shows (lib/avrooms.lua): a device id, 0 = none, null = same name
+          c4room = (tonumber(r.c4room) and tonumber(r.c4room) >= 0 and tonumber(r.c4room) < 1e9) and math.floor(tonumber(r.c4room)) or J.null }
         rooms[id] = fp.rooms[#fp.rooms]
       end
     end
