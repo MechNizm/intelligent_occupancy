@@ -266,10 +266,19 @@ function Devices({ d }) {
   </>;
 }
 
-function Log({ d }) {
+function Log({ d, load, say }) {
   const kb = Math.round(d.log.bytes / 1024);
+  const [busy, setBusy] = useState(false);
+  const [at, setAt] = useState(Date.now());
+  useEffect(() => { setAt(Date.now()); }, [d]);   // the page also refreshes by itself every 10 s
+  async function refresh() {
+    setBusy(true);
+    try { await load(); setAt(Date.now()); } catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
   return <>
     <Head title="Event log">Every motion and light change while recording, kept for 30 days. Who changed a light decides whether it counts: only changes by a person teach the driver what people want.</Head>
+    <div className="row"><button type="button" className="btn" onClick={refresh} disabled={busy}>{busy ? "Refreshing…" : "Refresh"}</button>
+      <span className="muted small-note">Updated {new Date(at).toLocaleTimeString()}. It also refreshes by itself every 10 seconds.</span></div>
     <div className="card"><h2>Kept</h2><p className="muted">{d.log.files} day{d.log.files === 1 ? "" : "s"}, {kb} KB, {d.log.today} events today. Learned from {Math.round(d.model.events)} visits and moves.</p></div>
     <div className="card table-card"><h2>Latest</h2>
       {arr(d.recent).length ? <table>
