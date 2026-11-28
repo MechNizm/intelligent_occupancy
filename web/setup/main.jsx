@@ -273,7 +273,8 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   const [prefsReady, setPrefsReady] = useState(!PLAN || !!cached);
   const [show, setShow] = useState(() => ({ names: true, doors: true, lights: true, sensors: true, av: true, control: true, ...((cached && cached.show) || {}) }));
   const [pic, setPic] = useState(() => (cached && (cached.picture != null || cached.opacity != null) ? { all: { on: cached.picture, opacity: cached.opacity } } : {}));   // (null = as drawn)
-  const [unlocked, setUnlocked] = useState(false);
+  // the lock as it was left (saved with the view); the button's Switching At Start until it has been used
+  const [unlocked, setUnlocked] = useState(() => !!(cached && cached.unlocked === true));
   const [panel, setPanel] = useState(false);
   const [scale, setScale] = useState(() => (cached && Number(cached.scale) > 0 ? Number(cached.scale) : 1));   // Icon size (saved for this button)
   const [confirm, setConfirm] = useState(null);    // the room to turn off
@@ -283,7 +284,7 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   useEffect(() => {
     if (!PLAN) return;
     api("/api/view").then(v => {
-      setView(v); setUnlocked(!!v.unlocked);
+      setView(v); setUnlocked(v.prefs && typeof v.prefs.unlocked === "boolean" ? v.prefs.unlocked : !!v.unlocked);
       const p = v.prefs || {};
       setShow({ names: true, doors: true, lights: true, sensors: true, av: true, control: true, ...(p.show || {}) });
       setPic(p.picture != null || p.opacity != null ? { all: { on: p.picture, opacity: p.opacity } } : {});
@@ -295,9 +296,11 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   // the viewer's choices are kept in the driver for this button (the touchscreen's browser may not keep them)
   const scaleRef = useRef(1);
   scaleRef.current = scale;
-  const savePrefs = (sh, pc, sc) => {
+  const lockRef = useRef(null);
+  lockRef.current = unlocked;
+  const savePrefs = (sh, pc, sc, lk) => {
     if (!PLAN) return;
-    const body = { show: sh, picture: pc.on, opacity: pc.opacity, scale: sc ?? scaleRef.current };
+    const body = { show: sh, picture: pc.on, opacity: pc.opacity, scale: sc ?? scaleRef.current, unlocked: lk ?? lockRef.current };
     try { localStorage.setItem(VIEW_KEY, JSON.stringify(body)); } catch (e) {}
     api("/api/view/prefs", { method: "PUT", body }).catch(() => {});
   };
@@ -376,7 +379,7 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
         {av > 0 && <span className="pill av-pill">AV on in {av} room{av === 1 ? "" : "s"}</span>}
         {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff}</span>}
       </div>}
-      {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => setUnlocked(u => !u)}
+      {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => { const u = !unlocked; setUnlocked(u); savePrefs(show, pic.all || {}, undefined, u); }}
         title={unlocked ? "Tapping a light switches it, a room's TV or speaker turns the room off, and a room's tick turns its automatic control on or off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
         <LockIcon open={unlocked} />{unlocked ? "Control on" : "Locked"}</button>}
       {PLAN && view && view.kind !== "plan" && <p className="rail-note">View only: this page isn't linked to its Floorplan button yet. Check the button's Main Driver and Status in Composer.</p>}

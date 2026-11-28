@@ -116,6 +116,14 @@ T.eq(from(nil, "GET", "/api/view").data.prefs, nil, "another view's settings are
 r = from(710, "PUT", "/api/view/prefs", { show = { lights = "name", sensors = "device", names = false, doors = "junk" }, picture = true, opacity = 0.3 })
 T.eq(r.data.show.lights, "name", "lights by name only"); T.eq(r.data.show.sensors, "device", "sensors without names")
 T.eq(r.data.show.names, false, "room names hidden"); T.eq(r.data.show.doors, true, "anything else: shown")
+-- the lock as it was left is kept with the view
+r = from(710, "PUT", "/api/view/prefs", { show = { lights = "name" }, unlocked = true })
+T.eq(from(710, "GET", "/api/view").data.prefs.unlocked, true, "unlocked kept")
+r = from(710, "PUT", "/api/view/prefs", { show = { lights = "name" }, unlocked = false })
+T.eq(from(710, "GET", "/api/view").data.prefs.unlocked, false, "locked kept")
+r = from(710, "PUT", "/api/view/prefs", { show = { lights = "name", sensors = "device", names = false }, picture = true, opacity = 0.3 })
+T.eq(from(710, "GET", "/api/view").data.prefs.unlocked, nil, "not given: the button's Switching At Start")
+
 -- the Setup tab's choice is kept in the settings
 local btn_exec = ExecuteCommand
 ExecuteCommand = MAIN.ExecuteCommand   -- (mock.api calls the global; the button driver's replaced it)

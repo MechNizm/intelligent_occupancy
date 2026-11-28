@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## The lock is kept (0.3.35)
+
+- The Floorplan page's lock is saved with the button's view (`prefs.unlocked`, and the screen's own copy): it opens locked or unlocked as it was left. Switching At Start applies until the lock is first used.
+
 ## Floorplan page opens as it was left (0.3.33)
 
 - The floorplan page draws the plan only once its saved view (show / hide, picture, icon size) is there: the copy the screen kept last time (localStorage, per button) at once, else after `/api/view`. It no longer shows everything and then hides what was turned off.

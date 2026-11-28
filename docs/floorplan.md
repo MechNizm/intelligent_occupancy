@@ -10,13 +10,13 @@ A button for touchscreens and the Control4 app that opens the Intelligent Occupa
 2. In **Main Driver**, choose the Intelligent Occupancy driver.
 3. **Start Floor**: the floor it opens on (the list fills in once the main driver has answered).
 4. **Light Switching**, **Room Off** and **Room Control**: whether this button may switch lights, turn rooms off, and turn rooms' automatic control on and off. Set them to **Not allowed** for a view-only button.
-5. **Switching At Start**: **Locked** (taps don't switch anything until the lock at the top is tapped) or **Unlocked**.
+5. **Switching At Start**: **Locked** (taps don't switch anything until the lock is tapped) or **Unlocked**, until the lock is first used; after that the page opens as it was left.
 6. **Theme**: the page's light or dark look; **Driver default** uses the main driver's choice. The viewer can change it with the button at the top.
 
 ## On the page
 
 - The plan takes the screen; **floors**, the lights and AV counts, the lock, **View** and light / dark are in a column on the right (in portrait, a band along the top).
-- **Locked / Control on**: tap to lock or unlock switching. Locked, a tap on a light or a room only says what it is.
+- **Locked / Control on**: tap to lock or unlock switching. Locked, a tap on a light or a room only says what it is. The lock is kept with this button's view, so the page opens locked or unlocked as it was left, on every screen showing the button.
 - Unlocked, **tap a light** to turn it on or off (on goes to the light's usual on level).
 - **Tap a room's tick** (its automatic control badge) to turn its automatic control off, or on again (the main driver's Touchscreen Control property can switch this off for every touchscreen).
 - **Tap a room's TV or speaker** while it's lit (its audio or video is on): you're asked to confirm, then the room is turned off, as Room Off does on a touchscreen.
@@ -44,7 +44,7 @@ The floorplan picture; grey when the main driver hasn't answered for 30 seconds 
 | Light Switching | Allowed: tapping a light switches it (when unlocked). Not allowed: view only |
 | Room Off | Allowed: tapping a lit TV or speaker turns the room off (when unlocked, after a confirmation). Not allowed: view only |
 | Room Control | Allowed: tapping a room's tick turns its automatic control on or off (when unlocked). Not allowed: view only |
-| Switching At Start | Locked or Unlocked when the page opens |
+| Switching At Start | Locked or Unlocked when the page opens, until the lock is first used (then it opens as it was left) |
 | Theme | Driver default, Dark or Light |
 | Status | Connected, or why not |
 | Page Requests | How many of the page's requests arrived here, were passed on to the Intelligent Occupancy driver and were answered (for finding out why a page doesn't load) |
