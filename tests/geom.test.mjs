@@ -1,5 +1,5 @@
 // Page geometry (web/setup/geom.js): node tests/geom.test.mjs
-import { splitPolygon, area, inPolygon, coveredRooms, centroid, openPlanPairs } from "../web/setup/geom.js";
+import { splitPolygon, area, inPolygon, coveredRooms, centroid, openPlanPairs, openPlanGroups, spaceAt } from "../web/setup/geom.js";
 let n = 0;
 const ok = (c, msg) => { n++; if (!c) { console.error("FAIL geom: " + msg); process.exit(1); } };
 const rect = [[0, 0], [10, 0], [10, 8], [0, 8]];
@@ -24,4 +24,23 @@ const R = (id, x, y, w, h) => ({ id, floor: "f1", points: [[x, y], [x + w, y], [
 const op = openPlanPairs([R("kit", 0, 0, 4, 4), R("din", 4, 0, 4, 4), R("bed", 8.15, 0, 4, 4), R("nook", 0, 4, 0.2, 0.2)]);
 ok(op.length === 1 && op[0].a === "kit" && op[0].b === "din", "kitchen and dining open plan; the bedroom behind a wall gap isn't");
 ok(Math.abs(op[0].edges[0][0][1] - op[0].edges[0][1][1]) === 4, "the shared stretch is the whole 4 m edge");
+// what a sensor sees stops at walls: a sensor in the kitchen sees the dining room (open plan, edges touch)
+// but not the bedroom behind a wall gap, even within range
+{
+  const rooms = [R("kit", 0, 0, 4, 4), R("din", 4, 0, 4, 4), R("bed", 0, 4.15, 8, 4)];
+  const cov = coveredRooms({ x: 3.8, y: 3.8, radius: 5, cone: 360 }, rooms);
+  ok(cov.includes("kit") && cov.includes("din"), "sees its room and the open-plan room: " + cov);
+  ok(!cov.includes("bed"), "not through the wall into the bedroom: " + cov);
+  // open plan carries on, room to room: kitchen - dining - lounge
+  const chain = [...rooms, R("lng", 8, 0, 4, 4)];
+  ok(coveredRooms({ x: 7.5, y: 2, radius: 6, cone: 360 }, chain).includes("lng"), "through the dining room into the lounge (no walls)");
+  // a sensor on the wall line (in the gap) belongs to the nearest room
+  const onWall = coveredRooms({ x: 2, y: 4.07, radius: 3, cone: 90, dir: 90 }, rooms);
+  ok(onWall.includes("bed") && !onWall.includes("kit"), "on the wall, facing the bedroom: the bedroom only: " + onWall);
+  // outside every room: not limited
+  ok(coveredRooms({ x: -3, y: 2, radius: 5, cone: 360 }, rooms).includes("kit"), "a sensor outside every room isn't limited");
+  const g = openPlanGroups(chain);
+  ok(g.get("kit").has("lng") && !g.get("kit").has("bed"), "open-plan groups");
+  ok(spaceAt([1, 1], chain).home === "kit", "the room it's in");
+}
 console.log(`ok   geom.test.mjs (${n} checks)`);

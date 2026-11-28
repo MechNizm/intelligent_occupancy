@@ -1,7 +1,7 @@
 // The floorplan canvas: draws one floor (picture, grid, rooms, openings, lights, sensors and their live state)
 // and turns pointer input into edits. All coordinates are metres; the view is { x, y, z } with z pixels per metre.
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, coveragePath, newId, inPolygon, openPlanPairs } from "./geom.js";
+import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, coveragePath, newId, inPolygon, openPlanPairs, openPlanGroups, spaceAt, sensorPoint } from "./geom.js";
 
 export const ROOM_COLORS = ["#6c8ebf", "#82b366", "#d79b00", "#b85450", "#9673a6", "#3d9c9c", "#c27ba0", "#8c8c3c"];
 export const devKey = d => `${d.kind}:${d.id}`;
@@ -9,7 +9,7 @@ export const devKey = d => `${d.kind}:${d.id}`;
 export const openingWidth = o => Number(o.width) > 0 ? Number(o.width) : o.type === "stairs" ? 1.0 : o.type === "arch" ? 1.2 : o.type === "sliding" ? 1.6 : 0.9;
 
 // where a light belongs and what a sensor covers, after it moved or the rooms changed
-export function settleDevice(fp, d) {
+export function settleDevice(fp, d, pairsByFloor) {
   const rooms = fp.rooms.filter(r => r.floor === d.floor);
   if (d.kind === "contact") {
     // on the nearest door (within 80 cm) unless chosen by hand; otherwise in the room it's in
@@ -22,10 +22,15 @@ export function settleDevice(fp, d) {
     return d;
   }
   if (d.kind === "light") { const r = roomAt([d.x, d.y], rooms); d.room = r ? r.id : null; d.shared = (d.shared || []).filter(id => fp.rooms.some(x => x.id === id) && id !== d.room); }
-  else if (d.covers_auto !== false) d.covers = coveredRooms(d, rooms);
+  else if (d.covers_auto !== false) d.covers = coveredRooms(d, rooms, pairsByFloor && pairsByFloor[d.floor]);
   return d;
 }
-export function settleAll(fp) { for (const d of fp.devices) settleDevice(fp, d); return fp; }
+export function settleAll(fp) {
+  const pairs = {};   // open-plan pairs once per floor, not once per device
+  for (const f of fp.floors) pairs[f.id] = openPlanPairs(fp.rooms.filter(r => r.floor === f.id));
+  for (const d of fp.devices) settleDevice(fp, d, pairs);
+  return fp;
+}
 
 // take a corner out of a room (a room keeps at least three). Returns false when it can't.
 export function removeCorner(edit, fp, roomId, i, notice) {
@@ -50,6 +55,14 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
   const rooms = fp.rooms.filter(r => r.floor === floor.id);
   const openings = fp.openings.filter(o => o.floor === floor.id);
   const open = React.useMemo(() => openPlanPairs(rooms), [JSON.stringify(rooms.map(r => r.points))]);
+  const groups = React.useMemo(() => openPlanGroups(rooms, open), [open]);
+  // the open-plan space a device is in, as an svg clip: what it lights or sees ends at the walls (null: not in a room)
+  const spaceClip = (id, d, extra) => {
+    const sp = spaceAt(d.kind === "sensor" ? sensorPoint(d, rooms) : [d.x, d.y], rooms, open, groups);
+    if (!sp) return null;
+    const list = [...sp.rooms, ...rooms.filter(r => (extra || []).includes(r.id) && !sp.ids.has(r.id))];
+    return <clipPath id={id}>{list.map(r => <polygon key={r.id} points={r.points.map(p => p.join(",")).join(" ")} />)}</clipPath>;
+  };
   const placed = fp.devices.filter(d => d.floor === floor.id);
   const g = fp.grid || 0.25;
   const sn = v => (snap ? round(snapTo(v, g)) : round(v));
@@ -426,13 +439,18 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       {show.sensors && placed.filter(d => d.kind === "sensor").map(d => {
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const selected = isSel("device", key);
+        const space = spaceClip(`sp-${d.id}`, d);
         return <g key={key} className={"sensor" + (l.motion ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}>
-          <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
-          {/* the pulse spreads out from the sensor, only inside what it sees (a cone for a narrow sensor) */}
-          {(l.motion || idlePulse) && <>
-            <clipPath id={`cov-${d.id}`}><path d={coveragePath(d)} /></clipPath>
-            <g clipPath={`url(#cov-${d.id})`}><circle key={l.motion ? "on" : "idle"} cx={d.x} cy={d.y} r={d.radius} className={"pulse" + (l.motion ? "" : " idle")} strokeWidth={(l.motion ? 2 : 1.5) * px} /></g>
-          </>}
+          {space}
+          {/* what it sees stops at the walls of its space (its room and the rooms open plan to it) */}
+          <g clipPath={space ? `url(#sp-${d.id})` : undefined}>
+            <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
+            {/* the pulse spreads out from the sensor, only inside what it sees (a cone for a narrow sensor) */}
+            {(l.motion || idlePulse) && <>
+              <clipPath id={`cov-${d.id}`}><path d={coveragePath(d)} /></clipPath>
+              <g clipPath={`url(#cov-${d.id})`}><circle key={l.motion ? "on" : "idle"} cx={d.x} cy={d.y} r={d.radius} className={"pulse" + (l.motion ? "" : " idle")} strokeWidth={(l.motion ? 2 : 1.5) * px} /></g>
+            </>}
+          </g>
           <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
             <rect x={d.x - 8 * px} y={d.y - 8 * px} width={16 * px} height={16 * px} rx={4 * px} className="sensor-icon" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} />
             <path d={`M${d.x - 3 * px} ${d.y + 2 * px}a${4 * px} ${4 * px} 0 0 1 ${6 * px} 0M${d.x - 5 * px} ${d.y - 1 * px}a${7 * px} ${7 * px} 0 0 1 ${10 * px} 0`} className="sensor-waves" strokeWidth={1.4 * px} fill="none" />
@@ -469,7 +487,11 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const lvl = l.level || 0, selected = isSel("device", key);
         return <g key={key} className={"light" + (lvl > 0 ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}
           onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
-          {lvl > 0 && <circle cx={d.x} cy={d.y} r={0.5 + 1.3 * (lvl / 100)} fill="url(#glow)" style={{ pointerEvents: "none" }} />}
+          {lvl > 0 && (() => {
+            // the glow lights its own room and the rooms open plan to it (and rooms it's marked as lighting), not through walls
+            const space = spaceClip(`lsp-${d.id}`, d, d.shared);
+            return <>{space}<circle cx={d.x} cy={d.y} r={0.5 + 1.3 * (lvl / 100)} fill="url(#glow)" clipPath={space ? `url(#lsp-${d.id})` : undefined} style={{ pointerEvents: "none" }} /></>;
+          })()}
           <circle cx={d.x} cy={d.y} r={8 * px} className="bulb" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} style={{ fillOpacity: lvl > 0 ? 0.35 + 0.65 * lvl / 100 : 0 }} />
           {d.light_type === "switch" ? <rect x={d.x - 2.5 * px} y={d.y - 2.5 * px} width={5 * px} height={5 * px} className="bulb-core" />
             : <circle cx={d.x} cy={d.y} r={2.5 * px} className="bulb-core" />}

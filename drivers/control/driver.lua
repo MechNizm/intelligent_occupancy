@@ -17,7 +17,7 @@
       SendDataToUI("IO_API_REPLY", { PIECE }).
     - The last page address is kept in persist, so the button works straight after a reboot.
 ]]
-DRIVER_VERSION = "0.3.19"
+DRIVER_VERSION = "0.3.20"
 local BINDING = 5001
 local timers = {}
 

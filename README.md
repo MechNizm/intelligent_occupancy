@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Sensors and lights stop at walls (0.3.20)
+
+- Rooms whose edges touch are one open-plan space (the same rule as the open-plan joins). A motion sensor's rooms (`coveredRooms`) are worked out only within the space it is in: its room (or, on a wall line, the room it faces, `sensorPoint`) and the rooms open plan to it, carried on room to room. A wall gap stops it; doors count as walls.
+- On the plan, a sensor's range and pulse, and a light's glow, are clipped to that space (a light's glow also to the rooms it's marked as lighting).
+- Opening the Setup tab works out again the rooms of sensors that weren't chosen by hand; any change shows as unsaved, with a notice, until saved.
+
 ## Room variables follow the rooms (0.3.19)
 
 - `IO.del_var` always asks Control4 to delete: variables stay in the project across restarts, so a room renamed or deleted after a restart used to leave its old `<Room> Occupied` behind.

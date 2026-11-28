@@ -85,10 +85,15 @@ export function inCoverage(p, s) {
   return diff <= s.cone / 2;
 }
 
-// rooms a sensor covers: at least 1 m2 of the room, or a quarter of a small room, lies in its coverage
-export function coveredRooms(s, rooms) {
+// rooms a sensor covers: at least 1 m2 of the room, or a quarter of a small room, lies in its coverage. It sees
+// no further than the walls of the space it is in: its own room and the rooms open plan to it (edges that
+// touch); a wall (a gap between rooms, doors included: they can be shut) stops it. A sensor outside every room
+// isn't limited. pairs: openPlanPairs(rooms), when the caller has them already.
+export function coveredRooms(s, rooms, pairs) {
   const step = 0.2, cell = step * step, out = [];
+  const sp = spaceAt(sensorPoint(s, rooms), rooms, pairs);
   for (const r of rooms) {
+    if (sp && !sp.ids.has(r.id)) continue;
     const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
     const x0 = Math.max(Math.min(...xs), s.x - s.radius), x1 = Math.min(Math.max(...xs), s.x + s.radius);
     const y0 = Math.max(Math.min(...ys), s.y - s.radius), y1 = Math.min(Math.max(...ys), s.y + s.radius);
@@ -186,4 +191,41 @@ export function openPlanPairs(rooms) {
     if (edges.length) out.push({ a: A.id, b: B.id, edges });
   }
   return out;
+}
+
+// The open-plan space a point is in: the room it's in (or, on a wall line, the room whose wall is nearest, within
+// 0.5 m), and every room joined to it by edges that touch, room to room. Returns { home, ids: Set, rooms } or null.
+export function openPlanGroups(rooms, pairs) {
+  const next = new Map(rooms.map(r => [r.id, new Set()]));
+  for (const x of pairs || openPlanPairs(rooms)) { if (next.has(x.a) && next.has(x.b)) { next.get(x.a).add(x.b); next.get(x.b).add(x.a); } }
+  const group = new Map();
+  for (const r of rooms) {
+    if (group.has(r.id)) continue;
+    const ids = new Set([r.id]), stack = [r.id];
+    while (stack.length) for (const y of next.get(stack.pop())) if (!ids.has(y)) { ids.add(y); stack.push(y); }
+    for (const id of ids) group.set(id, ids);
+  }
+  return group;
+}
+export function homeRoom(p, rooms, tol = 0.5) {
+  const r = roomAt(p, rooms);
+  if (r) return r;
+  let best = null;
+  for (const x of rooms) { const w = nearestWall(p, x.points); if (w.dist <= tol && (!best || w.dist < best.d)) best = { r: x, d: w.dist }; }
+  return best ? best.r : null;
+}
+export function spaceAt(p, rooms, pairs, groups) {
+  const home = homeRoom(p, rooms);
+  if (!home) return null;
+  const ids = (groups || openPlanGroups(rooms, pairs)).get(home.id) || new Set([home.id]);
+  return { home: home.id, ids, rooms: rooms.filter(r => ids.has(r.id)) };
+}
+// where to look for a sensor's space: the sensor itself, or for one that faces a way (a cone) and is on a wall
+// line or a corner (in no room), a little way in front of it, in the room it looks into
+export function sensorPoint(s, rooms) {
+  const p = [s.x, s.y];
+  if ((s.cone ?? 360) >= 360 || roomAt(p, rooms)) return p;
+  const a = ((s.dir || 0) * Math.PI) / 180;
+  for (const k of [0.3, 0.6, 1]) { const q = [s.x + Math.cos(a) * k, s.y + Math.sin(a) * k]; if (roomAt(q, rooms)) return q; }
+  return p;
 }

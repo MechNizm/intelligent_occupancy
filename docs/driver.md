@@ -82,6 +82,12 @@ Each room on the plan can show what its Control4 room's audio and video are doin
 
 The driver only watches the rooms; it never turns anything on or off.
 
+## What sensors see and lights reach
+
+Rooms drawn so their edges touch are one open-plan space; a gap between rooms is a wall. A motion sensor sees only within its own space: its room and the rooms open plan to it, not through a wall or a door. So the rooms it covers (worked out from its range) stop at the walls, and on the plan its range is drawn only inside that space. A light's glow is drawn the same way (plus any rooms it's marked as lighting). If a sensor really sees further, through a doorway that's always open, tick the rooms by hand on its panel.
+
+When you first open the Setup tab after updating to 0.3.20, sensors whose rooms change under this rule show as unsaved changes; check them and Save.
+
 ## Rooms without a sensor
 
 A room with lights but no motion sensor of its own (a toilet or laundry off the hall) can be **Watched through** the room next door, on the room's panel. When that room's sensor sees someone and, within 90 seconds, a person turns on a light in this room, they're in here; it stays occupied until the room next door sees them again (or its lights are turned off, or an hour passes). Such a room is no longer a problem in the checks.

@@ -73,7 +73,19 @@ function App() {
     setData(s);
     setChecks(s.checks);
     setLive(s.live || {}); liveKey.current = s.live_key;
-    if (!keepEdits) { setPlan(p); past.current = []; future.current = []; setSavedJson(JSON.stringify(p)); setBaseRev(p.rev); }
+    if (!keepEdits) {
+      setPlan(p); past.current = []; future.current = []; setSavedJson(JSON.stringify(p)); setBaseRev(p.rev);
+      // sensors whose rooms were worked out before coverage stopped at walls (0.3.20): work them out again; the
+      // change shows as unsaved, so it's seen before it's used
+      if (!VIEW) {
+        const again = settleAll(clone(p));
+        const changed = again.devices.filter((d, i) => d.kind === "sensor" && JSON.stringify(d.covers) !== JSON.stringify(p.devices[i].covers));
+        if (changed.length) {
+          setPlan(again);
+          setTimeout(() => say(`${changed.length} motion sensor${changed.length === 1 ? "'s" : "s'"} rooms worked out again: what a sensor sees now stops at walls. Check them, then Save.`), 300);
+        }
+      }
+    }
     setFloorId(f => (p.floors.some(x => x.id === f) ? f : p.floors[0].id));
     for (const f of p.floors) if (f.image && f.image.on && !images[f.id]) api(`/api/floorplan/image?floor=${encodeURIComponent(f.id)}`).then(r => r.data && setImages(m => ({ ...m, [f.id]: r.data }))).catch(() => {});
   }, [images]);
@@ -741,7 +753,7 @@ function Inspector(props) {
         <div className="f"><span>Covers</span>
           {floorRooms.length ? <div className="checks">{floorRooms.map(r => <Check key={r.id} label={r.name} checked={arr(d.covers).includes(r.id)}
             onChange={v => set(x => { x.covers_auto = false; x.covers = v ? [...arr(x.covers), r.id] : arr(x.covers).filter(y => y !== r.id); })} />)}</div> : <small className="muted">Draw rooms first.</small>}
-          <small className="muted">{d.covers_auto !== false ? "Worked out from the range shown on the plan." : "Chosen by hand."}</small>
+          <small className="muted">{d.covers_auto !== false ? "Worked out from the range shown on the plan. It stops at walls: it sees its own room and the rooms open plan to it (edges that touch), not through a wall or a door. Tick rooms by hand if this sensor really sees further, through a doorway that's always open." : "Chosen by hand."}</small>
           {d.covers_auto === false && <button type="button" className="btn small" onClick={() => set(x => { x.covers_auto = true; x.covers = coveredRooms(x, floorRooms); })}>Work it out from the range</button>}</div>
         <Check label="Reports motion the other way round" checked={d.invert} onChange={v => set(x => { x.invert = v; })} hint="Tick this if the sensor shows motion when nobody is there. Takes effect when you save." />
       </>}
