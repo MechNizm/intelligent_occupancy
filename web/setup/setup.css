@@ -267,3 +267,17 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 .btn.lock{display:inline-flex;gap:6px;align-items:center}
 .btn.lock.open{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,var(--line))}
 .row.end{justify-content:flex-end}
+/* a device shown by its name only: the icon is still there to tap or drag, but not drawn; the name shows its state */
+.name-only .bulb,.name-only .bulb-core,.name-only .sensor-icon,.name-only .sensor-waves,.name-only .contact-icon,.name-only .contact-link{opacity:0}
+.light.name-only.on .dev-label{fill:var(--lamp);font-weight:700}
+.sensor.name-only.motion .dev-label{fill:var(--motion-on);font-weight:700}
+.contact.name-only.open .dev-label{fill:var(--warn);font-weight:700}
+/* the show / hide buttons with a menu: device and name, device only, name only */
+.show-split{position:relative;display:inline-flex}
+.show-split > .btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.show-split > .btn.caret{border-top-left-radius:0;border-bottom-left-radius:0;border-left:0;padding:0 7px;min-width:0}
+.show-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:40;display:flex;flex-direction:column;min-width:170px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.show-menu button{display:flex;gap:8px;align-items:center;text-align:left;min-height:36px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--fg);cursor:pointer;font-size:13.5px;white-space:nowrap}
+.show-menu button[aria-checked="true"]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.show-menu button[aria-checked="true"]::before{content:"\2713";color:var(--accent)}
+.show-menu button[aria-checked="false"]::before{content:"";display:inline-block;width:.75em}

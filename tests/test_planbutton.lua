@@ -92,10 +92,22 @@ T.eq(r.status, 200, "saved")
 v = from(710, "GET", "/api/view")
 T.eq(v.data.prefs.show.sensors, false, "sensors hidden"); T.eq(v.data.prefs.opacity, 0.3, "picture opacity")
 T.eq(from(nil, "GET", "/api/view").data.prefs, nil, "another view's settings are its own")
+-- lights and sensors shown as device and name, device only or name only
+r = from(710, "PUT", "/api/view/prefs", { show = { lights = "name", sensors = "device", names = false, doors = "junk" }, picture = true, opacity = 0.3 })
+T.eq(r.data.show.lights, "name", "lights by name only"); T.eq(r.data.show.sensors, "device", "sensors without names")
+T.eq(r.data.show.names, false, "room names hidden"); T.eq(r.data.show.doors, true, "anything else: shown")
+-- the Setup tab's choice is kept in the settings
+local btn_exec = ExecuteCommand
+ExecuteCommand = MAIN.ExecuteCommand   -- (mock.api calls the global; the button driver's replaced it)
+local st2, sv = mock.api("PUT", "/api/settings", { setup = { show = { sensors = "device", lights = false } } })
+ExecuteCommand = btn_exec
+T.eq(sv.setup.show.sensors, "device", "Setup tab: sensors without names"); T.eq(sv.setup.show.lights, false, "lights hidden")
+T.eq(S.settings.setup.snap, true, "other setup settings untouched")
 -- after a restart the button is remembered with what it may do
 mock.clock = mock.clock + 60
 mock.boot()
 MAIN.ExecuteCommand = ExecuteCommand
 T.eq(from(710, "POST", "/api/light", { id = 202, on = true }).status, 200, "still allowed after a restart")
 T.eq(from(710, "GET", "/api/view").data.prefs.opacity, 0.3, "settings kept")
+T.eq(S.settings.setup.show.sensors, "device", "the Setup tab's choice kept after a restart")
 return T.n

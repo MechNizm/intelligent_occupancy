@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Showing names: device and name, device only, name only (0.3.23)
+
+- Lights and Sensors on the plan's show / hide buttons (Setup tab and the Floorplan button's View) have a menu: Device and name, Device only, Name only, Hidden (`show.lights` / `show.sensors`: false, "both", "device" or "name"; true from earlier is "both"). Name only keeps the device there to tap or drag, but draws its name in its place, lit while the light is on or the sensor sees motion. Names hides the room names.
+- The Setup tab's choices are kept in the settings (`settings.setup.show`); the Floorplan button's in its view settings.
+
 ## Floorplan button: the locked plan, lights and room AV by touch (0.3.22)
 
 - New companion driver **Intelligent Occupancy Floorplan** (`dist/intelligent_occupancy_floorplan.c4z`): the same button driver.lua as the Control button, built with `VIEW_KIND = "plan"`. Its web view is `setup.html?view=plan&v=<button>`: the plan, nothing editable.

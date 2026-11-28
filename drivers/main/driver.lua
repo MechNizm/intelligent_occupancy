@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.22"
+DRIVER_VERSION = "0.3.23"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1329,6 +1329,8 @@ local function api_request(method, path, query, body)
       if type(b.setup) == "table" then
         if b.setup.snap ~= nil then S.settings.setup.snap = b.setup.snap ~= false end
         if b.setup.idle_pulse ~= nil then S.settings.setup.idle_pulse = b.setup.idle_pulse ~= false end
+        -- what the Setup tab's plan shows (names, doors, lights and sensors as device / name / both, AV, control)
+        if type(b.setup.show) == "table" and S.clean_show then S.settings.setup.show = S.clean_show(b.setup.show) end
       end
       S.settings_unreadable = nil
       save_settings(); apply_debug()
@@ -1553,6 +1555,19 @@ NAV_ALLOWED["GET /api/control"] = true
 -- turning rooms off where that button's properties allow it. from = the button the request came through
 -- (REPLY_TO), nil for this driver's own button (which may look, not switch).
 local SHOW_KEYS = { "names", "doors", "lights", "sensors", "av", "control" }
+local SHOW_MODES = { both = true, device = true, name = true }   -- lights and sensors: the device and its name, either one
+--- what a page asks the plan to show: { [key] = true / false, or for lights and sensors a mode }
+function S.clean_show(t)
+  local show = {}
+  if type(t) ~= "table" then return show end
+  for _, k in ipairs(SHOW_KEYS) do
+    local v = t[k]
+    if v ~= nil then
+      if (k == "lights" or k == "sensors") and SHOW_MODES[v] then show[k] = v else show[k] = v ~= false end
+    end
+  end
+  return show
+end
 local function view_api(method, path, body, from)
   local v = from and S.ctl_views[from] or nil
   local plan = v and v.kind == "plan" and v or nil
@@ -1565,8 +1580,7 @@ local function view_api(method, path, body, from)
   if method == "PUT" and path == "/api/view/prefs" then
     local b = J.decode(body or "")
     if type(b) ~= "table" then return 400, { error = "Unreadable" } end
-    local show = {}
-    for _, k in ipairs(SHOW_KEYS) do if type(b.show) == "table" and b.show[k] ~= nil then show[k] = b.show[k] ~= false end end
+    local show = S.clean_show(b.show)
     local op = tonumber(b.opacity)
     S.settings.ui.views[key] = { show = show, picture = b.picture == nil and J.null or b.picture == true,
       opacity = op and math.max(0, math.min(1, op)) or J.null }

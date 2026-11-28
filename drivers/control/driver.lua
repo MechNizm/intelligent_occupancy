@@ -17,7 +17,7 @@
       SendDataToUI("IO_API_REPLY", { PIECE }).
     - The last page address is kept in persist, so the button works straight after a reboot.
 ]]
-DRIVER_VERSION = "0.3.22"
+DRIVER_VERSION = "0.3.23"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"

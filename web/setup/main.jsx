@@ -8,7 +8,7 @@ import "../shared/ui.css";
 import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
-import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner } from "./plan.jsx";
+import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner, ShowSplit, showMode } from "./plan.jsx";
 import { coveredRooms, newId, round, snapTo, splitPolygon, openPlanPairs } from "./geom.js";
 import { findRooms } from "./autorooms.js";
 import "./setup.css";
@@ -344,7 +344,9 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
         <ThemeToggle /></div>
     </header>
     {PLAN && panel && <div className="view-panel" role="group" aria-label="What the plan shows">
-      <div className="showhide">{SHOW_ITEMS.map(([k, label]) => <button key={k} type="button" className="btn small" aria-pressed={show[k] !== false} onClick={() => toggle(k)}>{label}</button>)}</div>
+      <div className="showhide">{SHOW_ITEMS.map(([k, label]) => k === "lights" || k === "sensors"
+        ? <ShowSplit key={k} label={label} value={show[k]} onChange={v => { const n = { ...show, [k]: v }; setShow(n); savePrefs(n, pic.all || {}); }} />
+        : <button key={k} type="button" className="btn small" aria-pressed={show[k] !== false} onClick={() => toggle(k)}>{label === "Names" ? "Room names" : label}</button>)}</div>
       <div className="picture-ctl">
         <button type="button" className="btn small" aria-pressed={!!picNow.on && hasPicture} disabled={!hasPicture} onClick={() => setPicture({ on: !picNow.on })}
           title={hasPicture ? "The floor's background picture" : "This floor has no background picture (add one on the Setup tab)"}>Picture</button>
@@ -438,12 +440,19 @@ function PlanSection(props) {
   useEffect(() => { if (sel) setSide("inspect"); }, [sel && sel.kind, sel && sel.id]);
   // the floorplan picture card: shown by itself on an empty floor (until closed), and again from Picture
   const [card, setCard] = useState({});
-  // lights and sensors can be hidden while drawing, so the plan isn't crowded (this page only, not saved)
-  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true, av: true, control: true });
+  // what the plan shows, so it isn't crowded while drawing; kept in the driver's settings (Composer's tab doesn't
+  // keep page storage), lights and sensors as device and name, device only or name only
+  const [show, setShowState] = useState(() => ({ names: true, doors: true, lights: true, sensors: true, av: true, control: true, ...((props.data && props.data.settings.setup.show) || {}) }));
+  const setShow = fn => setShowState(x => {
+    const n = typeof fn === "function" ? fn(x) : fn;
+    api("/api/settings", { method: "PUT", body: { setup: { show: n } } }).catch(() => {});
+    return n;
+  });
   useEffect(() => {   // placing a light or sensor shows that kind again, so it doesn't vanish when it's dropped
-    if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: true })); }
+    if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: "both" })); }
   }, [tool]);
-  const toggle = k => { setShow(x => ({ ...x, [k]: !x[k] })); if (sel && sel.kind === "device" && (k === "lights" ? sel.id.startsWith("light:") : k === "sensors" && !sel.id.startsWith("light:"))) setSel(null); };
+  const setKind = (k, v) => { setShow(x => ({ ...x, [k]: v })); if (!v && sel && sel.kind === "device" && (k === "lights" ? sel.id.startsWith("light:") : k === "sensors" && !sel.id.startsWith("light:"))) setSel(null); };
+  const toggle = k => setKind(k, !show[k]);
   const empty = !images[floor.id] && !fp.rooms.some(r => r.floor === floor.id);
   const showCard = tool === "select" && (card[floor.id] === "open" || (empty && card[floor.id] !== "closed"));
   return <div className="plan-section">
@@ -453,17 +462,17 @@ function PlanSection(props) {
       <span className="grow" />
       <div className="showhide" role="group" aria-label="Show on the plan">
         <button type="button" className="btn small" aria-pressed={show.names} onClick={() => toggle("names")}
-          data-tip={show.names ? "Hide the room names" : "Show the room names again"}>
+          data-tip={show.names ? "Hide the room names (the lights' and sensors' names are under the arrows beside Lights and Sensors)" : "Show the room names again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 4h10M8 4v9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>Names</button>
         <button type="button" className="btn small" aria-pressed={show.doors} onClick={() => toggle("doors")}
           data-tip={show.doors ? "Hide the doors, archways, stairs and open-plan joins" : "Show the doors, archways and stairs again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 13h10M4 13V4M4 4a9 9 0 019 9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>Doors</button>
-        <button type="button" className="btn small" aria-pressed={show.lights} onClick={() => toggle("lights")}
-          data-tip={show.lights ? "Hide the lights, to draw without them in the way" : "Show the lights again"}>
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill={show.lights ? "var(--lamp)" : "none"} stroke="var(--lamp)" strokeWidth="1.6" /></svg>Lights</button>
-        <button type="button" className="btn small" aria-pressed={show.sensors} onClick={() => toggle("sensors")}
-          data-tip={show.sensors ? "Hide the motion and contact sensors, and what they cover" : "Show the sensors again"}>
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2.5" fill={show.sensors ? "var(--motion)" : "none"} stroke="var(--motion)" strokeWidth="1.6" /></svg>Sensors</button>
+        <ShowSplit label="Lights" value={show.lights} onChange={v => setKind("lights", v)}
+          tip={"Show or hide the lights; the arrow chooses the light and its name, the light only, or its name only"}
+          icon={<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill={show.lights ? "var(--lamp)" : "none"} stroke="var(--lamp)" strokeWidth="1.6" /></svg>} />
+        <ShowSplit label="Sensors" value={show.sensors} onChange={v => setKind("sensors", v)}
+          tip={"Show or hide the motion and contact sensors; the arrow chooses the sensor and its name, the sensor only, or its name only"}
+          icon={<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2.5" fill={show.sensors ? "var(--motion)" : "none"} stroke="var(--motion)" strokeWidth="1.6" /></svg>} />
         <button type="button" className="btn small" aria-pressed={show.av} onClick={() => toggle("av")}
           data-tip={show.av ? "Hide each room's TV and speaker (lit while its audio or video is on)" : "Show each room's TV and speaker again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="7.5" rx="1.2" fill={show.av ? "var(--av)" : "none"} stroke="var(--av)" strokeWidth="1.6" /><path d="M5.5 13.5h5" stroke="var(--av)" strokeWidth="1.6" strokeLinecap="round" /></svg>AV</button>
@@ -487,7 +496,12 @@ function PlanSection(props) {
         <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
           onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} idlePulse={idlePulse} />
-        {Object.values(show).some(v => !v) && <div className="hidden-note">Hidden: {[["names", "names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"], ["av", "TVs and speakers"], ["control", "automatic control"]].filter(([k]) => !show[k]).map(x => x[1]).join(", ")}</div>}
+        {(() => {
+          // what isn't shown: hidden kinds, and lights or sensors without their names (or shown by name only)
+          const parts = [["names", "room names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"], ["av", "TVs and speakers"], ["control", "automatic control"]].filter(([k]) => !show[k]).map(x => x[1]);
+          for (const [k, t] of [["lights", "light"], ["sensors", "sensor"]]) { const m = showMode(show[k]); if (m === "device") parts.push(`${t} names`); if (m === "name") parts.push(`${t} icons`); }
+          return parts.length ? <div className="hidden-note">Hidden: {parts.join(", ")}</div> : null;
+        })()}
         {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}
           go={(ev, after) => { setCard(c => ({ ...c, [floor.id]: "closed" })); setSel(null); setSide("inspect"); setTimeout(() => { if (ev) window.dispatchEvent(new Event(ev)); if (after) after(); }, 50); }}
           measure={() => { setCard(c => ({ ...c, [floor.id]: "closed" })); setTool("measure"); }} />}

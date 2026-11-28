@@ -82,6 +82,10 @@ Each room on the plan can show what its Control4 room's audio and video are doin
 
 The driver only watches the rooms; it never turns anything on or off.
 
+## What the plan shows
+
+The buttons above the plan show or hide room names, doors, lights, sensors, the rooms' TVs and speakers, and automatic control. **Lights** and **Sensors** have an arrow beside them with a menu: **Device and name**, **Device only** (no names), **Name only** (the name in place of the device: it lights up while the light is on, or the sensor sees motion) and **Hidden**. A note at the bottom of the plan says what's hidden. The choices are kept, the Setup tab's in the driver's settings and the Floorplan button's for that button.
+
 ## Moving a room's name and icons
 
 Each room's name, its TV and speaker, and its control badge have a usual place (the name top left, the icons in the corners). Where one of them overlaps a light, a sensor or another room's name, select the room on the Floorplan: dashed outlines appear round them, and you can drag each one where you want it. Save the plan to keep it. They move with the room when you drag the room, they're shown in the same places on touchscreens, and **Put back** (Name and icons, on the room's panel) returns them to their usual places.

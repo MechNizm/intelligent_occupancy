@@ -5,6 +5,9 @@ import { snapTo, round, centroid, nearestWall, roomAt, roomsNear, coveredRooms, 
 
 export const ROOM_COLORS = ["#6c8ebf", "#82b366", "#d79b00", "#b85450", "#9673a6", "#3d9c9c", "#c27ba0", "#8c8c3c"];
 export const devKey = d => `${d.kind}:${d.id}`;
+// how lights or sensors are shown: false (hidden), "both" (the device and its name), "device" (no name), "name" (the
+// name in place of the device). true (older saved choices) is "both".
+export const showMode = v => (v === false ? null : v === "device" || v === "name" ? v : "both");
 // an opening's width in metres: as set, or the usual for its type
 export const openingWidth = o => Number(o.width) > 0 ? Number(o.width) : o.type === "stairs" ? 1.0 : o.type === "arch" ? 1.2 : o.type === "sliding" ? 1.6 : 0.9;
 
@@ -300,6 +303,11 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
   const selRoom = sel && sel.kind === "room" ? fp.rooms.find(r => r.id === sel.id && r.floor === floor.id) : null;
   const cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : "crosshair";
   const showLabels = v.z >= 22;
+  const lightMode = showMode(show.lights), sensorMode = showMode(show.sensors);
+  // a device's name: with the device (when zoomed in enough, or selected), never (device only, unless selected),
+  // or in its place (name only); y: below the device, or on it
+  const labelOn = (mode, selected) => mode === "name" || selected || (mode === "both" && showLabels);
+  const labelY = (mode, d, below) => (mode === "name" ? d.y + fs * 0.3 : d.y + below * px);
 
   return <div ref={wrap} className="plan-wrap" onContextMenu={e => e.preventDefault()}>
     <svg ref={svg} className="plan" viewBox={vb} width={size.w} height={size.h} style={{ cursor }}
@@ -469,27 +477,28 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         </g>;
       })}
 
-      {show.sensors && placed.filter(d => d.kind === "sensor").map(d => {
+      {sensorMode && placed.filter(d => d.kind === "sensor").map(d => {
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const selected = isSel("device", key);
         const space = spaceClip(`sp-${d.id}`, d);
-        return <g key={key} className={"sensor" + (l.motion ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}>
+        return <g key={key} className={"sensor" + (l.motion ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (sensorMode === "name" ? " name-only" : "")}>
           {space}
-          {/* what it sees stops at the walls of its space (its room and the rooms open plan to it) */}
-          <g clipPath={space ? `url(#sp-${d.id})` : undefined}>
+          {/* what it sees stops at the walls of its space (its room and the rooms open plan to it); with its name
+              only, its range isn't drawn unless it's selected */}
+          {(sensorMode !== "name" || selected) && <g clipPath={space ? `url(#sp-${d.id})` : undefined}>
             <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
             {/* the pulse spreads out from the sensor, only inside what it sees (a cone for a narrow sensor) */}
             {(l.motion || idlePulse) && <>
               <clipPath id={`cov-${d.id}`}><path d={coveragePath(d)} /></clipPath>
               <g clipPath={`url(#cov-${d.id})`}><circle key={l.motion ? "on" : "idle"} cx={d.x} cy={d.y} r={d.radius} className={"pulse" + (l.motion ? "" : " idle")} strokeWidth={(l.motion ? 2 : 1.5) * px} /></g>
             </>}
-          </g>
+          </g>}
           <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
             <rect x={d.x - 8 * px} y={d.y - 8 * px} width={16 * px} height={16 * px} rx={4 * px} className="sensor-icon" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} />
             <path d={`M${d.x - 3 * px} ${d.y + 2 * px}a${4 * px} ${4 * px} 0 0 1 ${6 * px} 0M${d.x - 5 * px} ${d.y - 1 * px}a${7 * px} ${7 * px} 0 0 1 ${10 * px} 0`} className="sensor-waves" strokeWidth={1.4 * px} fill="none" />
             <title>{(known && known.name) || `Sensor ${d.id}`}{l.motion ? " (motion)" : ""}</title>
           </g>
-          {(showLabels || selected) && <text x={d.x} y={d.y + 18 * px} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle">{(known && known.name) || `Sensor ${d.id}`}</text>}
+          {labelOn(sensorMode, selected) && <text x={d.x} y={labelY(sensorMode, d, 18)} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle" style={{ pointerEvents: "none" }}>{(known && known.name) || `Sensor ${d.id}`}</text>}
           {selected && <>
             <circle cx={d.x + d.radius * Math.cos(((d.dir || 0) + ((d.cone ?? 360) >= 360 ? 0 : d.cone / 2)) * Math.PI / 180)} cy={d.y + d.radius * Math.sin(((d.dir || 0) + ((d.cone ?? 360) >= 360 ? 0 : d.cone / 2)) * Math.PI / 180)}
               r={6 * px} className="handle" strokeWidth={1.5 * px} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "radius", key }); }}><title>Drag to change how far it sees</title></circle>
@@ -499,26 +508,26 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         </g>;
       })}
 
-      {show.sensors && placed.filter(d => d.kind === "contact").map(d => {
+      {sensorMode && placed.filter(d => d.kind === "contact").map(d => {
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const selected = isSel("device", key);
         const o = d.opening && fp.openings.find(x => x.id === d.opening);
         const name = (known && known.name) || `Contact ${d.id}`;
-        return <g key={key} className={"contact" + (l.open ? " open" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}>
+        return <g key={key} className={"contact" + (l.open ? " open" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (sensorMode === "name" ? " name-only" : "")}>
           {o && <line x1={d.x} y1={d.y} x2={o.x} y2={o.y} className="contact-link" strokeWidth={1.5 * px} strokeDasharray={`${3 * px} ${3 * px}`} />}
           <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
             <rect x={d.x - 7 * px} y={d.y - 9 * px} width={14 * px} height={7 * px} rx={2 * px} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * px} />
             <rect x={d.x - 7 * px} y={d.y + (l.open ? 5 : 1) * px} width={14 * px} height={7 * px} rx={2 * px} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * px} />
             <title>{name}{l.open ? " (open)" : l.seen ? " (closed)" : ""}</title>
           </g>
-          {(showLabels || selected) && <text x={d.x} y={d.y + 22 * px} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle">{name}</text>}
+          {labelOn(sensorMode, selected) && <text x={d.x} y={labelY(sensorMode, d, 22)} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle" style={{ pointerEvents: "none" }}>{name}</text>}
         </g>;
       })}
 
-      {show.lights && placed.filter(d => d.kind === "light").map(d => {
+      {lightMode && placed.filter(d => d.kind === "light").map(d => {
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const lvl = l.level || 0, selected = isSel("device", key);
-        return <g key={key} className={"light" + (lvl > 0 ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (onTap ? " tappable" : "")}
+        return <g key={key} className={"light" + (lvl > 0 ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (onTap ? " tappable" : "") + (lightMode === "name" ? " name-only" : "")}
           onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
           {lvl > 0 && (() => {
             // the glow lights its own room and the rooms open plan to it (and rooms it's marked as lighting), not through walls
@@ -529,7 +538,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
           {d.light_type === "switch" ? <rect x={d.x - 2.5 * px} y={d.y - 2.5 * px} width={5 * px} height={5 * px} className="bulb-core" />
             : <circle cx={d.x} cy={d.y} r={2.5 * px} className="bulb-core" />}
           <title>{(known && known.name) || `Light ${d.id}`}{` (${lvl}%)`}</title>
-          {(showLabels || selected) && <text x={d.x} y={d.y + 18 * px} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle">{(known && known.name) || `Light ${d.id}`}</text>}
+          {labelOn(lightMode, selected) && <text x={d.x} y={labelY(lightMode, d, 18)} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle" style={{ pointerEvents: "none" }}>{(known && known.name) || `Light ${d.id}`}</text>}
         </g>;
       })}
 
@@ -577,5 +586,32 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     {tool === "measure" && <div className="plan-hint">Click both ends of a wall whose real length you know (or drag from one end to the other), such as an outside wall with a dimension on the drawing.</div>}
     {tool === "opening" && <div className="plan-hint">Click on the wall between two rooms. On a room's edge with no room beside it, it becomes stairs.</div>}
     {typeof tool === "object" && tool.place && <div className="plan-hint">Click where {(devices[tool.place] || {}).name || "the device"} is. Esc cancels.</div>}
+  </div>;
+}
+
+// A show / hide button with a menu (lights, sensors): the button shows or hides them; the arrow picks device and
+// name, the device only, or the name only. value: false | "both" | "device" | "name" (true = "both").
+const SHOW_MODES = [["both", "Device and name"], ["device", "Device only"], ["name", "Name only"]];
+export function ShowSplit({ label, icon, value, onChange, tip }) {
+  const [open, setOpen] = useState(false);
+  const last = useRef(showMode(value) || "both");
+  const mode = showMode(value);
+  if (mode) last.current = mode;
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [open]);
+  const modeText = mode && mode !== "both" ? ` (${mode === "device" ? "no names" : "names only"})` : "";
+  return <div className="show-split" ref={ref}>
+    <button type="button" className="btn small" aria-pressed={!!mode} data-tip={tip} onClick={() => onChange(mode ? false : last.current)}>{icon}{label}{modeText && <small className="muted">{modeText}</small>}</button>
+    <button type="button" className="btn small caret" aria-label={`How ${label.toLowerCase()} are shown`} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
+    {open && <div className="show-menu" role="menu">
+      {SHOW_MODES.map(([k, t]) => <button key={k} type="button" role="menuitemradio" aria-checked={mode === k} onClick={() => { onChange(k); setOpen(false); }}>{t}</button>)}
+      <button type="button" role="menuitemradio" aria-checked={!mode} onClick={() => { onChange(false); setOpen(false); }}>Hidden</button>
+    </div>}
   </div>;
 }
