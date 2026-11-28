@@ -224,4 +224,43 @@ ${CONTROL_STATES.map(st => `        <state id="${st}">\n${icons(st)}\n        </
   }));
 }
 
-module.exports = { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER };
+// The companion Floorplan button: the locked floorplan on touchscreens and in the app
+const PLAN_FOLDER = "intelligent_occupancy_floorplan";
+function planDriver(meta) {
+  const icons = st => [70, 90, 300, 512, 1024].map(n => `          <Icon height="${n}" width="${n}">controller://driver/${PLAN_FOLDER}/icons/device/${st}_${n}.png</Icon>`).join("\n");
+  return deviceXml(uniqueNames({
+    ...meta, name: "Intelligent Occupancy Floorplan", model: "Intelligent Occupancy Floorplan", manufacturer: "MechNizm Creative Studios",
+    capabilities: `
+    <web_view_url proxybindingid="5001">controller://driver/${FOLDER}/setup.html?view=plan</web_view_url>
+    <mobile_web_view_enabled>true</mobile_web_view_enabled>
+    <navigator_display_option proxybindingid="5001">
+      <display_icons>
+${icons("plan")}
+${["plan", "offline"].map(st => `        <state id="${st}">\n${icons(st)}\n        </state>`).join("\n")}
+      </display_icons>
+    </navigator_display_option>
+  `,
+    connections: `
+    <connection>
+      <id>5001</id><facing>6</facing><connectionname>UIBUTTON</connectionname><type>2</type>
+      <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
+      <classes><class><classname>UIBUTTON</classname></class></classes>
+    </connection>`,
+    tabs: [],
+    properties: [
+      P.devices("Main Driver", ["intelligent_occupancy.c4z"], false),
+      P.list("Start Floor", ["First floor"]),
+      P.list("Light Switching", ["Allowed", "Not allowed"]),
+      P.list("Room Off", ["Allowed", "Not allowed"]),
+      P.list("Switching At Start", ["Locked", "Unlocked"]),
+      P.list("Theme", ["Driver default", "Dark", "Light"]),
+      P.ro("Status", "Looking for the Intelligent Occupancy driver"),
+      P.list("Debug Level", ["Off", "Debug"]),
+      P.ro("Driver Version", meta.versionLabel),
+    ],
+    actions: [{ label: "Register with the main driver again", name: "REGISTER" }],
+    commands: [], conditionals: [], events: [],
+  }));
+}
+
+module.exports = { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER, planDriver, PLAN_FOLDER };

@@ -43,7 +43,7 @@ export function removeCorner(edit, fp, roomId, i, notice) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true, av: true, control: true } }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true, av: true, control: true }, onTap }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -151,7 +151,8 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     svg.current.setPointerCapture(e.pointerId);
     if (tool === "pan" || e.button === 1 || (target.kind === "bg" && tool === "select")) {
       if (target.kind === "bg" && tool === "select") setSel(null);
-      drag.current = { kind: "pan", sx: e.clientX, sy: e.clientY, v0: v };
+      // the locked view (onTap): a tap on a light or a room's TV and speaker, not a drag, is passed on
+      drag.current = { kind: "pan", sx: e.clientX, sy: e.clientY, v0: v, tap: onTap && (target.kind === "device" || target.kind === "av") ? target : null };
       return;
     }
     if (tool === "rect") { const s = [sn(pt[0]), sn(pt[1])]; setDraft({ kind: "rect", pts: [s], cur: s }); drag.current = { kind: "rect" }; return; }
@@ -259,6 +260,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     drag.current = null;
     try { svg.current.releasePointerCapture(e.pointerId); } catch (x) {}
     if (!d) return;
+    if (d.kind === "pan" && d.tap && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 8) { onTap(d.tap); return; }
     if (d.kind === "rect") {
       const dr = draft; setDraft(null);
       if (!dr) return;
@@ -397,6 +399,8 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const tvAt = [at[0] - (sp ? gap : 0), at[1]];
         return <g key={"av" + r.id} className={"av" + (a.on ? " on" : "")} style={{ pointerEvents: "none" }}>
           <title>{label}</title>
+          {onTap && <rect x={tvAt[0] - s - 6 * px} y={at[1] - s - 6 * px} width={at[0] - tvAt[0] + 2 * s + 12 * px} height={2 * s + 12 * px} fill="transparent"
+            style={{ pointerEvents: "all", cursor: a.on ? "pointer" : "default" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "av", room: r.id }); }} />}
           {movable && <rect x={tvAt[0] - s - 5 * px} y={at[1] - s - 5 * px} width={at[0] - tvAt[0] + 2 * s + 10 * px} height={2 * s + 10 * px} rx={6 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
             style={{ pointerEvents: "all", cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "av", at }); }}><title>Drag to move the TV and speaker</title></rect>}
           {tv && <g className={"av-icon" + (a.tv ? " lit" : "")} strokeWidth={1.4 * px}>
@@ -514,7 +518,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       {show.lights && placed.filter(d => d.kind === "light").map(d => {
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const lvl = l.level || 0, selected = isSel("device", key);
-        return <g key={key} className={"light" + (lvl > 0 ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing")}
+        return <g key={key} className={"light" + (lvl > 0 ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (onTap ? " tappable" : "")}
           onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
           {lvl > 0 && (() => {
             // the glow lights its own room and the rooms open plan to it (and rooms it's marked as lighting), not through walls

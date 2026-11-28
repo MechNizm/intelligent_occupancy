@@ -56,3 +56,33 @@ for st in CTL:
 control(16, "enabled").save(os.path.join(cdir, "device_sm.png"))
 control(32, "enabled").save(os.path.join(cdir, "device_lg.png"))
 print("control icons written to", cdir)
+
+# The companion Floorplan button: a little floorplan (rooms, a door and a lit lamp); plan and offline
+def floorplan(n, state):
+    s = 4
+    W = n * s
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([W * .05, W * .05, W * .95, W * .95], radius=W * .2, fill=(43, 48, 53, 255), outline=BLUE, width=max(2, int(W * .035)))
+    col = BLUE if state == "plan" else (140, 150, 160, 255)
+    lw = max(2, int(W * .045))
+    d.rectangle([W * .22, W * .24, W * .78, W * .76], outline=col, width=lw)
+    d.line([(W * .5, W * .24), (W * .5, W * .44)], fill=col, width=lw)
+    d.line([(W * .5, W * .58), (W * .5, W * .76)], fill=col, width=lw)
+    d.line([(W * .22, W * .5), (W * .38, W * .5)], fill=col, width=lw)
+    if state == "plan":
+        glow = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+        ImageDraw.Draw(glow).ellipse([W * .56, W * .32, W * .74, W * .5], fill=(255, 194, 74, 150))
+        im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(W * .04)))
+        d = ImageDraw.Draw(im)
+        d.ellipse([W * .61, W * .37, W * .69, W * .45], fill=LAMP)
+        d.rounded_rectangle([W * .58, W * .6, W * .72, W * .69], radius=W * .015, outline=(185, 155, 255, 255), width=max(1, int(W * .025)))
+    return im.resize((n, n), Image.LANCZOS)
+pdir = os.path.join(out, "plan")
+os.makedirs(pdir, exist_ok=True)
+for st in ("plan", "offline"):
+    for n in (70, 90, 300, 512, 1024):
+        floorplan(n, st).save(os.path.join(pdir, f"{st}_{n}.png"))
+floorplan(16, "plan").save(os.path.join(pdir, "device_sm.png"))
+floorplan(32, "plan").save(os.path.join(pdir, "device_lg.png"))
+print("floorplan icons written to", pdir)

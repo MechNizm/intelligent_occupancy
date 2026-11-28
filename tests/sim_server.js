@@ -2,6 +2,7 @@
 // for checking the page in a browser:  node tests/sim_server.js [port]   then open http://localhost:8765/
 //   ?view=1   the read-only Navigator view; /insights.html the Insights tab; /control.html the companion button's page
 //   LEARN=1   starts in Record mode with three weeks of weekday mornings learned (SHADOW=1: then two weeks in Shadow mode)
+//   /?view=plan the Floorplan button's page (lights and room AV by touch, through a simulated button 710)
 //   /sim/av?id=601&video=61 turns a room's TV on (&audio=70 plays music; neither turns it off)
 //   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
 // People "walk" through the sample home every few seconds, so sensors and lights change.
@@ -48,11 +49,21 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   X.mornings(mock, 15)
   ${process.env.SHADOW ? 'mock.api("PUT", "/api/mode", { mode = "Shadow" })\n  X.mornings(mock, 10)' : ""}
   mock.clock = os.time()` : ""}
-  require("lib.c4io").now = function() return os.time() end`);
+  require("lib.c4io").now = function() return os.time() end
+  -- a Floorplan button (device 710) that may switch lights and turn rooms off; the simulated lights and rooms obey
+  ExecuteCommand("IO_REGISTER_VIEW", { DEVICE_ID = "710", KIND = "plan", LIGHTS = "1", ROOMOFF = "1", UNLOCKED = "0" })
+  local send = C4.SendToDevice
+  function C4:SendToDevice(id, cmd, params)
+    send(self, id, cmd, params)
+    local d = mock.devices[tonumber(id)]
+    if d and d.c4i == "light_v2.c4i" and (cmd == "ON" or cmd == "OFF") then mock.set_var(tonumber(id), 1001, cmd == "ON" and 80 or 0) end
+    if d and d.c4i == "roomdevice.c4i" and cmd == "ROOM_OFF" then mock.room_av(tonumber(id), {}) end
+  end`);
 
 const page = name => fs.readFileSync(path.join(root, `dist/pages/${name}.html`), "utf8");
 // the page talks to the driver through window.IOBridge (bridge.js, transport 1): POST /sim/api here
-const shim = `<script>window.IOBridge=async function(m,p,b){const r=await fetch("/sim/api",{method:"POST",body:JSON.stringify({m:m,p:p,b:b||""})});if(!r.ok)throw new Error("sim "+r.status);return r.text();};</script>`;
+// (?view=plan: as the Floorplan button's touchscreen page, through button 710)
+const shim = `<script>window.IOBridge=async function(m,p,b){const r=await fetch(/view=plan/.test(location.search)?"/sim/nav":"/sim/api",{method:"POST",body:JSON.stringify({m:m,p:p,b:b||""})});if(!r.ok)throw new Error("sim "+r.status);return r.text();};</script>`;
 
 http.createServer((req, res) => {
   if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html") || req.url.startsWith("/insights.html") || req.url.startsWith("/control.html")) {
@@ -75,14 +86,16 @@ http.createServer((req, res) => {
     run(`mock.set_var(${Number(q.get("id")) || 0}, 1000, "${q.get("open") === "1" ? "0" : "1"}")`);
     res.writeHead(200); res.end("ok"); return;
   }
-  if (req.url === "/sim/api" && req.method === "POST") {
+  if ((req.url === "/sim/api" || req.url === "/sim/nav") && req.method === "POST") {
     let body = "";
     req.on("data", c => body += c);
     req.on("end", () => {
       if (FAIL && Math.random() < FAIL) { res.writeHead(503); res.end("injected failure"); return; }
       const q = JSON.parse(body);
       lua.lua_pushstring(L, to_luastring(q.b)); lua.lua_setglobal(L, to_luastring("SIM_BODY"));
-      const out = run(`return UIRequest("IO_API", { METHOD = ${JSON.stringify(q.m)}, PATH = ${JSON.stringify(q.p)}, BODY = SIM_BODY })`);
+      const out = req.url === "/sim/nav"
+        ? run(`S.nav_from = 710; local r = S.nav_request(${JSON.stringify(q.m)}, ${JSON.stringify(q.p)}, SIM_BODY); S.nav_from = nil; return r`)
+        : run(`return UIRequest("IO_API", { METHOD = ${JSON.stringify(q.m)}, PATH = ${JSON.stringify(q.p)}, BODY = SIM_BODY })`);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(out);
     });

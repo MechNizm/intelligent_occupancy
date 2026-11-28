@@ -175,6 +175,10 @@ Actions: **Look for devices again**, **Write the setup checks to the Lua log**, 
 
 The pages use a frosted-glass look over a softly lit background (Night glass), dark by default with a light/dark switch on every page. Adding `look=flat` to a page's address shows the plain look instead, if a screen struggles with the blur.
 
+## The Floorplan button
+
+Add the **Intelligent Occupancy Floorplan** driver for a button on touchscreens and in the app that opens the floorplan, locked (nothing on it can be changed). It has its own show / hide buttons, the background picture and its opacity, light and dark, and, where its **Light Switching** and **Room Off** properties allow it: tap a light to switch it, or tap a room's lit TV or speaker to turn the room off (after a confirmation). A lock at the top stops taps switching anything until it's unlocked. See that driver's Documentation tab.
+
 ## Navigator
 
 The driver's own button shows the plan with lights, sensors and each room's TV and speaker live, on touchscreens and in the app (also away from home). Nothing can be changed from there.

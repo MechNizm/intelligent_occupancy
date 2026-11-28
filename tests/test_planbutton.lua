@@ -1,0 +1,101 @@
+-- The companion Floorplan button: registers as a "plan" view with what it may switch; its page's requests come
+-- through it (REPLY_TO), switch lights (ON / OFF) and turn a room off (ROOM_OFF) only where its properties allow;
+-- its view settings are kept per button; this driver's own button and other buttons can't switch
+local T = require("t")
+local X = require("fixtures")
+local mock = require("c4mock")
+local J = require("lib.json")
+local PL = require("lib.pagelink")
+
+X.project(mock)
+mock.add_room(601, "Living Room", { video = 81, audio = { 82 } })
+local St = require("lib.store")
+local FP = require("lib.floorplan")
+St.save("floorplan", FP.clean(X.plan()), mock.clock - 60)
+mock.boot()
+local MAIN = { ExecuteCommand = ExecuteCommand }
+
+-- the button driver, as the plan kind (what the build makes of it)
+local root = package.path:match("^([^;]*)drivers/main/%?%.lua") or ""
+local real_id = C4.GetDeviceID
+C4.GetDeviceID = function() return 710 end
+dofile(root .. "drivers/control/driver.lua")
+VIEW_KIND = "plan"   -- (the build stamps this line for the Floorplan driver; the driver reads it as it runs)
+Properties["Main Driver"] = "100"; Properties["Light Switching"] = "Allowed"; Properties["Room Off"] = "Not allowed"; Properties["Switching At Start"] = "Unlocked"
+mock.sent_devices = {}
+OnDriverLateInit()
+local reg = mock.sent_devices[1]
+T.eq(reg.params.KIND, "plan", "registers as a floorplan button"); T.eq(reg.params.LIGHTS, "1", "may switch lights"); T.eq(reg.params.ROOMOFF, "0", "may not turn rooms off")
+C4.GetDeviceID = real_id
+mock.sent_devices = {}
+MAIN.ExecuteCommand("IO_REGISTER_VIEW", reg.params)
+local info = mock.sent_devices[1]
+T.ok(info.params.WEB_URL:find("setup.html?view=plan&v=710", 1, true), "its page: the locked plan")
+T.ok(info.params.FLOORS:find("f1=Ground", 1, true), "the floors, for Start Floor")
+C4.GetDeviceID = function() return 710 end
+ExecuteCommand(info.cmd, info.params)
+T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "plan", "its icon")
+T.ok(mock.prop_lists["Start Floor"]:find("Ground", 1, true), "Start Floor lists the floors")
+C4.GetDeviceID = real_id
+
+-- a request from this button's page, as the main driver gets it
+local n = 0
+local function from(btn, method, path, body)
+  n = n + 1
+  local data = PL.b64enc(J.encode({ ID = "p" .. n, METHOD = method, PATH = path, BODY = body and J.encode(body) or "", SIZE = "60000" }))
+  mock.sent_devices = {}
+  MAIN.ExecuteCommand("IO_API", { DATA = data, REPLY_TO = btn and tostring(btn) or nil })
+  local piece
+  if btn then piece = PL.b64dec(mock.sent_devices[#mock.sent_devices].params.PIECE64)
+  else piece = PL.b64dec(mock.dataui[#mock.dataui].params.PIECE) end
+  return J.decode(piece:match("^[^|]*|[^|]*|[^|]*|[^|]*|(.*)$"))
+end
+local v = from(710, "GET", "/api/view")
+T.eq(v.data.kind, "plan", "the page learns it's a floorplan button"); T.eq(v.data.lights, true, "lights allowed"); T.eq(v.data.roomoff, false, "room off not")
+T.eq(v.data.unlocked, true, "starts unlocked")
+-- the kitchen downlights are at 60: a tap turns them off
+local sent = #mock.sent_devices
+local r = from(710, "POST", "/api/light", { id = 202, on = false })
+T.eq(r.status, 200, "light switched")
+local cmd
+for _, x in ipairs(mock.sent_devices) do if x.id == 202 then cmd = x.cmd end end
+T.eq(cmd, "OFF", "OFF sent to the light")
+r = from(710, "POST", "/api/light", { id = 201 })
+cmd = nil
+for _, x in ipairs(mock.sent_devices) do if x.id == 201 then cmd = x.cmd end end
+T.eq(cmd, "ON", "a light that's off: ON")
+T.eq(from(710, "POST", "/api/light", { id = 301 }).status, 404, "a sensor isn't a light")
+-- room off: not allowed from this button
+mock.room_av(601, { video = 61 })
+T.eq(from(710, "POST", "/api/room/off", { room = "liv" }).status, 403, "Room Off not allowed")
+-- allowed after the property changes
+Properties["Room Off"] = "Allowed"
+C4.GetDeviceID = function() return 710 end
+mock.sent_devices = {}
+OnPropertyChanged("Room Off")
+reg = mock.sent_devices[1]
+C4.GetDeviceID = real_id
+MAIN.ExecuteCommand("IO_REGISTER_VIEW", reg.params)
+r = from(710, "POST", "/api/room/off", { room = "liv" })
+T.eq(r.status, 200, "room off allowed now")
+local off
+for _, x in ipairs(mock.sent_devices) do if x.id == 601 and x.cmd == "ROOM_OFF" then off = true end end
+T.ok(off, "ROOM_OFF sent to the Control4 room")
+T.eq(from(710, "POST", "/api/room/off", { room = "hall" }).status, 404, "a room with no Control4 room")
+-- this driver's own button (no REPLY_TO) and a Control button may look, not switch
+T.eq(from(nil, "POST", "/api/light", { id = 202 }).status, 403, "the main button can't switch lights")
+MAIN.ExecuteCommand("IO_REGISTER_VIEW", { DEVICE_ID = "720", KIND = "control" })
+T.eq(from(720, "POST", "/api/light", { id = 202 }).status, 403, "nor can a Control button")
+-- the view settings, kept for this button
+r = from(710, "PUT", "/api/view/prefs", { show = { sensors = false, names = true }, picture = true, opacity = 0.3 })
+T.eq(r.status, 200, "saved")
+v = from(710, "GET", "/api/view")
+T.eq(v.data.prefs.show.sensors, false, "sensors hidden"); T.eq(v.data.prefs.opacity, 0.3, "picture opacity")
+T.eq(from(nil, "GET", "/api/view").data.prefs, nil, "another view's settings are its own")
+-- after a restart the button is remembered with what it may do
+mock.clock = mock.clock + 60
+mock.boot()
+MAIN.ExecuteCommand = ExecuteCommand
+T.eq(from(710, "POST", "/api/light", { id = 202, on = true }).status, 200, "still allowed after a restart")
+T.eq(from(710, "GET", "/api/view").data.prefs.opacity, 0.3, "settings kept")
+return T.n

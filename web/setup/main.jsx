@@ -15,7 +15,8 @@ import "./setup.css";
 
 applyTheme();
 // Opened from the Navigator button (touchscreens, the app): the plan with live lights and sensors, nothing to edit
-const VIEW = params.get("view") === "1" || bridgeMode === "navigator";
+const PLAN = params.get("view") === "plan";   // the Intelligent Occupancy Floorplan button: locked plan, lights and room AV by touch
+const VIEW = params.get("view") === "1" || PLAN || bridgeMode === "navigator";
 const clone = o => JSON.parse(JSON.stringify(o));
 const arr = x => (Array.isArray(x) ? x : []);
 const hm = t => { if (!t) return ""; const d = new Date(t * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -86,8 +87,8 @@ function App() {
         }
       }
     }
-    setFloorId(f => (p.floors.some(x => x.id === f) ? f : p.floors[0].id));
-    for (const f of p.floors) if (f.image && f.image.on && !images[f.id]) api(`/api/floorplan/image?floor=${encodeURIComponent(f.id)}`).then(r => r.data && setImages(m => ({ ...m, [f.id]: r.data }))).catch(() => {});
+    setFloorId(f => (p.floors.some(x => x.id === f) ? f : (PLAN && p.floors.some(x => x.id === params.get("floor")) ? params.get("floor") : p.floors[0].id)));
+    for (const f of p.floors) if (f.image && (f.image.on || PLAN) && !images[f.id]) api(`/api/floorplan/image?floor=${encodeURIComponent(f.id)}`).then(r => r.data && setImages(m => ({ ...m, [f.id]: r.data }))).catch(() => {});
   }, [images]);
   useEffect(() => { api("/api/state").then(s => loaded(s)).catch(e => setErr(e)); }, []);
 
@@ -192,7 +193,7 @@ function App() {
     {/didn't answer/.test(String(err.message)) && <p className="muted">Composer passed the request on, but the driver never replied. It has usually stopped with an error at start-up: open the driver's Lua tab in Composer and look for a red error line, then send it with the report below.</p>}
     <Diagnostics error={err} /></div>;
   if (!data || !fp) return null;
-  if (VIEW) return <LiveView fp={fp} data={data} live={live} floorId={floorId} setFloorId={setFloorId} images={images} />;
+  if (VIEW) return <LiveView fp={fp} data={data} live={live} setLive={setLive} floorId={floorId} setFloorId={setFloorId} images={images} />;
 
   const devices = {};
   for (const d of arr(data.devices)) devices[devKey(d)] = d;
@@ -256,29 +257,118 @@ function App() {
   </div>;
 }
 
-// Read-only plan for touchscreens and the app: what each light and sensor is doing now
-function LiveView({ fp, data, live, floorId, setFloorId, images }) {
+// Read-only plan for touchscreens and the app: what each light and sensor is doing now. The floorplan button
+// (?view=plan) adds the show / hide buttons, the background picture, and (unlocked, where its properties allow)
+// lights switched by a tap and a room's audio and video turned off by a tap on its TV and speaker.
+const SHOW_ITEMS = [["names", "Names"], ["doors", "Doors"], ["lights", "Lights"], ["sensors", "Sensors"], ["av", "AV"], ["control", "Control"]];
+function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   const devices = {};
   for (const d of arr(data.devices)) devices[devKey(d)] = d;
   const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
+  const [view, setView] = useState(null);          // GET /api/view: what this button may switch, its saved view
+  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true, av: true, control: true });
+  const [pic, setPic] = useState({});              // per floor: { on, opacity } (null = as drawn)
+  const [unlocked, setUnlocked] = useState(false);
+  const [panel, setPanel] = useState(false);
+  const [confirm, setConfirm] = useState(null);    // the room to turn off
+  const [notice, setNotice] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const say = (text, bad) => { setNotice({ text, bad }); clearTimeout(say.t); say.t = setTimeout(() => setNotice(null), bad ? 5000 : 2200); };
+  useEffect(() => {
+    if (!PLAN) return;
+    api("/api/view").then(v => {
+      setView(v); setUnlocked(!!v.unlocked);
+      const p = v.prefs || {};
+      if (p.show) setShow(x => ({ ...x, ...p.show }));
+      if (p.picture != null || p.opacity != null) setPic({ all: { on: p.picture, opacity: p.opacity } });
+    }).catch(() => setView({ kind: "view" }));
+  }, []);
+  // the viewer's choices are kept in the driver for this button (the touchscreen's browser may not keep them)
+  const savePrefs = (sh, pc) => { if (PLAN) api("/api/view/prefs", { method: "PUT", body: { show: sh, picture: pc.on, opacity: pc.opacity } }).catch(() => {}); };
+  const toggle = k => { const n = { ...show, [k]: !show[k] }; setShow(n); savePrefs(n, pic.all || {}); };
+  const picNow = { on: floor.image && floor.image.on, opacity: floor.image ? floor.image.opacity : 0.5, ...Object.fromEntries(Object.entries(pic.all || {}).filter(([, v]) => v != null)) };
+  const setPicture = ch => { const n = { ...(pic.all || {}), ...ch }; setPic({ all: n }); savePrefs(show, n); };
+  const hasPicture = !!images[floor.id];
+  const shown = { ...fp, floors: fp.floors.map(f => f.id !== floor.id || !f.image ? f : { ...f, image: { ...f.image, on: !!picNow.on && hasPicture, opacity: picNow.opacity } }) };
+
+  const can = view && view.kind === "plan";
+  async function tap(t) {
+    if (!can) return;
+    if (t.kind === "device" && t.id.startsWith("light:")) {
+      if (!view.lights) { say("Switching lights is turned off for this button (its Light Switching property in Composer).", true); return; }
+      if (!unlocked) { say("Unlock to switch lights: tap the lock at the top.", true); return; }
+      const id = Number(t.id.slice(6)), d = devices[t.id] || {};
+      const was = (live[id] || {}).level || 0;
+      setBusy(true);
+      try {
+        await api("/api/light", { method: "POST", body: { id, on: was === 0 } });
+        setLive && setLive(l => ({ ...l, [id]: { ...(l[id] || {}), level: was === 0 ? Math.max(1, l[id] && l[id].level || 100) : 0 } }));
+        say(`${d.name || "Light"} ${was === 0 ? "on" : "off"}`);
+      } catch (e) { say(e.message, true); } finally { setBusy(false); }
+      return;
+    }
+    if (t.kind === "av") {
+      const a = live[`av:${t.room}`];
+      const r = fp.rooms.find(x => x.id === t.room);
+      if (!a || !a.on) { say(`${r ? r.name : "The room"}: audio and video are off.`); return; }
+      if (!view.roomoff) { say("Turning rooms off is turned off for this button (its Room Off property in Composer).", true); return; }
+      if (!unlocked) { say("Unlock to turn a room off: tap the lock at the top.", true); return; }
+      setConfirm(r);
+    }
+  }
+  async function roomOff() {
+    const r = confirm; setConfirm(null); setBusy(true);
+    try { await api("/api/room/off", { method: "POST", body: { room: r.id } }); say(`${r.name}: turning off`); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+
   const on = fp.devices.filter(d => d.kind === "light" && (live[d.id] || {}).level > 0).length;
   const motion = fp.devices.filter(d => d.kind === "sensor" && (live[d.id] || {}).motion).length;
   const av = fp.rooms.filter(r => (live[`av:${r.id}`] || {}).on).length;
   const ctlOff = fp.rooms.filter(r => live[`ctl:${r.id}`] && !live[`ctl:${r.id}`].on).length;
   const homeOff = live["ctl:home"] && !live["ctl:home"].on;
   const none = () => {};
-  return <div className="std liveview">
+  const switching = can && (view.lights || view.roomoff);
+  return <div className={"std liveview" + (PLAN ? " planview" : "")}>
     <header className="top">
-      <div className="brand"><Mark /><b>Intelligent Occupancy</b></div>
+      <div className="brand"><Mark /><b>{PLAN ? "Floorplan" : "Intelligent Occupancy"}</b></div>
       <div className="floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>
-      <div className="row"><span className="pill">{on} light{on === 1 ? "" : "s"} on</span><span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion} place${motion === 1 ? "" : "s"}` : "No motion"}</span>
+      <div className="row"><span className="pill">{on} light{on === 1 ? "" : "s"} on</span>
+        {!PLAN && <span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion} place${motion === 1 ? "" : "s"}` : "No motion"}</span>}
         {av > 0 && <span className="pill av-pill">AV on in {av} room{av === 1 ? "" : "s"}</span>}
-        {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff} room{ctlOff === 1 ? "" : "s"}</span>}<ThemeToggle /></div>
+        {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff} room{ctlOff === 1 ? "" : "s"}</span>}
+        {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => setUnlocked(u => !u)}
+          title={unlocked ? "Tapping a light switches it, and tapping a room's TV or speaker turns the room off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
+          <LockIcon open={unlocked} />{unlocked ? "Switching on" : "Locked"}</button>}
+        {PLAN && <button type="button" className="btn small" aria-pressed={panel} onClick={() => setPanel(x => !x)}>View</button>}
+        <ThemeToggle /></div>
     </header>
+    {PLAN && panel && <div className="view-panel" role="group" aria-label="What the plan shows">
+      <div className="showhide">{SHOW_ITEMS.map(([k, label]) => <button key={k} type="button" className="btn small" aria-pressed={show[k] !== false} onClick={() => toggle(k)}>{label}</button>)}</div>
+      <div className="picture-ctl">
+        <button type="button" className="btn small" aria-pressed={!!picNow.on && hasPicture} disabled={!hasPicture} onClick={() => setPicture({ on: !picNow.on })}
+          title={hasPicture ? "The floor's background picture" : "This floor has no background picture (add one on the Setup tab)"}>Picture</button>
+        <label className={hasPicture && picNow.on ? "" : "muted"}>Opacity <input type="range" min="0.1" max="1" step="0.05" value={picNow.opacity ?? 0.5} disabled={!hasPicture || !picNow.on}
+          onChange={e => setPicture({ opacity: Number(e.target.value) })} /> <span className="num">{Math.round((picNow.opacity ?? 0.5) * 100)}%</span></label>
+        {(pic.all && (pic.all.on != null || pic.all.opacity != null)) && <button type="button" className="btn small" onClick={() => { setPic({}); savePrefs(show, {}); }}>As drawn</button>}
+      </div>
+    </div>}
     {fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
-      : <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
-        edit={none} begin={none} preview={none} end={none} snap={false} image={images[floor.id]} onNotice={none} fitRooms />}
+      : <Plan fp={shown} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
+        edit={none} begin={none} preview={none} end={none} snap={false} image={images[floor.id]} onNotice={none} fitRooms show={show}
+        onTap={can ? t => { if (!busy) tap(t); } : undefined} />}
+    {confirm && <Sheet onClose={() => setConfirm(null)}>
+      <h3>Turn off {confirm.name}?</h3>
+      <p className="muted">Its TV, speakers and sources are turned off, the same as Room Off on a touchscreen. What was playing can't be turned back on from here.</p>
+      <div className="row end"><button type="button" className="btn" onClick={() => setConfirm(null)}>Cancel</button>
+        <button type="button" className="btn danger" onClick={roomOff}>Turn off</button></div>
+    </Sheet>}
+    {notice && <div className={"toast" + (notice.bad ? " bad" : "")} role="status">{notice.text}</div>}
   </div>;
+}
+function LockIcon({ open }) {
+  return <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" />
+    <path d={open ? "M5 7V5a3 3 0 015.6-1.5" : "M5 7V5a3 3 0 016 0v2"} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>;
 }
 
 function Mark() {

@@ -258,3 +258,12 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 .mark-handle{fill:var(--accent);fill-opacity:.08;stroke:var(--accent);stroke-opacity:.8}
 .room-label.movable{text-decoration:underline dotted;fill:var(--accent)}
 .room-label.movable{text-decoration:none}
+.light.tappable{cursor:pointer}
+/* the floorplan button's page */
+.view-panel{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:8px 16px 0;padding:8px 12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.view-panel .showhide{display:flex;gap:6px;flex-wrap:wrap}
+.view-panel .picture-ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.view-panel label{display:flex;gap:6px;align-items:center;font-size:13px}
+.btn.lock{display:inline-flex;gap:6px;align-items:center}
+.btn.lock.open{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,var(--line))}
+.row.end{justify-content:flex-end}

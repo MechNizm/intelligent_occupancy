@@ -17,7 +17,10 @@
       SendDataToUI("IO_API_REPLY", { PIECE }).
     - The last page address is kept in persist, so the button works straight after a reboot.
 ]]
-DRIVER_VERSION = "0.3.21"
+DRIVER_VERSION = "0.3.22"
+-- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
+-- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
+VIEW_KIND = "control"
 local BINDING = 5001
 local timers = {}
 
@@ -39,10 +42,11 @@ CONTROL = S   -- (tests)
 local function main_id() return tonumber(prop("Main Driver")) end
 
 local function set_icon(icon)
+  if VIEW_KIND == "plan" and icon ~= "offline" then icon = "plan" end   -- the floorplan button has one picture (and offline)
   if icon == S.icon then return end   -- only when it changes (CLAUDE.md 6)
   S.icon = icon
   if has("SendToProxy") then C4:SendToProxy(BINDING, "ICON_CHANGED", { icon = icon }) end
-  local label = { enabled = "On", disabled = "Off", partial = "On (some rooms off)", offline = "The Intelligent Occupancy driver isn't answering" }
+  local label = { enabled = "On", disabled = "Off", partial = "On (some rooms off)", plan = "Connected", offline = "The Intelligent Occupancy driver isn't answering" }
   update("Status", label[icon] or icon)
 end
 
@@ -63,13 +67,29 @@ local function show_room()
   return ""
 end
 local function theme() local t = prop("Theme"); return (t == "Light" and "light") or (t == "Dark" and "dark") or "" end
+--- the floorplan button: the floor it opens on (Start Floor's name -> id; "" = the first)
+local function start_floor()
+  local want = prop("Start Floor")
+  for _, f in ipairs(S.floors or {}) do if f.name == want then return f.id end end
+  return ""
+end
+local function yes(p) return prop(p) ~= "Not allowed" end
 
 local function register()
   local id = main_id()
   if not id then set_icon("offline"); update("Status", "Choose the Intelligent Occupancy driver in Main Driver"); return end
   S.waiting = true
   if has("SendToDevice") then
-    C4:SendToDevice(id, "IO_REGISTER_VIEW", { DEVICE_ID = tostring(C4:GetDeviceID()), ROOM = show_room(), THEME = theme() })
+    local params = { DEVICE_ID = tostring(C4:GetDeviceID()), ROOM = show_room(), THEME = theme(), KIND = VIEW_KIND }
+    if VIEW_KIND == "plan" then
+      -- what this button's page may switch (the main driver checks it on every request from this button)
+      params.ROOM = ""
+      params.FLOOR = start_floor()
+      params.LIGHTS = yes("Light Switching") and "1" or "0"
+      params.ROOMOFF = yes("Room Off") and "1" or "0"
+      params.UNLOCKED = prop("Switching At Start") == "Unlocked" and "1" or "0"
+    end
+    C4:SendToDevice(id, "IO_REGISTER_VIEW", params)
   end
   timer("answer", 30000, function() if S.waiting then set_icon("offline") end end)
 end
@@ -90,12 +110,29 @@ local function set_rooms(text)
   end
 end
 
+-- the main driver's floors ("id=name|..."), for the floorplan button's Start Floor list
+local function set_floors(text)
+  local floors, names = {}, {}
+  for part in tostring(text or ""):gmatch("[^|]+") do
+    local id, name = part:match("^([^=]+)=(.*)$")
+    if id then floors[#floors + 1] = { id = id, name = name }; names[#names + 1] = name end
+  end
+  S.floors = floors
+  local list = table.concat(names, ",")
+  if list ~= S.floor_list and #names > 0 then
+    S.floor_list = list
+    persist_set("floors", text)
+    if has("UpdatePropertyList") then pcall(function() C4:UpdatePropertyList("Start Floor", list, prop("Start Floor") ~= "" and prop("Start Floor") or names[1]) end) end
+  end
+end
+
 function ExecuteCommand(strCommand, tParams)
   tParams = tParams or {}
   if strCommand == "IO_VIEW_INFO" then
     S.waiting = false
     cancel("answer")
     set_rooms(tParams.ROOMS)
+    if VIEW_KIND == "plan" then set_floors(tParams.FLOORS) end
     set_url(tParams.WEB_URL)
     set_icon(tParams.ICON or "enabled")
     return
@@ -126,13 +163,15 @@ function ReceivedFromProxy(idBinding, strCommand, tParams)
 end
 
 function OnPropertyChanged(strProperty)
-  if strProperty == "Main Driver" or strProperty == "Show" or strProperty == "Theme" then register() end
+  if strProperty == "Main Driver" or strProperty == "Show" or strProperty == "Theme" or strProperty == "Start Floor"
+    or strProperty == "Light Switching" or strProperty == "Room Off" or strProperty == "Switching At Start" then register() end
 end
 
 function OnDriverLateInit()
   update("Driver Version", DRIVER_VERSION)
   -- straight after a reboot: the last page and rooms, until the main driver answers
   set_rooms(persist_get("rooms"))
+  if VIEW_KIND == "plan" then set_floors(persist_get("floors")) end
   set_url(persist_get("url"))
   register()
   timer("again", 600000, register, true)   -- a restarted main driver relearns its buttons

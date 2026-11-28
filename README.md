@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Floorplan button: the locked plan, lights and room AV by touch (0.3.22)
+
+- New companion driver **Intelligent Occupancy Floorplan** (`dist/intelligent_occupancy_floorplan.c4z`): the same button driver.lua as the Control button, built with `VIEW_KIND = "plan"`. Its web view is `setup.html?view=plan&v=<button>`: the plan, nothing editable.
+- The page: show / hide names, doors, lights, sensors, AV and control; the floor's background picture on or off and its opacity (kept in the main driver per button: `settings.ui.views`, `/api/view`, `/api/view/prefs`); light / dark; a lock (Locked / Switching on).
+- Unlocked, a tap on a light sends it ON or OFF (`POST /api/light`); a tap on a lit TV or speaker asks to confirm, then sends ROOM_OFF to the linked Control4 room (`POST /api/room/off`). The main driver only does either for a request that came through a Floorplan button (REPLY_TO) whose Light Switching / Room Off property allows it; its own button and Control buttons can't.
+
 ## Room names and icons can be moved (0.3.21)
 
 - Select a room on the Setup tab's Floorplan: its name, its TV and speaker, and its control badge get dashed outlines and can be dragged. Saved in the floorplan as `room.marks = { name, av, ctl }` (metres; each missing = its usual place). They move with the room; **Put back** on the room's panel clears them. Shown in the same places on touchscreens.
@@ -128,6 +134,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 - Confirm on a controller: which variables door_autolock.c4z and the garage driver share, and their values; the contact sensor's STATE (1 = closed is assumed); C4:AddEvent renaming an existing event in place; the Advanced Lighting agent's driver file name (found by `advanced_lighting` in it); whether it answers any request for its scene list (`GET_SCENES` and similar are tried).
 - The driver's own web server for a plain browser (port 14741).
 - Schedule entries at sunrise or sunset (only fixed times now).
+- Confirm on a controller: the light proxy's ON and OFF commands from `C4:SendToDevice`, and ROOM_OFF to a room (from the Energy Dashboard driver, also unconfirmed there).
 - Confirm on a controller: dynamic Button Link connections (`C4:AddDynamicBinding`) keep their keypad bindings across restarts and renames; `GetCommandParamList` fills the Room list in programming.
 - Room audio and video as a sign that someone is in the room (it is only shown for now, not learned from), and per-room AV events and conditionals.
 - Confirm on a controller: `C4:GetDevices` with a `C4iNames` filter, the proxy names in the Lights and Motion Sensors properties, and the light and motion sensor variable ids (marked SDK CHECK in `lib/devices.lua` and `lib/c4io.lua`).

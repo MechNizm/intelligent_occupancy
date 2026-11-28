@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const esbuild = require("esbuild");
-const { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER } = require("./driverxml");
+const { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER, planDriver, PLAN_FOLDER } = require("./driverxml");
 
 const root = path.resolve(__dirname, "..");
 const dist = path.join(root, "dist");
@@ -127,6 +127,23 @@ function zipDir(dir, out) {
   for (const st of ["enabled", "disabled", "partial", "offline"]) for (const n of [70, 90, 300, 512, 1024]) copy(path.join(cicons, `${st}_${n}.png`), path.join(cd, `www/icons/device/${st}_${n}.png`));
   zipDir(cd, path.join(dist, CONTROL_FOLDER + ".c4z"));
   console.log(`${CONTROL_FOLDER}.c4z  ${(fs.statSync(path.join(dist, CONTROL_FOLDER + ".c4z")).size / 1024).toFixed(0)} KB`);
+
+  // the companion Floorplan button: the same button driver.lua, as the "plan" kind
+  const pd = path.join(dist, PLAN_FOLDER);
+  const plua = cstamped.replace(/^VIEW_KIND = ".*"$/m, 'VIEW_KIND = "plan"')
+    .replace("Intelligent Occupancy Control - Control4 DriverWorks driver (companion Navigator button)", "Intelligent Occupancy Floorplan - Control4 DriverWorks driver (companion Navigator button)");
+  if (!/^VIEW_KIND = "plan"$/m.test(plua)) throw new Error("button driver.lua has no VIEW_KIND line");
+  write(path.join(pd, "driver.lua"), plua);
+  const pxml = planDriver(meta);
+  if (/[^\x00-\x7f]/.test(pxml)) throw new Error("floorplan driver.xml must be ASCII");
+  write(path.join(pd, "driver.xml"), pxml);
+  write(path.join(pd, "www/documentation.html"), docHtml("Intelligent Occupancy Floorplan", fs.readFileSync(path.join(root, "docs/floorplan.md"), "utf8")));
+  const picons = path.join(icons, "plan");
+  copy(path.join(picons, "device_sm.png"), path.join(pd, "www/icons/device_sm.png"));
+  copy(path.join(picons, "device_lg.png"), path.join(pd, "www/icons/device_lg.png"));
+  for (const st of ["plan", "offline"]) for (const n of [70, 90, 300, 512, 1024]) copy(path.join(picons, `${st}_${n}.png`), path.join(pd, `www/icons/device/${st}_${n}.png`));
+  zipDir(pd, path.join(dist, PLAN_FOLDER + ".c4z"));
+  console.log(`${PLAN_FOLDER}.c4z  ${(fs.statSync(path.join(dist, PLAN_FOLDER + ".c4z")).size / 1024).toFixed(0)} KB`);
   console.log(`${FOLDER}.c4z  ${(fs.statSync(path.join(dist, FOLDER + ".c4z")).size / 1024).toFixed(0)} KB  (v${pkg.version}, driver.xml version ${VERSION_NUM})`);
   console.log(`page setup.html  ${(Buffer.byteLength(setup) / 1024).toFixed(0)} KB, insights.html ${(Buffer.byteLength(insights) / 1024).toFixed(0)} KB`);
 })().catch(e => { console.error(e); process.exit(1); });

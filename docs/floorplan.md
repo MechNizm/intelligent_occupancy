@@ -1,0 +1,41 @@
+# Intelligent Occupancy Floorplan
+
+Copyright 2026 MechNizm Creative Studios.
+
+A button for touchscreens and the Control4 app that opens the Intelligent Occupancy floorplan, locked: nothing on the plan can be moved or changed. It shows each light, sensor, room's TV and speaker and automatic control live, and lets you switch lights and turn a room's audio and video off by touch. It works at home and away from home.
+
+## Setting it up
+
+1. Add the driver to the project, and add its button to the favourites if you like.
+2. In **Main Driver**, choose the Intelligent Occupancy driver.
+3. **Start Floor**: the floor it opens on (the list fills in once the main driver has answered).
+4. **Light Switching** and **Room Off**: whether this button may switch lights, and turn rooms off. Set them to **Not allowed** for a view-only button.
+5. **Switching At Start**: **Locked** (taps don't switch anything until the lock at the top is tapped) or **Unlocked**.
+6. **Theme**: the page's light or dark look; **Driver default** uses the main driver's choice. The viewer can change it with the button at the top.
+
+## On the page
+
+- **Floors** across the top.
+- **Locked / Switching on**: tap to lock or unlock switching. Locked, a tap on a light or a room only says what it is.
+- Unlocked, **tap a light** to turn it on or off (on goes to the light's usual on level).
+- **Tap a room's TV or speaker** while it's lit (its audio or video is on): you're asked to confirm, then the room is turned off, as Room Off does on a touchscreen.
+- **View**: show or hide names, doors, lights, sensors, the rooms' TVs and speakers, and automatic control; turn the floor's background picture on or off and set how see-through it is (**As drawn** puts back the plan's own setting). These choices are kept in the main driver for this button, so every screen showing it looks the same.
+- The light / dark button switches the look.
+
+## The icon
+
+The floorplan picture; grey when the main driver hasn't answered for 30 seconds (check Main Driver).
+
+## Properties
+
+| Property | What it does |
+| --- | --- |
+| Main Driver | The Intelligent Occupancy driver |
+| Start Floor | The floor it opens on |
+| Light Switching | Allowed: tapping a light switches it (when unlocked). Not allowed: view only |
+| Room Off | Allowed: tapping a lit TV or speaker turns the room off (when unlocked, after a confirmation). Not allowed: view only |
+| Switching At Start | Locked or Unlocked when the page opens |
+| Theme | Driver default, Dark or Light |
+| Status | Connected, or why not |
+| Debug Level | Off, or Debug (prints to the Lua output) |
+| Driver Version | This driver's version |

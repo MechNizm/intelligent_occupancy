@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.21"
+DRIVER_VERSION = "0.3.22"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -884,6 +884,7 @@ end
 --------------------------------------------------------------------------------
 local function ctl() return S.settings.control end
 S.ctl_views = S.ctl_views or {}     -- companion buttons registered: { [device id] = { room, icon } }
+local VIEW_FIELDS = { "room", "theme", "kind", "floor", "lights", "roomoff", "unlocked" }   -- (kept in persist "ctl_views")
 S.led_sent = S.led_sent or {}       -- what each keypad binding was last sent: { [binding] = { colors, state } }
 
 local function plan_room(id) for _, r in ipairs(S.fp.rooms) do if r.id == id then return r end end end
@@ -953,6 +954,7 @@ end
 
 -- what the companion button shows: enabled / disabled / partial (some rooms off), for the home or one room
 local function view_icon(v)
+  if v.kind == "plan" then return "plan" end
   local cfg = ctl()
   if v.room and v.room ~= "" and plan_room(v.room) then return CT.room_on(cfg, v.room) and "enabled" or "disabled" end
   if cfg.enabled == false then return "disabled" end
@@ -964,11 +966,19 @@ local function view_rooms()
   for _, r in ipairs(S.fp.rooms) do out[#out + 1] = r.id .. "=" .. r.name:gsub("[|=]", " ") end
   return table.concat(out, "|")
 end
+local function view_floors()
+  local out = {}
+  for _, f in ipairs(S.fp.floors) do out[#out + 1] = f.id .. "=" .. f.name:gsub("[|=]", " ") end
+  return table.concat(out, "|")
+end
+local function view_info(v)
+  return { DEVICE_ID = tostring(IO.device_id()), WEB_URL = S.control_url(v), ICON = view_icon(v), ROOMS = view_rooms(), FLOORS = view_floors() }
+end
 local function push_views(info)
   for id, v in pairs(S.ctl_views) do
     local icon = view_icon(v)
     if info then
-      IO.send_to_device(id, "IO_VIEW_INFO", { DEVICE_ID = tostring(IO.device_id()), WEB_URL = S.control_url(v), ICON = icon, ROOMS = view_rooms() })
+      IO.send_to_device(id, "IO_VIEW_INFO", view_info(v))
     elseif icon ~= v.icon then
       IO.send_to_device(id, "IO_VIEW_STATE", { ICON = icon })
     end
@@ -976,6 +986,13 @@ local function push_views(info)
   end
 end
 function S.control_url(v)
+  if v and v.kind == "plan" then
+    -- the floorplan button: the plan, locked (nothing on it can be edited), opening on its floor
+    local q = "view=plan&v=" .. tostring(v.id or "")
+    if v.floor and v.floor ~= "" then q = q .. "&floor=" .. v.floor end
+    if v.theme and v.theme ~= "" then q = q .. "&theme=" .. v.theme end
+    return "controller://driver/intelligent_occupancy/setup.html?" .. q
+  end
   local q = "view=control"
   if v and v.room and v.room ~= "" then q = q .. "&room=" .. v.room end
   if v and v.theme and v.theme ~= "" then q = q .. "&theme=" .. v.theme end
@@ -1127,7 +1144,12 @@ function S.control_boot()
   -- the companion buttons registered before the restart get their state straight away
   S.ctl_views = {}
   for vid, x in pairs(J.decode(IO.persist_get("ctl_views") or "") or {}) do
-    if tonumber(vid) and type(x) == "table" then S.ctl_views[tonumber(vid)] = { room = x.room, theme = x.theme } end
+    if tonumber(vid) and type(x) == "table" then
+      local v = { id = tonumber(vid) }
+      for _, f in ipairs(VIEW_FIELDS) do v[f] = x[f] end
+      v.kind = v.kind == "plan" and "plan" or "control"
+      S.ctl_views[tonumber(vid)] = v
+    end
   end
   push_views(true)
 end
@@ -1162,17 +1184,26 @@ end
 function S.control_leds_changed() leds_from_props(); S.settings_unreadable = nil; save_settings(); send_leds(false) end
 
 -- the companion Navigator button (drivers/control): it registers, and is told its page and kept up to date
-function S.register_view(id, room, theme)
+-- what a registered button is and may do: kind control | plan; for a floorplan button, whether its page may
+-- switch lights and turn rooms off (its Light Switching and Room Off properties), and whether it starts unlocked
+function S.register_view(id, room, theme, t)
   id = tonumber(id)
   if not id then return end
-  S.ctl_views[id] = { room = room, theme = theme }
+  t = t or {}
+  local kind = t.KIND == "plan" and "plan" or "control"
+  S.ctl_views[id] = { id = id, room = room, theme = theme, kind = kind, floor = t.FLOOR,
+    lights = kind == "plan" and t.LIGHTS == "1", roomoff = kind == "plan" and t.ROOMOFF == "1", unlocked = t.UNLOCKED == "1" }
   local keep = {}
-  for vid, x in pairs(S.ctl_views) do keep[tostring(vid)] = { room = x.room, theme = x.theme } end
+  for vid, x in pairs(S.ctl_views) do
+    local k = {}
+    for _, f in ipairs(VIEW_FIELDS) do k[f] = x[f] end
+    keep[tostring(vid)] = k
+  end
   local text = J.encode(keep)
   if text ~= IO.persist_get("ctl_views") then IO.persist_set("ctl_views", text) end
   local v = S.ctl_views[id]
   v.icon = view_icon(v)
-  IO.send_to_device(id, "IO_VIEW_INFO", { DEVICE_ID = tostring(IO.device_id()), WEB_URL = S.control_url(v), ICON = v.icon, ROOMS = view_rooms() })
+  IO.send_to_device(id, "IO_VIEW_INFO", view_info(v))
 end
 
 --- programming: the room's name from a command's Room parameter
@@ -1517,7 +1548,60 @@ function S.ui_request(method, target, body) return run_api(api_request, method, 
 local NAV_ALLOWED = { ["GET /api/state"] = true, ["GET /api/live"] = true, ["GET /api/prefs"] = true, ["PUT /api/prefs"] = true,
   ["GET /api/floorplan/image"] = true, ["GET /api/insights"] = true }
 NAV_ALLOWED["GET /api/control"] = true
+
+-- The floorplan button's page (Intelligent Occupancy Floorplan): its view settings, and switching lights and
+-- turning rooms off where that button's properties allow it. from = the button the request came through
+-- (REPLY_TO), nil for this driver's own button (which may look, not switch).
+local SHOW_KEYS = { "names", "doors", "lights", "sensors", "av", "control" }
+local function view_api(method, path, body, from)
+  local v = from and S.ctl_views[from] or nil
+  local plan = v and v.kind == "plan" and v or nil
+  local key = tostring(from or "main")
+  S.settings.ui.views = S.settings.ui.views or {}
+  if method == "GET" and path == "/api/view" then
+    return 200, { kind = plan and "plan" or "view", lights = plan and plan.lights == true or false, roomoff = plan and plan.roomoff == true or false,
+      unlocked = plan and plan.unlocked == true or false, prefs = S.settings.ui.views[key] or J.null }
+  end
+  if method == "PUT" and path == "/api/view/prefs" then
+    local b = J.decode(body or "")
+    if type(b) ~= "table" then return 400, { error = "Unreadable" } end
+    local show = {}
+    for _, k in ipairs(SHOW_KEYS) do if type(b.show) == "table" and b.show[k] ~= nil then show[k] = b.show[k] ~= false end end
+    local op = tonumber(b.opacity)
+    S.settings.ui.views[key] = { show = show, picture = b.picture == nil and J.null or b.picture == true,
+      opacity = op and math.max(0, math.min(1, op)) or J.null }
+    S.settings_unreadable = nil
+    save_settings()
+    return 200, S.settings.ui.views[key]
+  end
+  if method == "POST" and path == "/api/light" then
+    if not (plan and plan.lights) then return 403, { error = "Switching lights isn't allowed from this button (its Light Switching property)." } end
+    local b = J.decode(body or "") or {}
+    local d = S.dev.by_id[tonumber(b.id) or -1]
+    if not d or d.kind ~= "light" then return 404, { error = "No such light" } end
+    local on = b.on
+    if on == nil then on = ((S.dev.live[d.id] or {}).level or 0) == 0 end
+    -- SDK CHECK: the light proxy's ON and OFF commands (ON goes to the light's usual on level)
+    IO.send_to_device(d.id, on and "ON" or "OFF", {})
+    log(3, "%s turned %s from a touchscreen (%s)", d.name, on and "on" or "off", key)
+    return 200, { ok = true, on = on }
+  end
+  if method == "POST" and path == "/api/room/off" then
+    if not (plan and plan.roomoff) then return 403, { error = "Turning rooms off isn't allowed from this button (its Room Off property)." } end
+    local b = J.decode(body or "") or {}
+    local link = S.av.links[tostring(b.room or "")]
+    if not link then return 404, { error = "That room has no Control4 room linked for its audio and video." } end
+    -- SDK CHECK (from the Energy Dashboard driver): ROOM_OFF turns the room's audio and video off, as Room Off does
+    IO.send_to_device(link.id, "ROOM_OFF", {})
+    log(3, "Room off for %s from a touchscreen (%s)", link.name, key)
+    return 200, { ok = true }
+  end
+  return nil
+end
+
 local function nav_api(method, path, query, body)
+  local vs, vd = view_api(method, path, body, S.nav_from)
+  if vs then return vs, vd end
   if method == "PUT" and path == "/api/control" then
     -- turning control on and off from a touchscreen: the Touchscreen Control property, and its PIN if set
     if IO.prop("Touchscreen Control") == "Not allowed" then return 403, { error = "Turning automatic control on and off from touchscreens is switched off in the driver's Touchscreen Control property." } end
@@ -1596,7 +1680,10 @@ function ExecuteCommand(strCommand, tParams)
         if off >= total and u then body = table.concat(parts)
         else reply = J.encode({ status = 409, data = { error = "Upload incomplete", resend_from = off } }) end
       end
+      -- the button the request came through (a companion button relays its page's requests with REPLY_TO)
+      S.nav_from = nav and tonumber(tParams.REPLY_TO) or nil
       if not reply then reply = nav and S.nav_request(tParams.METHOD, tParams.PATH, body) or S.ui_request(tParams.METHOD, tParams.PATH, body) end
+      S.nav_from = nil
       piece = PL.store(S.pagelink, tParams.ID or "0", reply, now(), tParams.SIZE)
     else
       piece = PL.piece(S.pagelink, tParams.ID, tParams.OFFSET, tParams.SIZE) or string.format("%s|0|0|0|", tostring(tParams.ID))
@@ -1640,7 +1727,7 @@ function ExecuteCommand(strCommand, tParams)
     return
   end
   -- the companion Navigator button driver registering
-  if strCommand == "IO_REGISTER_VIEW" then S.register_view(tParams.DEVICE_ID, tParams.ROOM, tParams.THEME) return end
+  if strCommand == "IO_REGISTER_VIEW" then S.register_view(tParams.DEVICE_ID, tParams.ROOM, tParams.THEME, tParams) return end
   log(4, "Unknown command %s", tostring(strCommand))
 end
 
