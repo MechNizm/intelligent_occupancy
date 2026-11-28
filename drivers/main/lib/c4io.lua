@@ -66,10 +66,19 @@ function IO.set_var(name, value)
   value = IO.fmt(value)
   if has("SetVariable") then C4:SetVariable(name, tostring(value == nil and "" or value)) end
 end
+-- Variables added by the driver stay in the project across restarts, so a variable from before the last
+-- restart (not in IO.vars) must be deleted too: always ask Control4 (a name it doesn't have is harmless).
 function IO.del_var(name)
-  if not IO.vars[name] then return end
-  if has("DeleteVariable") then C4:DeleteVariable(name) end
+  if not name or name == "" then return end
+  if has("DeleteVariable") then pcall(function() C4:DeleteVariable(name) end) end
   IO.vars[name] = nil
+end
+--- the names of this driver's own variables (DriverWorks keeps them in the Variables table), or nil
+function IO.own_vars()
+  if type(Variables) ~= "table" then return nil end
+  local out = {}
+  for name in pairs(Variables) do if type(name) == "string" then out[#out + 1] = name end end
+  return out
 end
 
 --- events --------------------------------------------------------------------

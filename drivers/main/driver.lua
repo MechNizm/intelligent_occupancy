@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.18"
+DRIVER_VERSION = "0.3.19"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -397,6 +397,9 @@ local function room_var(id) return room_name(id) .. " Occupied" end
 -- reordering rooms keeps them (events are only deleted for rooms that are really gone: C4:DeleteEvent deletes
 -- their programming too)
 local function sync_rooms()
+  -- while the saved floorplan can't be read, the plan in use is empty: removing "gone" rooms would delete every
+  -- room's events, and C4:DeleteEvent deletes their programming too. Leave them all until the plan is saved.
+  if S.fp_unreadable then return end
   local known = J.decode(IO.persist_get("room_events") or "") or {}
   local next_id = tonumber(known._next) or ROOM_EVENT_BASE
   local want = {}
@@ -752,6 +755,7 @@ function S.plan_changed()
   sync_scene_events()
   av_relink()
   if S.control_plan_changed then S.control_plan_changed() end
+  if S.sweep_room_vars then S.sweep_room_vars() end
   if not L.model then return end
   sync_rooms()
   if recording() then build_tracker() end
@@ -895,6 +899,7 @@ local function ctl_var(r) return r.name .. " Automatic Control" end
 
 -- keypad bindings and per-room variables, kept by room id (persist "ctl_rooms": { slots, names })
 local function sync_control()
+  if S.fp_unreadable then return end   -- (as sync_rooms: never remove keypad connections for an unreadable plan)
   local known = J.decode(IO.persist_get("ctl_rooms") or "") or {}
   known.slots = known.slots or {}
   known.names = known.names or {}
@@ -1126,6 +1131,25 @@ function S.control_boot()
   end
   push_views(true)
 end
+--- room variables left behind by rooms renamed or deleted (before 0.3.19 a rename after a restart left the old
+--- "<Room> Occupied" in the project): any "... Occupied" or "... Automatic Control" variable that isn't a
+--- room's now is deleted. Never while the saved floorplan couldn't be read (the plan in use is then empty).
+function S.sweep_room_vars()
+  if S.fp_unreadable then return 0 end
+  local names = IO.own_vars()
+  if not names then return 0 end
+  local want = {}
+  for _, r in ipairs(S.fp.rooms) do want[r.name .. " Occupied"] = true; want[ctl_var(r)] = true end
+  local n = 0
+  for _, name in ipairs(names) do
+    if (name:match("^.+ Occupied$") or name:match("^.+ Automatic Control$")) and not want[name] then
+      IO.del_var(name); n = n + 1
+      log(3, "Removed the variable %s (no room of that name now)", name)
+    end
+  end
+  return n
+end
+
 function S.control_plan_changed()
   -- rooms that are gone are forgotten
   local cfg = ctl()
@@ -1710,6 +1734,7 @@ function OnDriverLateInit()
   S.find_agents()
   sync_scene_events()
   S.control_boot()
+  S.sweep_room_vars()
   IO.update_prop("Driver Version", DRIVER_VERSION)
   -- the mode as saved (a Mode property changed while the driver was off counts too)
   local mode = S.settings.mode

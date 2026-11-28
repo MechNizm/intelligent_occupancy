@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Room variables follow the rooms (0.3.19)
+
+- `IO.del_var` always asks Control4 to delete: variables stay in the project across restarts, so a room renamed or deleted after a restart used to leave its old `<Room> Occupied` behind.
+- At start-up and after each floorplan save, any `... Occupied` or `... Automatic Control` variable that isn't a current room's is removed (from the driver's `Variables` table).
+- While the saved floorplan can't be read, nothing is removed: no room variables, no room events (deleting an event deletes its programming), no keypad connections.
+
 ## Automatic control on and off, keypads, schedule, Control button (0.3.18)
 
 - Whole home and per room (`lib/control.lua`, saved in `settings.control`). A room is controlled while the home and the room are both on. Shadow mode skips (and doesn't score) rooms that are off (`ctx.held`).

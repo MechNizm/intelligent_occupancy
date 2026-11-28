@@ -8,6 +8,7 @@ local mock = { clock = 1793613600, timers = {}, vars = {}, events = {}, persist 
 
 Properties = {}
 PersistData = {}
+Variables = mock.vars   -- DriverWorks' table of the driver's own variables (kept across restarts, like a project)
 C4 = {}
 
 local timer_id = 0
