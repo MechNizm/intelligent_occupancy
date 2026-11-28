@@ -19,8 +19,10 @@ local D = {}
 
 D.C4I = {
   light = { "light_v2.c4i", "light.c4i" },
-  sensor = { "contactsingle_motionsensor_c4.c4i" },
-  contact = { "contactsingle_contactswitch_c4.c4i" },   -- door reeds and other contact switches
+  -- the proxy is called either way, depending on the sensor's driver (NYCE's Zigbee sensor,
+  -- MotionSensor_zb_nyce_3043.c4i, uses contactsingle_motionsensor.c4i)
+  sensor = { "contactsingle_motionsensor_c4.c4i", "contactsingle_motionsensor.c4i" },
+  contact = { "contactsingle_contactswitch_c4.c4i", "contactsingle_contactswitch.c4i" },   -- door reeds and other contact switches
 }
 -- variable names to look for, and the ids used when the names can't be read
 D.VARS = {

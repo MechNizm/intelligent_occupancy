@@ -126,8 +126,8 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
     properties: [
       P.label("Lights and Sensors"),
       P.devices("Lights", ["light_v2.c4i", "light.c4i"], true),
-      P.devices("Motion Sensors", ["contactsingle_motionsensor_c4.c4i"], true),
-      P.devices("Contact Sensors", ["contactsingle_contactswitch_c4.c4i"], true),
+      P.devices("Motion Sensors", ["contactsingle_motionsensor_c4.c4i", "contactsingle_motionsensor.c4i"], true),
+      P.devices("Contact Sensors", ["contactsingle_contactswitch_c4.c4i", "contactsingle_contactswitch.c4i"], true),
       P.ro("Devices", "Looking for lights and motion sensors"),
       P.label("Setup"),
       P.ro("Status", "Starting"), P.ro("Setup Checks", ""), P.ro("Floorplan Saved", ""), P.ro("Settings Saved", ""),
