@@ -260,17 +260,22 @@ function App() {
 // Read-only plan for touchscreens and the app: what each light and sensor is doing now. The floorplan button
 // (?view=plan) adds the show / hide buttons, the background picture, and (unlocked, where its properties allow)
 // lights switched by a tap and a room's audio and video turned off by a tap on its TV and speaker.
+const VIEW_KEY = "io-plan-view-" + (params.get("v") || "");   // this button's view, kept by the screen too
 const SHOW_ITEMS = [["names", "Names"], ["doors", "Doors"], ["lights", "Lights"], ["sensors", "Sensors"], ["av", "AV"], ["control", "Control"]];
 function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   const devices = {};
   for (const d of arr(data.devices)) devices[devKey(d)] = d;
   const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
   const [view, setView] = useState(null);          // GET /api/view: what this button may switch, its saved view
-  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true, av: true, control: true });
-  const [pic, setPic] = useState({});              // per floor: { on, opacity } (null = as drawn)
+  // the saved view, so the plan is drawn as it was left: the copy this screen kept last time (if it keeps page
+  // storage), until the driver's copy arrives; the floorplan page isn't drawn until one of them is there
+  const cached = useMemo(() => { if (!PLAN) return null; try { return JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); } catch (e) { return null; } }, []);
+  const [prefsReady, setPrefsReady] = useState(!PLAN || !!cached);
+  const [show, setShow] = useState(() => ({ names: true, doors: true, lights: true, sensors: true, av: true, control: true, ...((cached && cached.show) || {}) }));
+  const [pic, setPic] = useState(() => (cached && (cached.picture != null || cached.opacity != null) ? { all: { on: cached.picture, opacity: cached.opacity } } : {}));   // (null = as drawn)
   const [unlocked, setUnlocked] = useState(false);
   const [panel, setPanel] = useState(false);
-  const [scale, setScale] = useState(1);           // Icon size (saved for this button)
+  const [scale, setScale] = useState(() => (cached && Number(cached.scale) > 0 ? Number(cached.scale) : 1));   // Icon size (saved for this button)
   const [confirm, setConfirm] = useState(null);    // the room to turn off
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -280,15 +285,22 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
     api("/api/view").then(v => {
       setView(v); setUnlocked(!!v.unlocked);
       const p = v.prefs || {};
-      if (p.show) setShow(x => ({ ...x, ...p.show }));
-      if (p.picture != null || p.opacity != null) setPic({ all: { on: p.picture, opacity: p.opacity } });
-      if (Number(p.scale) > 0) setScale(Number(p.scale));
-    }).catch(() => setView({ kind: "view" }));
+      setShow({ names: true, doors: true, lights: true, sensors: true, av: true, control: true, ...(p.show || {}) });
+      setPic(p.picture != null || p.opacity != null ? { all: { on: p.picture, opacity: p.opacity } } : {});
+      setScale(Number(p.scale) > 0 ? Number(p.scale) : 1);
+      try { localStorage.setItem(VIEW_KEY, JSON.stringify(p)); } catch (e) {}
+      setPrefsReady(true);
+    }).catch(() => { setView({ kind: "view" }); setPrefsReady(true); });
   }, []);
   // the viewer's choices are kept in the driver for this button (the touchscreen's browser may not keep them)
   const scaleRef = useRef(1);
   scaleRef.current = scale;
-  const savePrefs = (sh, pc, sc) => { if (PLAN) api("/api/view/prefs", { method: "PUT", body: { show: sh, picture: pc.on, opacity: pc.opacity, scale: sc ?? scaleRef.current } }).catch(() => {}); };
+  const savePrefs = (sh, pc, sc) => {
+    if (!PLAN) return;
+    const body = { show: sh, picture: pc.on, opacity: pc.opacity, scale: sc ?? scaleRef.current };
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(body)); } catch (e) {}
+    api("/api/view/prefs", { method: "PUT", body }).catch(() => {});
+  };
   // the slider saves when it stops moving, not at every step
   const setIconScale = v => { setScale(v); clearTimeout(setIconScale.t); setIconScale.t = setTimeout(() => savePrefs(show, pic.all || {}, v), 600); };
   const toggle = k => { const n = { ...show, [k]: !show[k] }; setShow(n); savePrefs(n, pic.all || {}); };
@@ -351,7 +363,7 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   // (in portrait, a band along the top)
   return <div className={"std liveview railview" + (PLAN ? " planview" : "")}>
     <div className="map">
-      {fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
+      {!prefsReady ? null : fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
         : <Plan fp={shown} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
           edit={none} begin={none} preview={none} end={none} snap={false} image={images[floor.id]} onNotice={none} fitRooms show={show}
           iconScale={scale} onTap={can ? t => { if (!busy) tap(t); } : undefined} />}

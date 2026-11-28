@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Floorplan page opens as it was left (0.3.33)
+
+- The floorplan page draws the plan only once its saved view (show / hide, picture, icon size) is there: the copy the screen kept last time (localStorage, per button) at once, else after `/api/view`. It no longer shows everything and then hides what was turned off.
+
 ## Floorplan page linked to its button, room control by touch (0.3.32)
 
 - The lock was missing because the main driver didn't know the page's Floorplan button (its registering was lost, or the page's requests reached the main driver directly). Now the button sends what it is and may do (KIND, LIGHTS, ROOMOFF, CONTROL, UNLOCKED) with every request it relays, and the page sends VIEW and BTN (?v=); `S.nav_button` uses the button it came through, else the page's button id, else the only Floorplan button. A page it still can't place says so in the column.
