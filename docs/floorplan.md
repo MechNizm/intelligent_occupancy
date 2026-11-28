@@ -22,6 +22,12 @@ A button for touchscreens and the Control4 app that opens the Intelligent Occupa
 - **View**: show or hide room names, doors, lights, sensors, the rooms' TVs and speakers, and automatic control (the arrows beside Lights and Sensors choose the device and its name, the device only, or its name only); turn the floor's background picture on or off and set how see-through it is (**As drawn** puts back the plan's own setting). These choices are kept in the main driver for this button, so every screen showing it looks the same.
 - The light / dark button switches the look.
 
+## If the page says "The driver didn't answer in time"
+
+1. Check **Main Driver** is set to the Intelligent Occupancy driver, and **Status** says Connected.
+2. Look at **Page Requests**: requests arriving but not answered means the Intelligent Occupancy driver isn't replying (set its Debug Level to Debug and look in its Lua output for "Page request"); none arriving means the page's requests aren't reaching this driver.
+3. Set this driver's **Debug Level** to Debug: its Lua output shows each request it passes on.
+
 ## The icon
 
 The floorplan picture; grey when the main driver hasn't answered for 30 seconds (check Main Driver).
@@ -37,5 +43,6 @@ The floorplan picture; grey when the main driver hasn't answered for 30 seconds 
 | Switching At Start | Locked or Unlocked when the page opens |
 | Theme | Driver default, Dark or Light |
 | Status | Connected, or why not |
+| Page Requests | How many of the page's requests arrived here, were passed on to the Intelligent Occupancy driver and were answered (for finding out why a page doesn't load) |
 | Debug Level | Off, or Debug (prints to the Lua output) |
 | Driver Version | This driver's version |

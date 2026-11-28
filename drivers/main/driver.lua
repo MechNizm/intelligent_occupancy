@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.28"
+DRIVER_VERSION = "0.3.29"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1696,6 +1696,7 @@ function ExecuteCommand(strCommand, tParams)
       end
       -- the button the request came through (a companion button relays its page's requests with REPLY_TO)
       S.nav_from = nav and tonumber(tParams.REPLY_TO) or nil
+      if nav then log(4, "Page request %s %s from %s", tostring(tParams.METHOD), tostring(tParams.PATH), S.nav_from and ("button " .. S.nav_from) or "this driver's own button") end
       if not reply then reply = nav and S.nav_request(tParams.METHOD, tParams.PATH, body) or S.ui_request(tParams.METHOD, tParams.PATH, body) end
       S.nav_from = nil
       piece = PL.store(S.pagelink, tParams.ID or "0", reply, now(), tParams.SIZE)

@@ -20,7 +20,7 @@
       replies (IO_API_REPLY { PIECE64 }) go back to the page with SendDataToUI("IO_API_REPLY", { PIECE }).
     - The last page address and rooms are kept in persist, so the button works straight after a reboot.
 ]]
-DRIVER_VERSION = "0.3.28"
+DRIVER_VERSION = "0.3.29"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"
@@ -116,15 +116,71 @@ local function register()
   timer("answer", 30000, function() if S.waiting then set_icon("offline") end end)
 end
 
--- a request from the floorplan page: passed on whole, with REPLY_TO
+-- base64 (plain arithmetic, for the controller's Lua 5.1), to answer the page itself when it can't be passed on
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local DEC = {}
+for i = 1, 64 do DEC[B64:byte(i)] = i - 1 end
+local function b64enc(x)
+  local out = {}
+  for i = 1, #x, 3 do
+    local a, b, c = x:byte(i, i + 2)
+    local v = a * 65536 + (b or 0) * 256 + (c or 0)
+    local c1, c2, c3, c4 = math.floor(v / 262144) % 64, math.floor(v / 4096) % 64, math.floor(v / 64) % 64, v % 64
+    out[#out + 1] = B64:sub(c1 + 1, c1 + 1) .. B64:sub(c2 + 1, c2 + 1) .. (b and B64:sub(c3 + 1, c3 + 1) or "=") .. (c and B64:sub(c4 + 1, c4 + 1) or "=")
+  end
+  return table.concat(out)
+end
+local function b64dec(x)
+  x = tostring(x or ""):gsub("[^%w%+/]", "")
+  local out = {}
+  for i = 1, #x, 4 do
+    local v, k = 0, 0
+    for j = i, i + 3 do local d = DEC[x:byte(j) or -1]; if d then v = v * 64 + d; k = k + 1 else v = v * 64 end end
+    if k >= 2 then out[#out + 1] = string.char(math.floor(v / 65536) % 256) end
+    if k >= 3 then out[#out + 1] = string.char(math.floor(v / 256) % 256) end
+    if k >= 4 then out[#out + 1] = string.char(v % 256) end
+  end
+  return table.concat(out)
+end
+-- the page's request id, from its DATA ({"ID":"...", ...} in base64)
+local function request_id(p)
+  local j = b64dec(p and p.DATA or "")
+  return j:match('"ID"%s*:%s*"([^"]*)"') or j:match('"ID"%s*:%s*(%d+)')
+end
+-- answer the page from here: an error it shows (the same piece format as the main driver's replies)
+local function answer_page(p, status, msg)
+  local id = request_id(p)
+  if not id or not has("SendDataToUI") then return end
+  local body = string.format('{"status":%d,"data":{"error":"%s"}}', status, msg:gsub('"', "'"))
+  C4:SendDataToUI("IO_API_REPLY", { PIECE = b64enc(string.format("%s|0|%d|%d|%s", id, #body, #body, body)) })
+end
+
+-- what the page's requests are doing, for the Page Requests property (written at most every 10 s)
+local function note_requests(text)
+  S.req_text = text
+  if S.req_timer then return end
+  update("Page Requests", text)
+  S.req_timer = true
+  timer("reqnote", 10000, function() S.req_timer = nil; if S.req_text ~= Properties["Page Requests"] then update("Page Requests", S.req_text) end end)
+end
+
+-- a request from the floorplan page: passed on whole, with REPLY_TO. When it can't be, the page is told why.
 local function relay(cmd, p)
   local id = main_id()
-  if not id or not has("SendToDevice") then return end
+  S.asked = (S.asked or 0) + 1
+  if not id then
+    answer_page(p, 503, "Choose the Intelligent Occupancy driver in this button's Main Driver property (Composer).")
+    note_requests(string.format("%d received, none passed on: Main Driver isn't set", S.asked))
+    return
+  end
+  if not has("SendToDevice") then return end
   local fwd = {}
   for k, v in pairs(p or {}) do fwd[k] = v end
   fwd.REPLY_TO = tostring(C4:GetDeviceID())
   C4:SendToDevice(id, cmd, fwd)
   log("relayed %s to %d", cmd, id)
+  note_requests(string.format("%d received and passed on to device %d, %d answered%s", S.asked, id, S.answered or 0,
+    S.waiting and " (the Intelligent Occupancy driver hasn't answered this button yet)" or ""))
 end
 
 -- the Control button pressed: toggle its room (or the whole home); the main driver sends the new icon back
@@ -190,6 +246,8 @@ function ExecuteCommand(strCommand, tParams)
     return
   end
   if strCommand == "IO_API_REPLY" then
+    S.answered = (S.answered or 0) + 1
+    note_requests(string.format("%d received and passed on, %d answered", S.asked or 0, S.answered))
     -- a reply for this button's web view
     if has("SendDataToUI") then C4:SendDataToUI("IO_API_REPLY", { PIECE = tParams.PIECE64 or "" }) end
     return

@@ -253,6 +253,7 @@ ${["plan", "offline"].map(st => `        <state id="${st}">\n${icons(st)}\n     
       P.list("Switching At Start", ["Locked", "Unlocked"]),
       P.list("Theme", ["Driver default", "Dark", "Light"]),
       P.ro("Status", "Looking for the Intelligent Occupancy driver"),
+      P.ro("Page Requests", "None yet"),
       P.list("Debug Level", ["Off", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),
     ],

@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Floorplan button tells the page when it can't pass a request on (0.3.29)
+
+- With no Main Driver chosen, the Floorplan button answers the page itself (503, "Choose the Intelligent Occupancy driver in this button's Main Driver property") instead of leaving it to time out.
+- **Page Requests** property: how many page requests came in, were passed on (to which device) and were answered. The main driver logs each page request it gets at Debug level.
+
 ## Control button is a plain toggle; Floorplan button page fixed (0.3.28)
 
 - **Intelligent Occupancy Control** opens no page any more: a press (any command on its uibutton, SELECT, as Control4's Security Light) sends `IO_CONTROL_TOGGLE { DEVICE_ID, ROOM }` and the main driver toggles that room (or the whole home), then sends the icon back. Touchscreen Control = Not allowed stops it; the PIN can't apply to a plain button.
