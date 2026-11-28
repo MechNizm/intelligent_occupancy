@@ -8,7 +8,7 @@ import "../shared/ui.css";
 import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
-import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner, ShowSplit, showMode } from "./plan.jsx";
+import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner, ShowSplit } from "./plan.jsx";
 import { coveredRooms, newId, round, snapTo, splitPolygon, openPlanPairs } from "./geom.js";
 import { findRooms } from "./autorooms.js";
 import "./setup.css";
@@ -497,9 +497,8 @@ function PlanSection(props) {
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
           onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} idlePulse={idlePulse} />
         {(() => {
-          // what isn't shown: hidden kinds, and lights or sensors without their names (or shown by name only)
+          // what's hidden (just the kinds turned off, whatever mode lights and sensors are shown in)
           const parts = [["names", "room names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"], ["av", "TVs and speakers"], ["control", "automatic control"]].filter(([k]) => !show[k]).map(x => x[1]);
-          for (const [k, t] of [["lights", "light"], ["sensors", "sensor"]]) { const m = showMode(show[k]); if (m === "device") parts.push(`${t} names`); if (m === "name") parts.push(`${t} icons`); }
           return parts.length ? <div className="hidden-note">Hidden: {parts.join(", ")}</div> : null;
         })()}
         {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}

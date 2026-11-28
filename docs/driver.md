@@ -84,7 +84,7 @@ The driver only watches the rooms; it never turns anything on or off.
 
 ## What the plan shows
 
-The buttons above the plan show or hide room names, doors, lights, sensors, the rooms' TVs and speakers, and automatic control. **Lights** and **Sensors** have an arrow beside them with a menu: **Device and name**, **Device only** (no names), **Name only** (the name in place of the device: it lights up while the light is on, or the sensor sees motion) and **Hidden**. A note at the bottom of the plan says what's hidden. The choices are kept, the Setup tab's in the driver's settings and the Floorplan button's for that button.
+The buttons above the plan show or hide room names, doors, lights, sensors, the rooms' TVs and speakers, and automatic control. **Lights** and **Sensors** have an arrow beside them with a menu: **Device and name**, **Device only** (no names), **Name only** (the name in place of the device: it lights up while the light is on, or the sensor sees motion) and **Hidden**. A note at the bottom of the plan says which kinds are hidden. The choices are kept, the Setup tab's in the driver's settings and the Floorplan button's for that button.
 
 ## Moving a room's name and icons
 

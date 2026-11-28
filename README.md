@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## AV icons on top (0.3.25)
+
+- The rooms' TV and speaker icons are drawn last, over lights and sensors, each on a dark grey disc.
+- The Lights and Sensors buttons are outlined as one (button and arrow) while on, and show only their name whatever the mode; the note under the plan lists only what's hidden.
+
 ## Sensors in disabled rooms are grey (0.3.24)
 
 - A motion sensor whose rooms all have automatic control off (the rooms it covers, or its own room) is drawn light grey: no fill, no pulse, no motion colour. One that still covers a room under control is drawn as usual.
