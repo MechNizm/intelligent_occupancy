@@ -692,7 +692,7 @@ function ControlSection({ fp, setLive, say, dirty }) {
     </div>
     <div className="card">
       <h2>Touchscreens and programming</h2>
-      <p className="muted">Add the <b>Intelligent Occupancy Control</b> driver for a button on touchscreens and in the app: it opens a page of switches for the whole home and each room (or one room, set by its Show property), and its icon shows whether control is on. {c.touch.allowed ? (c.touch.pin ? "Changes there need the PIN set in the Touchscreen PIN property." : "Anyone can change it there; set a Touchscreen PIN to ask for one.") : "Changes from touchscreens are switched off (Touchscreen Control property)."}</p>
+      <p className="muted">Add the <b>Intelligent Occupancy Control</b> driver for a toggle button on touchscreens and in the app: each press turns control on or off for the room in its Show property (or the whole home), and its icon shows whether control is on. {c.touch.allowed ? "Presses are allowed (Touchscreen Control property)." : "Presses are switched off (Touchscreen Control property)."} The <b>Intelligent Occupancy Floorplan</b> driver's button opens the floorplan, where lights and rooms can be switched by touch.</p>
       <p className="muted">Programming: Enable, Disable or Toggle automatic control for the whole home or a room; the Control Enabled / Disabled and Room Control Enabled / Disabled events; the CONTROL_ENABLED, CONTROL_OFF_ROOMS and LAST_CONTROL_ROOM variables, and <i>&lt;Room&gt; Automatic Control</i> for each room; the "Automatic control is on" conditional.</p>
     </div>
   </div>;

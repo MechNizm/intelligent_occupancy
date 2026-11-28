@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.27"
+DRIVER_VERSION = "0.3.28"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1742,6 +1742,21 @@ function ExecuteCommand(strCommand, tParams)
   end
   -- the companion Navigator button driver registering
   if strCommand == "IO_REGISTER_VIEW" then S.register_view(tParams.DEVICE_ID, tParams.ROOM, tParams.THEME, tParams) return end
+  -- the Control button pressed: toggle its room (or the whole home). A plain button can't ask for the Touchscreen
+  -- PIN, so only the Touchscreen Control property applies.
+  if strCommand == "IO_CONTROL_TOGGLE" then
+    local from = tonumber(tParams.DEVICE_ID)
+    if IO.prop("Touchscreen Control") == "Not allowed" then
+      log(2, "Control button %s pressed: touchscreen changes are switched off (Touchscreen Control)", tostring(from))
+      if from and S.ctl_views[from] then IO.send_to_device(from, "IO_VIEW_STATE", { ICON = S.ctl_views[from].icon or "enabled" }) end
+      return
+    end
+    local room = tostring(tParams.ROOM or "")
+    local known = false
+    for _, r in ipairs(S.fp.rooms) do if r.id == room then known = true end end
+    if room ~= "" and known then S.control_toggle({ room }, "touchscreen") else S.control_toggle("home", "touchscreen") end
+    return
+  end
   log(4, "Unknown command %s", tostring(strCommand))
 end
 

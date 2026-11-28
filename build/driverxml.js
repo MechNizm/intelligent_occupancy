@@ -194,9 +194,8 @@ function controlDriver(meta) {
   const icons = st => [70, 90, 300, 512, 1024].map(n => `          <Icon height="${n}" width="${n}">controller://driver/${CONTROL_FOLDER}/icons/device/${st}_${n}.png</Icon>`).join("\n");
   return deviceXml(uniqueNames({
     ...meta, name: "Intelligent Occupancy Control", model: "Intelligent Occupancy Control", manufacturer: "MechNizm Creative Studios",
+    // a plain toggle button: no web view, so a press reaches the driver (ReceivedFromProxy) and toggles its room
     capabilities: `
-    <web_view_url proxybindingid="5001">controller://driver/${FOLDER}/control.html?view=control</web_view_url>
-    <mobile_web_view_enabled>true</mobile_web_view_enabled>
     <navigator_display_option proxybindingid="5001">
       <display_icons>
 ${icons("enabled")}
@@ -214,12 +213,11 @@ ${CONTROL_STATES.map(st => `        <state id="${st}">\n${icons(st)}\n        </
     properties: [
       P.devices("Main Driver", ["intelligent_occupancy.c4z"], false),
       P.list("Show", ["Whole home"]),
-      P.list("Theme", ["Driver default", "Dark", "Light"]),
       P.ro("Status", "Looking for the Intelligent Occupancy driver"),
       P.list("Debug Level", ["Off", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),
     ],
-    actions: [{ label: "Register with the main driver again", name: "REGISTER" }],
+    actions: [{ label: "Toggle (as a press of the button)", name: "TOGGLE" }, { label: "Register with the main driver again", name: "REGISTER" }],
     commands: [], conditionals: [], events: [],
   }));
 }

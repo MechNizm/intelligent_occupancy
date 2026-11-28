@@ -38,6 +38,26 @@ T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "plan", "its icon")
 T.ok(mock.prop_lists["Start Floor"]:find("Ground", 1, true), "Start Floor lists the floors")
 C4.GetDeviceID = real_id
 
+-- the page's request reaches the button either way (ExecuteCommand or ReceivedFromProxy): relayed whole to the
+-- main driver with REPLY_TO, and the reply goes back to the page
+for _, way in ipairs({ "ExecuteCommand", "ReceivedFromProxy" }) do
+  C4.GetDeviceID = function() return 710 end
+  mock.sent_devices, mock.dataui = {}, {}
+  local data = PL.b64enc(J.encode({ ID = "w" .. way, METHOD = "GET", PATH = "/api/view", SIZE = "60000" }))
+  if way == "ExecuteCommand" then ExecuteCommand("IO_API", { DATA = data }) else ReceivedFromProxy(5001, "IO_API", { DATA = data }) end
+  local relayed = mock.sent_devices[1]
+  T.ok(relayed and relayed.id == 100 and relayed.cmd == "IO_API", "relayed to the main driver (" .. way .. ")")
+  T.eq(relayed.params.REPLY_TO, "710", "with REPLY_TO (" .. way .. ")"); T.eq(relayed.params.DATA, data, "and the request (" .. way .. ")")
+  C4.GetDeviceID = real_id
+  mock.sent_devices = {}
+  MAIN.ExecuteCommand(relayed.cmd, relayed.params)
+  local reply = mock.sent_devices[1]
+  C4.GetDeviceID = function() return 710 end
+  ExecuteCommand(reply.cmd, reply.params)
+  T.ok(PL.b64dec(mock.dataui[1].params.PIECE):find('"kind":"plan"', 1, true), "the page gets its answer (" .. way .. ")")
+  C4.GetDeviceID = real_id
+end
+
 -- a request from this button's page, as the main driver gets it
 local n = 0
 local function from(btn, method, path, body)

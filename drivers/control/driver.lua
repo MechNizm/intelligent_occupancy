@@ -2,22 +2,25 @@
   Intelligent Occupancy Control - Control4 DriverWorks driver (companion Navigator button)
   Copyright 2026 MechNizm Creative Studios
 
-  A button for touchscreens and the app that opens the main driver's Control page: automatic control on and off
-  for the whole home and each room. Its icon shows the state: enabled, disabled, partial (some rooms off), or
-  offline (the main driver isn't answering). Show picks the whole home or one room.
+  Two drivers from this one file (VIEW_KIND, stamped by the build):
+    control - Intelligent Occupancy Control: a plain toggle button, no page. A press turns automatic control on
+              or off for the room in its Show property (or the whole home). Its icon shows the state: enabled,
+              disabled, partial (whole home: some rooms off) or offline (the main driver isn't answering).
+    plan    - Intelligent Occupancy Floorplan: opens the locked floorplan page (a web view of the main driver's
+              setup.html?view=plan).
 
-  How it works (CLAUDE.md 4):
-    - Main Driver (a device selector) is the Intelligent Occupancy driver. This driver sends it
-      IO_REGISTER_VIEW { DEVICE_ID, ROOM, THEME }; the main driver answers IO_VIEW_INFO { WEB_URL, ICON, ROOMS }
-      and later IO_VIEW_STATE { ICON } when the icon changes. Registered again every 10 minutes; no answer
-      within 30 s shows the offline icon.
-    - The web view's page (controller://driver/intelligent_occupancy/control.html) sends its requests with
-      C4.sendCommand("IO_API", { DATA }), which arrive here (ReceivedFromProxy on 5001). They are passed to the
-      main driver with REPLY_TO, and its replies (IO_API_REPLY { PIECE64 }) go back to the page with
-      SendDataToUI("IO_API_REPLY", { PIECE }).
-    - The last page address is kept in persist, so the button works straight after a reboot.
+  How it works (CLAUDE.md 4, and the Energy Dashboard View driver, which works on a controller):
+    - Main Driver (a device selector) is the Intelligent Occupancy driver. This driver sends it IO_REGISTER_VIEW;
+      the main driver answers IO_VIEW_INFO { DEVICE_ID, WEB_URL, ICON, ROOMS, FLOORS } and later IO_VIEW_STATE
+      { ICON }. Its DEVICE_ID is used from then on (the selector may hold its proxy id). Until it answers, this
+      asks again 5, 15, 30, 60, 120 and 300 s later (an update restarts the drivers one after another, so the
+      first can be lost), then every 10 minutes; no answer within 30 s shows the offline icon.
+    - The floorplan page sends its requests with C4.sendCommand("IO_API", { DATA }). They can arrive in
+      ExecuteCommand or in ReceivedFromProxy: both pass them, whole, to the main driver with REPLY_TO, and its
+      replies (IO_API_REPLY { PIECE64 }) go back to the page with SendDataToUI("IO_API_REPLY", { PIECE }).
+    - The last page address and rooms are kept in persist, so the button works straight after a reboot.
 ]]
-DRIVER_VERSION = "0.3.27"
+DRIVER_VERSION = "0.3.28"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"
@@ -39,7 +42,9 @@ end
 local S = { icon = nil, rooms = {}, url = nil }
 CONTROL = S   -- (tests)
 
-local function main_id() return tonumber(prop("Main Driver")) end
+-- the selector may hold the main driver's proxy id; once it answers, the device id it reports is used
+local function chosen_id() local m = tonumber(prop("Main Driver")); if m and m > 0 then return m end return nil end
+local function main_id() if not chosen_id() then return nil end return S.main or chosen_id() end
 
 local function set_icon(icon)
   if VIEW_KIND == "plan" and icon ~= "offline" then icon = "plan" end   -- the floorplan button has one picture (and offline)
@@ -52,6 +57,7 @@ end
 
 -- the web view's address, sent now and again 3 s later (the proxy isn't ready straight away)
 local function set_url(url)
+  if VIEW_KIND ~= "plan" then return end   -- the Control button opens no page
   if not url or url == "" then return end
   S.url = url
   persist_set("url", url)
@@ -76,10 +82,13 @@ end
 local function yes(p) return prop(p) ~= "Not allowed" end
 
 local function register()
-  local id = main_id()
+  S.main = nil
+  local id = chosen_id()
   if not id then set_icon("offline"); update("Status", "Choose the Intelligent Occupancy driver in Main Driver"); return end
   S.waiting = true
-  if has("SendToDevice") then
+  S.reg_gen = (S.reg_gen or 0) + 1
+  local gen = S.reg_gen
+  local function send()
     local params = { DEVICE_ID = tostring(C4:GetDeviceID()), ROOM = show_room(), THEME = theme(), KIND = VIEW_KIND }
     if VIEW_KIND == "plan" then
       -- what this button's page may switch (the main driver checks it on every request from this button)
@@ -91,7 +100,41 @@ local function register()
     end
     C4:SendToDevice(id, "IO_REGISTER_VIEW", params)
   end
+  if not has("SendToDevice") then return end
+  send()
+  -- not answered yet: ask again 5, 15, 30, 60, 120 and 300 s later
+  local waits = { 5, 15, 30, 60, 120, 300 }
+  local function again(i)
+    if not waits[i] then return end
+    timer("again" .. i, waits[i] * 1000, function()
+      if not S.waiting or gen ~= S.reg_gen then return end
+      log("no answer from the main driver yet: registering again")
+      send(); again(i + 1)
+    end)
+  end
+  again(1)
   timer("answer", 30000, function() if S.waiting then set_icon("offline") end end)
+end
+
+-- a request from the floorplan page: passed on whole, with REPLY_TO
+local function relay(cmd, p)
+  local id = main_id()
+  if not id or not has("SendToDevice") then return end
+  local fwd = {}
+  for k, v in pairs(p or {}) do fwd[k] = v end
+  fwd.REPLY_TO = tostring(C4:GetDeviceID())
+  C4:SendToDevice(id, cmd, fwd)
+  log("relayed %s to %d", cmd, id)
+end
+
+-- the Control button pressed: toggle its room (or the whole home); the main driver sends the new icon back
+local function press()
+  local id = main_id()
+  if not id or not has("SendToDevice") then set_icon("offline"); return end
+  if S.pressing then return end   -- one press, not a double tap's two
+  S.pressing = true
+  timer("press", 700, function() S.pressing = false end)
+  C4:SendToDevice(id, "IO_CONTROL_TOGGLE", { DEVICE_ID = tostring(C4:GetDeviceID()), ROOM = show_room() })
 end
 
 -- the main driver's rooms ("id=name|id=name"), for the Show property's list
@@ -128,9 +171,12 @@ end
 
 function ExecuteCommand(strCommand, tParams)
   tParams = tParams or {}
+  if strCommand == "IO_API" or strCommand == "IO_API_PART" then relay(strCommand, tParams) return end
   if strCommand == "IO_VIEW_INFO" then
     S.waiting = false
     cancel("answer")
+    S.main = tonumber(tParams.DEVICE_ID) or S.main
+    update("Status", "Connected")
     set_rooms(tParams.ROOMS)
     if VIEW_KIND == "plan" then set_floors(tParams.FLOORS) end
     set_url(tParams.WEB_URL)
@@ -139,6 +185,7 @@ function ExecuteCommand(strCommand, tParams)
   end
   if strCommand == "IO_VIEW_STATE" then
     S.waiting = false
+    S.main = S.main or chosen_id()
     set_icon(tParams.ICON or "enabled")
     return
   end
@@ -148,23 +195,23 @@ function ExecuteCommand(strCommand, tParams)
     return
   end
   if strCommand == "LUA_ACTION" and tParams.ACTION == "REGISTER" then register() return end
+  if strCommand == "LUA_ACTION" and tParams.ACTION == "TOGGLE" then press() return end
 end
 
--- the web view's requests (C4.sendCommand) arrive on the button's proxy: pass them to the main driver
+-- the button's proxy: the floorplan page's requests, and (the Control button) a press. Like Control4's Security
+-- Light driver, any command on the button that isn't one of ours counts as a press (it sends SELECT).
 function ReceivedFromProxy(idBinding, strCommand, tParams)
   tParams = tParams or {}
-  if strCommand == "IO_API" or strCommand == "IO_API_PART" then
-    local id = main_id()
-    if not id or not has("SendToDevice") then return end
-    C4:SendToDevice(id, strCommand, { DATA = tParams.DATA, REPLY_TO = tostring(C4:GetDeviceID()) })
-    return
-  end
-  if strCommand:match("^IO_") then ExecuteCommand(strCommand, tParams) end
+  strCommand = tostring(strCommand or "")
+  if strCommand:match("^IO_") then ExecuteCommand(strCommand, tParams) return end
+  log("button: %s", strCommand)
+  if VIEW_KIND == "control" and tonumber(idBinding) == BINDING then press() end
 end
 
 function OnPropertyChanged(strProperty)
   if strProperty == "Main Driver" or strProperty == "Show" or strProperty == "Theme" or strProperty == "Start Floor"
     or strProperty == "Light Switching" or strProperty == "Room Off" or strProperty == "Switching At Start" then register() end
+  if strProperty == "Show" then S.icon = nil end   -- the new room's state comes with the answer
 end
 
 function OnDriverLateInit()

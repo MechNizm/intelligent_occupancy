@@ -1,10 +1,9 @@
--- The companion Navigator button (drivers/control/driver.lua): registers with the main driver, takes its page,
--- rooms and icon, relays its web view's requests and the replies, shows offline when the main driver is silent
+-- The companion Control button (drivers/control/driver.lua, the control kind): a plain toggle button. It registers
+-- with the main driver (again if the first is lost), shows the state of its room (or the whole home) as its icon,
+-- opens no page, and a press toggles its room; Touchscreen Control can switch presses off
 local T = require("t")
 local X = require("fixtures")
 local mock = require("c4mock")
-local J = require("lib.json")
-local PL = require("lib.pagelink")
 
 X.project(mock)
 local St = require("lib.store")
@@ -15,75 +14,109 @@ mock.boot()
 local MAIN = { ExecuteCommand = ExecuteCommand }
 local MAIN_ID = 100
 
--- load the button driver (from where the tests find drivers/main)
 local root = package.path:match("^([^;]*)drivers/main/%?%.lua") or ""
 local BTN_ID = 700
 local real_id = C4.GetDeviceID
-C4.GetDeviceID = function() return BTN_ID end
+local function as_button() C4.GetDeviceID = function() return BTN_ID end end
+local function as_main() C4.GetDeviceID = real_id end
+as_button()
 dofile(root .. "drivers/control/driver.lua")
-Properties["Main Driver"] = tostring(MAIN_ID); Properties["Show"] = "Whole home"; Properties["Theme"] = "Driver default"
+Properties["Main Driver"] = tostring(MAIN_ID); Properties["Show"] = "Whole home"
 mock.sent_devices, mock.proxy_out = {}, {}
 OnDriverLateInit()
 local reg = mock.sent_devices[1]
-T.eq(reg.id, MAIN_ID, "registers with the main driver"); T.eq(reg.cmd, "IO_REGISTER_VIEW", "IO_REGISTER_VIEW"); T.eq(reg.params.DEVICE_ID, "700", "with its id")
+T.eq(reg.id, MAIN_ID, "registers with the main driver"); T.eq(reg.cmd, "IO_REGISTER_VIEW", "IO_REGISTER_VIEW"); T.eq(reg.params.KIND, "control", "as a Control button")
+-- the first is lost (the main driver still starting): it asks again 5 s later
+mock.sent_devices = {}
+mock.advance(6)
+T.eq(mock.sent_devices[1] and mock.sent_devices[1].cmd, "IO_REGISTER_VIEW", "registers again after 5 s")
 
--- the main driver answers (run it as the main driver)
-C4.GetDeviceID = real_id
+-- the main driver answers
+as_main()
 mock.sent_devices = {}
 MAIN.ExecuteCommand("IO_REGISTER_VIEW", reg.params)
 local info = mock.sent_devices[1]
 T.eq(info.cmd, "IO_VIEW_INFO", "main answers")
-C4.GetDeviceID = function() return BTN_ID end
+as_button()
 ExecuteCommand(info.cmd, info.params)
-T.eq(mock.last_proxy(5001, "URL_CHANGED").params.url, "controller://driver/intelligent_occupancy/control.html?view=control", "web view set to the Control page")
+T.eq(mock.last_proxy(5001, "URL_CHANGED"), nil, "no page: a plain button")
 T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "enabled", "icon: on")
 T.ok(mock.prop_lists["Show"]:find("Kitchen", 1, true), "Show lists the rooms"); T.eq(Properties["Status"], "On", "status")
-T.eq(mock.persist["url"], "controller://driver/intelligent_occupancy/control.html?view=control", "page kept for a reboot")
+mock.sent_devices = {}
+mock.advance(20)
+T.eq(#mock.sent_devices, 0, "answered: no more registering")
 
--- choose one room: registers again, for that room
+-- one room: the kitchen
 Properties["Show"] = "Kitchen"
 mock.sent_devices = {}
 OnPropertyChanged("Show")
-T.eq(mock.sent_devices[1].params.ROOM, "kit", "asks for the kitchen")
-C4.GetDeviceID = real_id
-mock.sent_devices = {}
-MAIN.ExecuteCommand("IO_REGISTER_VIEW", { DEVICE_ID = "700", ROOM = "kit" })
+reg = mock.sent_devices[1]
+T.eq(reg.params.ROOM, "kit", "registers for the kitchen")
+as_main(); mock.sent_devices = {}
+MAIN.ExecuteCommand("IO_REGISTER_VIEW", reg.params)
 info = mock.sent_devices[1]
-C4.GetDeviceID = function() return BTN_ID end
-ExecuteCommand(info.cmd, info.params)
-T.ok(mock.last_proxy(5001, "URL_CHANGED").params.url:find("room=kit", 1, true), "the page for that room")
+as_button(); ExecuteCommand(info.cmd, info.params)
 
--- the web view asks for the control state: relayed to the main driver, the reply comes back to the page
-local req = PL.b64enc(J.encode({ ID = "9", METHOD = "GET", PATH = "/api/control", SIZE = "4000" }))
-mock.sent_devices = {}
-ReceivedFromProxy(5001, "IO_API", { DATA = req })
-local relay = mock.sent_devices[1]
-T.eq(relay.id, MAIN_ID, "relayed to the main driver"); T.eq(relay.params.REPLY_TO, "700", "with REPLY_TO")
-C4.GetDeviceID = real_id
-mock.sent_devices = {}
-MAIN.ExecuteCommand("IO_API", relay.params)
-local reply = mock.sent_devices[1]
-T.eq(reply.id, 700, "main replies to the button"); T.eq(reply.cmd, "IO_API_REPLY", "IO_API_REPLY")
-C4.GetDeviceID = function() return BTN_ID end
-mock.dataui = {}
-ExecuteCommand(reply.cmd, reply.params)
-local piece = PL.b64dec(mock.dataui[1].params.PIECE)
-T.ok(piece:match("^9|"), "the page gets its reply piece"); T.ok(piece:find('"enabled":true', 1, true), "with the state")
+-- a press (the uibutton proxy sends SELECT): toggles the kitchen off
+local function press()
+  mock.advance(1)   -- (apart from the last press)
+  as_button(); mock.sent_devices = {}
+  ReceivedFromProxy(5001, "SELECT", {})
+  local cmd = mock.sent_devices[1]
+  as_main(); mock.sent_devices = {}
+  if cmd then MAIN.ExecuteCommand(cmd.cmd, cmd.params) end
+  local back = mock.sent_devices[#mock.sent_devices]
+  as_button()
+  if back then ExecuteCommand(back.cmd, back.params) end
+  return cmd
+end
+local cmd = press()
+T.eq(cmd.cmd, "IO_CONTROL_TOGGLE", "a press goes to the main driver"); T.eq(cmd.params.ROOM, "kit", "for its room")
+T.eq(S.settings.control.rooms.kit, false, "kitchen off")
+T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "disabled", "icon: off")
+T.eq(S.settings.control.enabled, true, "the whole home untouched")
+press()
+T.eq(S.settings.control.rooms.kit, nil, "pressed again: back on")
+T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "enabled", "icon: on")
+-- a double tap is one press
+mock.advance(1)
+as_button(); mock.sent_devices = {}
+ReceivedFromProxy(5001, "SELECT", {}); ReceivedFromProxy(5001, "SELECT", {})
+T.eq(#mock.sent_devices, 1, "double tap: one toggle")
 
--- the kitchen is turned off (a keypad): the button hears and changes its icon
-C4.GetDeviceID = real_id
-mock.sent_devices = {}
+-- Touchscreen Control: Not allowed, a press changes nothing (and the icon is put back)
+as_main()
+mock.clock = mock.clock + 5
+Properties["Touchscreen Control"] = "Not allowed"
+MAIN.ExecuteCommand("IO_CONTROL_TOGGLE", { DEVICE_ID = "700", ROOM = "kit" })
+T.eq(S.settings.control.rooms.kit, nil, "not allowed: unchanged")
+Properties["Touchscreen Control"] = "Allowed"
+
+-- whole home: a press toggles the whole home
+as_button()
+Properties["Show"] = "Whole home"
+OnPropertyChanged("Show")
+local r2 = mock.sent_devices[#mock.sent_devices]
+as_main(); mock.sent_devices = {}
+MAIN.ExecuteCommand("IO_REGISTER_VIEW", r2.params)
+as_button(); ExecuteCommand(mock.sent_devices[1].cmd, mock.sent_devices[1].params)
+press()
+T.eq(S.settings.control.enabled, false, "whole home off")
+T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "disabled", "icon: off")
+press()
+T.eq(S.settings.control.enabled, true, "back on")
+
+-- a keypad turns the kitchen off: a whole-home button shows partial
+as_main(); mock.sent_devices = {}
 S.control_set(false, { "kit" }, "keypad")
 local st = mock.sent_devices[1]
-T.eq(st.cmd, "IO_VIEW_STATE", "pushed"); T.eq(st.params.ICON, "disabled", "kitchen off")
-C4.GetDeviceID = function() return BTN_ID end
-ExecuteCommand(st.cmd, st.params)
-T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "disabled", "icon off"); T.eq(Properties["Status"], "Off", "status off")
+T.eq(st.cmd, "IO_VIEW_STATE", "pushed"); T.eq(st.params.ICON, "partial", "some rooms off")
 
 -- the main driver goes quiet: offline after 30 s
+as_button()
 Properties["Main Driver"] = "999"
 OnPropertyChanged("Main Driver")
 mock.advance(31)
 T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "offline", "offline icon")
-C4.GetDeviceID = real_id
+as_main()
 return T.n

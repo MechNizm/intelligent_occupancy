@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Control button is a plain toggle; Floorplan button page fixed (0.3.28)
+
+- **Intelligent Occupancy Control** opens no page any more: a press (any command on its uibutton, SELECT, as Control4's Security Light) sends `IO_CONTROL_TOGGLE { DEVICE_ID, ROOM }` and the main driver toggles that room (or the whole home), then sends the icon back. Touchscreen Control = Not allowed stops it; the PIN can't apply to a plain button.
+- **Intelligent Occupancy Floorplan** page answered "The driver didn't answer in time": the button driver only passed the page's requests on from ReceivedFromProxy. Like the Energy Dashboard View driver (which works on a controller), it now relays IO_API / IO_API_PART from ExecuteCommand too, whole, with REPLY_TO, and uses the main driver's device id once it answers.
+- Both buttons register again 5, 15, 30, 60, 120 and 300 s later until the main driver answers (an update restarts drivers one after another, so the first can be lost).
+
 ## Doors in mid grey (0.3.27)
 
 - Doors, sliding doors, archways and stairs are drawn in a mid grey (`--door`) in light and dark mode (blue while selected).
