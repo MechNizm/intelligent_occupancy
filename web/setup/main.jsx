@@ -347,21 +347,17 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
     <aside className="rail">
       <div className="brand"><Mark /><b>{PLAN ? "Floorplan" : "Occupancy"}</b></div>
       {fp.floors.length > 1 && <div className="rail-floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>}
-      <div className="rail-pills">
+      {!panel && <div className="rail-pills">
         <span className="pill">{on} light{on === 1 ? "" : "s"} on</span>
         {!PLAN && <span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion}` : "No motion"}</span>}
         {av > 0 && <span className="pill av-pill">AV on in {av} room{av === 1 ? "" : "s"}</span>}
         {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff}</span>}
-      </div>
+      </div>}
       {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => setUnlocked(u => !u)}
         title={unlocked ? "Tapping a light switches it, and tapping a room's TV or speaker turns the room off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
         <LockIcon open={unlocked} />{unlocked ? "Switching on" : "Locked"}</button>}
       {PLAN && <button type="button" className="btn small" aria-pressed={panel} aria-expanded={panel} onClick={() => setPanel(x => !x)}>View</button>}
-      <div className="grow" />
-      <ThemeToggle />
-    </aside>
-      {PLAN && panel && <div className="view-panel flyout" role="dialog" aria-label="What the plan shows">
-        <div className="flyout-head"><b>View</b><button type="button" className="btn small" onClick={() => setPanel(false)} aria-label="Close">✕</button></div>
+      {PLAN && panel && <div className="view-panel inrail" role="group" aria-label="What the plan shows">
         <div className="showhide">{SHOW_ITEMS.map(([k, label]) => k === "lights" || k === "sensors"
           ? <ShowSplit key={k} label={label} value={show[k]} onChange={v => { const n = { ...show, [k]: v }; setShow(n); savePrefs(n, pic.all || {}); }} />
           : <button key={k} type="button" className="btn small" aria-pressed={show[k] !== false} onClick={() => toggle(k)}>{label === "Names" ? "Room names" : label}</button>)}</div>
@@ -374,7 +370,9 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
             onChange={e => setPicture({ opacity: Number(e.target.value) })} /></label>
         {(pic.all && (pic.all.on != null || pic.all.opacity != null)) && <button type="button" className="btn small" onClick={() => { setPic({}); savePrefs(show, {}); }}>Picture as drawn</button>}
       </div>}
-
+      <div className="grow" />
+      <ThemeToggle />
+    </aside>
     {confirm && <Sheet onClose={() => setConfirm(null)}>
       <h3>Turn off {confirm.name}?</h3>
       <p className="muted">Its TV, speakers and sources are turned off, the same as Room Off on a touchscreen. What was playing can't be turned back on from here.</p>

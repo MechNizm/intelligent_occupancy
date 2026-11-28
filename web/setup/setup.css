@@ -322,11 +322,11 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 .railview .rail-pills .pill{text-align:center;white-space:normal}
 .railview .rail > .btn{width:100%;justify-content:center}
 .railview .rail .grow{flex:1}
-/* View: a panel over the map, beside the column (in portrait, along the bottom) */
+/* View: its settings in the column, under the View button (the counts are hidden meanwhile) */
 .railview{position:relative;--rail:clamp(168px,19vw,230px)}
 .railview .rail{width:var(--rail)}
-.railview .view-panel.flyout{position:absolute;z-index:30;top:10px;right:calc(var(--rail) + 20px);width:250px;max-height:calc(100% - 20px);overflow:auto;
-  margin:0;padding:10px;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:8px;border-radius:16px;background:var(--panel);box-shadow:0 12px 36px rgba(0,0,0,.45)}
+.railview .view-panel.inrail{margin:0;padding:8px;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:7px;border-radius:12px;
+  background:var(--panel2);border:1px solid var(--line)}
 .railview .flyout-head{display:flex;align-items:center;justify-content:space-between}
 .railview .flyout-head .btn{min-height:30px;padding:0 9px}
 .railview .view-panel .showhide{flex-direction:column;gap:5px}
@@ -341,7 +341,7 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
   .railview .rail-floors,.railview .rail-pills{flex-direction:row;flex-wrap:wrap}
   .railview .rail > .btn{width:auto}
   .railview .rail .grow{display:none}
-  .railview .view-panel.flyout{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:55vh}
+  .railview .view-panel.inrail{width:100%}
   .railview .view-panel .showhide{display:grid;grid-template-columns:1fr 1fr}
 }
 /* no frosted glass on touchscreen views: the Navigator's web view draws blurred panels as noise */
@@ -351,3 +351,12 @@ html[data-look] .railview .rail{background:color-mix(in srgb,var(--panel) 92%,tr
 html[data-look] .railview .sheet .box{background:var(--panel)}
 html[data-look] .railview .sheet{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.5)}
 html[data-look] .railview .plan-wrap{margin:0}
+/* View in the column: compact, so it fits a 528 px high touchscreen */
+.railview .view-panel.inrail .btn.small{min-height:32px;font-size:13px;padding:0 10px}
+.railview .view-panel.inrail .showhide{gap:4px}
+.railview .view-panel.inrail .range{font-size:12.5px}
+@media (max-height: 600px) and (orientation: landscape){
+  .railview .rail{gap:6px;padding:8px}
+  .railview .rail > .btn,.railview .rail-floors button{min-height:34px}
+  .railview .rail .brand{padding:0}
+}

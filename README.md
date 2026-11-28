@@ -8,7 +8,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 
 ## Touchscreen layout, icon size, Control button rooms (0.3.30)
 
-- The touchscreen views (main driver's button and the Floorplan button): the map on the left, a column on the right with floors, counts, lock, View and theme (a band along the top in portrait). View opens as a panel over the map. No frosted-glass blur there: the Navigator web view drew it as noise.
+- The touchscreen views (main driver's button and the Floorplan button): the map on the left, a column on the right with floors, counts, lock, View and theme (a band along the top in portrait). View's settings open in the column itself, under the View button (the counts hide meanwhile), so nothing covers the map. No frosted-glass blur there: the Navigator web view drew it as noise.
 - **Icon size** in View (60% to 200%, kept per button, `prefs.scale`): Plan's `iconScale` scales lights, sensors, contacts, AV tiles, control badges and device names.
 - Control button: **Status** says what it switches and how many rooms Show was given (and any error filling the list); **Room Name** (typed) wins over Show, for when Composer doesn't show the list.
 
