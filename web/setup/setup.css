@@ -214,12 +214,6 @@ main > .top{position:relative;z-index:7}
 .opening .slide .panel.moving{fill:color-mix(in srgb,var(--fg) 18%,var(--planbg))}
 .opening.sel .slide .panel{stroke:var(--accent)}
 /* room audio and video: dim outlines while off, filled and glowing while on */
-.av-icon{fill:none;stroke:var(--av);stroke-opacity:.45}
-.av-icon.lit{stroke-opacity:1}
-.av-icon.lit rect,.av-icon.lit path:not(.av-waves){fill:var(--av);fill-opacity:.85}
-.av-glow{fill:var(--av);fill-opacity:.22;stroke:none;animation:av-glow 2.4s ease-in-out infinite}
-@keyframes av-glow{50%{fill-opacity:.08}}
-@media (prefers-reduced-motion: reduce){ .av-glow{animation:none} }
 .state.av{border-radius:3px;border-color:var(--av)}
 .state.av.on{background:var(--av);box-shadow:0 0 8px var(--av)}
 .pill.av-pill{color:var(--av);border-color:color-mix(in srgb,var(--av) 45%,var(--line))}
@@ -292,5 +286,23 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 .sensor.ctl-off .sensor-waves{stroke:var(--sensor-off)}
 .sensor.ctl-off .dev-label{fill:var(--muted)}
 .sensor.ctl-off.sel .sensor-icon{stroke:var(--accent)}
-/* the dark grey disc behind each TV and speaker icon, so they stand out on top of everything */
-.av-disc{fill:#2b3036;fill-opacity:.92;stroke:#4a525b}
+/* room audio and video icons (option C): a dark rounded tile with light grey lines; on, in dark mode a purple
+   edge, glow and lines; in light mode a solid purple tile with white lines */
+:root{--av-tile:#2b3036;--av-edge:#4a525b;--av-line:#c9d0d6}
+.av-tile{fill:var(--av-tile);stroke:var(--av-edge)}
+.av-line{stroke:var(--av-line)}
+.av-icon.lit .av-tile{stroke:var(--av)}
+.av-icon.lit .av-line{stroke:var(--av)}
+.av-glow{fill:var(--av);fill-opacity:.2;stroke:none;animation:av-glow 2.4s ease-in-out infinite}
+@keyframes av-glow{50%{fill-opacity:.07}}
+@media (prefers-reduced-motion: reduce){ .av-glow{animation:none} }
+:root[data-theme="light"]{--av-tile:#3a4047;--av-edge:#59616a}
+:root[data-theme="light"] .av-icon.lit .av-tile{fill:var(--av);stroke:var(--av)}
+:root[data-theme="light"] .av-icon.lit .av-line{stroke:#fff}
+:root[data-theme="light"] .av-glow{display:none}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){--av-tile:#3a4047;--av-edge:#59616a}
+  :root:not([data-theme="dark"]) .av-icon.lit .av-tile{fill:var(--av);stroke:var(--av)}
+  :root:not([data-theme="dark"]) .av-icon.lit .av-line{stroke:#fff}
+  :root:not([data-theme="dark"]) .av-glow{display:none}
+}

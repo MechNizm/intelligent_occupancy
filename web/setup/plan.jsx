@@ -511,7 +511,8 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       })}
 
       {/* room audio and video: a TV and / or speaker in the room's bottom-right corner, lit while the room's AV is on;
-          drawn after the lights and sensors so they are always on top, each on a dark grey disc */}
+          drawn after the lights and sensors so they are always on top, each on a dark rounded tile with light grey lines.
+          On: dark mode, a purple edge and glow with purple lines; light mode, a solid purple tile with white lines */}
       {show.av !== false && rooms.map(r => {
         const a = live[`av:${r.id}`];
         if (!a) return null;
@@ -519,9 +520,10 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const tv = a.tv || a.kind === "av" || a.kind === "video" || a.kind == null;
         const sp = a.speaker || a.kind === "av" || a.kind === "audio" || a.kind == null;
         if (!tv && !sp) return null;
-        const s = 8.5 * px, gap = 26 * px;
+        // a rounded tile for each icon (option C), a little larger than before
+        const s = 10.5 * px, half = s * 1.5, gap = 2 * half + 5 * px, ic = s * 0.85;
         const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
-        let at = [Math.max(...xs) - 22 * px, Math.max(...ys) - 20 * px];
+        let at = [Math.max(...xs) - half - 8 * px, Math.max(...ys) - half - 8 * px];   // clear of the corner
         if (!inPolygon(at, r.points) || !inPolygon([at[0] - gap * (tv && sp ? 1 : 0) - s, at[1]], r.points)) { const c = centroid(r.points); at = [c[0] + (tv && sp ? gap / 2 : 0), c[1] + 26 * px]; }
         if (r.marks && r.marks.av) at = r.marks.av;   // moved by hand (where the speaker, the rightmost icon, sits)
         const movable = isSel("room", r.id) && tool === "select";
@@ -529,22 +531,24 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const tvAt = [at[0] - (sp ? gap : 0), at[1]];
         return <g key={"av" + r.id} className={"av" + (a.on ? " on" : "")} style={{ pointerEvents: "none" }}>
           <title>{label}</title>
-          {onTap && <rect x={tvAt[0] - s - 6 * px} y={at[1] - s - 6 * px} width={at[0] - tvAt[0] + 2 * s + 12 * px} height={2 * s + 12 * px} fill="transparent"
+          {onTap && <rect x={tvAt[0] - half - 4 * px} y={at[1] - half - 4 * px} width={at[0] - tvAt[0] + 2 * half + 8 * px} height={2 * half + 8 * px} fill="transparent"
             style={{ pointerEvents: "all", cursor: a.on ? "pointer" : "default" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "av", room: r.id }); }} />}
-          {movable && <rect x={tvAt[0] - s - 5 * px} y={at[1] - s - 5 * px} width={at[0] - tvAt[0] + 2 * s + 10 * px} height={2 * s + 10 * px} rx={6 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
+          {movable && <rect x={tvAt[0] - half - 5 * px} y={at[1] - half - 5 * px} width={at[0] - tvAt[0] + 2 * half + 10 * px} height={2 * half + 10 * px} rx={8 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
             style={{ pointerEvents: "all", cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "av", at }); }}><title>Drag to move the TV and speaker</title></rect>}
-          {tv && <g className={"av-icon" + (a.tv ? " lit" : "")} strokeWidth={1.4 * px}>
-            {a.tv && <circle cx={tvAt[0]} cy={tvAt[1]} r={s * 1.6} className="av-glow" />}
-            <circle cx={tvAt[0]} cy={tvAt[1] + s * 0.1} r={s * 1.35} className="av-disc" strokeWidth={1.2 * px} />
-            <rect x={tvAt[0] - s} y={tvAt[1] - s * 0.75} width={2 * s} height={s * 1.3} rx={1.5 * px} />
-            <path d={`M${tvAt[0] - s * 0.45} ${tvAt[1] + s * 0.95}H${tvAt[0] + s * 0.45}`} fill="none" strokeLinecap="round" />
-          </g>}
-          {sp && <g className={"av-icon" + (a.speaker ? " lit" : "")} strokeWidth={1.4 * px} strokeLinejoin="round">
-            {a.speaker && <circle cx={at[0]} cy={at[1]} r={s * 1.6} className="av-glow" />}
-            <circle cx={at[0] + s * 0.05} cy={at[1]} r={s * 1.35} className="av-disc" strokeWidth={1.2 * px} />
-            <path d={`M${at[0] - s} ${at[1] - s * 0.35}h${s * 0.5}l${s * 0.65} ${-s * 0.55}v${s * 1.8}l${-s * 0.65} ${-s * 0.55}h${-s * 0.5}z`} />
-            <path d={`M${at[0] + s * 0.45} ${at[1] - s * 0.4}a${s * 0.55} ${s * 0.55} 0 0 1 0 ${s * 0.8}M${at[0] + s * 0.75} ${at[1] - s * 0.8}a${s} ${s} 0 0 1 0 ${s * 1.6}`} fill="none" strokeLinecap="round" className="av-waves" />
-          </g>}
+          {[tv && ["tv", tvAt, a.tv], sp && ["sp", at, a.speaker]].filter(Boolean).map(([k, [x, y], lit]) =>
+            <g key={k} className={"av-icon" + (lit ? " lit" : "")}>
+              {lit && <rect x={x - half - 4 * px} y={y - half - 4 * px} width={2 * half + 8 * px} height={2 * half + 8 * px} rx={9 * px} className="av-glow" />}
+              <rect x={x - half} y={y - half} width={2 * half} height={2 * half} rx={6 * px} className="av-tile" strokeWidth={(lit ? 1.8 : 1.2) * px} />
+              <g className="av-line" strokeWidth={1.6 * px} fill="none" strokeLinecap="round" strokeLinejoin="round">
+                {k === "tv" ? <>
+                  <rect x={x - ic} y={y - ic * 0.75} width={2 * ic} height={ic * 1.3} rx={1.6 * px} />
+                  <path d={`M${x - ic * 0.45} ${y + ic * 0.95}H${x + ic * 0.45}`} />
+                </> : <>
+                  <path d={`M${x - ic * 1.03} ${y - ic * 0.35}h${ic * 0.5}l${ic * 0.65} ${-ic * 0.55}v${ic * 1.8}l${-ic * 0.65} ${-ic * 0.55}h${-ic * 0.5}z`} />
+                  <path d={`M${x + ic * 0.42} ${y - ic * 0.4}a${ic * 0.55} ${ic * 0.55} 0 0 1 0 ${ic * 0.8}M${x + ic * 0.72} ${y - ic * 0.8}a${ic} ${ic} 0 0 1 0 ${ic * 1.6}`} />
+                </>}
+              </g>
+            </g>)}
         </g>;
       })}
 
