@@ -6,6 +6,15 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Automatic control on and off, keypads, schedule, Control button (0.3.18)
+
+- Whole home and per room (`lib/control.lua`, saved in `settings.control`). A room is controlled while the home and the room are both on. Shadow mode skips (and doesn't score) rooms that are off (`ctx.held`).
+- Keypads: Button Link connections as in Control4's Security Light driver (`DO_CLICK`, `REQUEST_BUTTON_COLORS`, `BUTTON_COLORS` with NOTIFY, `MATCH_LED_STATE`). Whole home on 500 to 502 in driver.xml; each room's three added with `C4:AddDynamicBinding` from 1000 (slots kept by room id in persist `ctl_rooms`, renamed with `C4:RenameBinding`, removed with the room). LED colours from four COLOR_SELECTOR properties.
+- Programming: ENABLE / DISABLE / TOGGLE_CONTROL, ENABLE / DISABLE / TOGGLE_ROOM_CONTROL (Room: DYNAMIC_LIST, `GetCommandParamList`), four events appended, variables, the CONTROL_ENABLED conditional.
+- Floorplan: `ctl:<room>` in `/api/live`; a badge per room, hatched when off. Setup tab: Control page (switches, schedule, keypads), a switch on each room's panel.
+- Schedule: entries at HH:MM on chosen days, for the home or rooms; checked every 30 s; after a restart, missed entries since the last change by hand (or the last entry run) are caught up, up to a day back.
+- Companion driver **Intelligent Occupancy Control** (`drivers/control`, `dist/intelligent_occupancy_control.c4z`): a uibutton whose web view is the main driver's `control.html`; registers with IO_REGISTER_VIEW, relays the page's IO_API with REPLY_TO, icon states enabled / disabled / partial / offline. Touchscreen changes need the Touchscreen Control property (and the Touchscreen PIN, if set).
+
 ## Motion sensor proxy names (0.3.17)
 
 - Motion sensors are found by either proxy name, `contactsingle_motionsensor_c4.c4i` or `contactsingle_motionsensor.c4i` (NYCE's Zigbee sensor, `MotionSensor_zb_nyce_3043.c4i`, uses the second); contact switches likewise. Both are offered in the Motion Sensors and Contact Sensors properties.
@@ -102,5 +111,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 - The Live page, and a separate button driver.
 - Confirm on a controller: which variables door_autolock.c4z and the garage driver share, and their values; the contact sensor's STATE (1 = closed is assumed); C4:AddEvent renaming an existing event in place; the Advanced Lighting agent's driver file name (found by `advanced_lighting` in it); whether it answers any request for its scene list (`GET_SCENES` and similar are tried).
 - The driver's own web server for a plain browser (port 14741).
+- Schedule entries at sunrise or sunset (only fixed times now).
+- Confirm on a controller: dynamic Button Link connections (`C4:AddDynamicBinding`) keep their keypad bindings across restarts and renames; `GetCommandParamList` fills the Room list in programming.
 - Room audio and video as a sign that someone is in the room (it is only shown for now, not learned from), and per-room AV events and conditionals.
 - Confirm on a controller: `C4:GetDevices` with a `C4iNames` filter, the proxy names in the Lights and Motion Sensors properties, and the light and motion sensor variable ids (marked SDK CHECK in `lib/devices.lua` and `lib/c4io.lua`).

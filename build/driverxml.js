@@ -12,6 +12,9 @@ const P = {
   ro: (name, def = "") => ({ name, type: "STRING", def, ro: true }),
   list: (name, items, def) => ({ name, type: "LIST", items, def: def ?? items[0] }),
   int: (name, min, max, def) => ({ name, type: "RANGED_INTEGER", min, max, def }),
+  str: (name, def = "") => ({ name, type: "STRING", def }),
+  // a colour picker; the value is "r,g,b" (as Control4's Security Light driver)
+  color: (name, def) => ({ name, type: "COLOR_SELECTOR", def }),
   // multi: several devices (the value is a comma-separated list of device ids)
   devices: (name, c4i, multi) => ({ name, type: "DEVICE_SELECTOR", items: [].concat(c4i), def: "", multi }),
 };
@@ -64,9 +67,9 @@ function deviceXml(d) {
   <config>
     <script file="driver.lua"/>
     <documentation file="www/documentation.html"/>
-    <tabs>
+${d.tabs.length ? `    <tabs>
 ${d.tabs.map(t => `      <tab file="${esc(t.file)}" name="${esc(t.name)}"/>`).join("\n")}
-    </tabs>
+    </tabs>` : ""}
     <properties>
       ${d.properties.map(propertyXml).join("\n      ")}
     </properties>
@@ -92,8 +95,17 @@ const FOLDER = "intelligent_occupancy";
 // The same list, in the same order, as EVENTS in driver.lua. Only ever add to the end: programming refers to events
 // by id. Each room's own Occupied / Vacant events are added by the driver (ids from 1000).
 const EVENTS = ["Mode Changed", "Automation Paused", "Automation Resumed", "Home Occupied", "Home Vacant", "Learning Ready",
-  "Override Detected", "New Device Found", "Device Ready"];
+  "Override Detected", "New Device Found", "Device Ready",
+  "Control Enabled", "Control Disabled", "Room Control Enabled", "Room Control Disabled"];   // 0.3.18
 const MODES = ["Setup", "Record", "Shadow"];   // Auto arrives in phase 4
+
+// keypad Button Link connections for the whole home (each room's are added by the driver, from 1000)
+const buttonLink = (id, name) => `
+    <connection>
+      <id>${id}</id><facing>6</facing><connectionname>${esc(name)}</connectionname><type>1</type>
+      <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
+      <classes><class><classname>BUTTON_LINK</classname><autobind>False</autobind></class></classes><hidden>False</hidden>
+    </connection>`;
 
 // Composer refuses a driver with two properties of the same name (labels count too): check it here
 function uniqueNames(d) {
@@ -121,7 +133,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       <id>5001</id><facing>6</facing><connectionname>UIBUTTON</connectionname><type>2</type>
       <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
       <classes><class><classname>UIBUTTON</classname></class></classes>
-    </connection>`,
+    </connection>${buttonLink(500, "Whole home: Enable automatic control")}${buttonLink(501, "Whole home: Disable automatic control")}${buttonLink(502, "Whole home: Toggle automatic control")}`,
     tabs: [{ file: "setup.html", name: "Setup" }, { file: "insights.html", name: "Insights" }],
     properties: [
       P.label("Lights and Sensors"),
@@ -139,26 +151,77 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.int("Prediction Confidence (%)", 40, 95, 60),
       P.int("Path Level (Evening)", 0, 100, 40), P.int("Path Level (Night)", 0, 100, 10),
       P.ro("Prediction Score", "Shadow mode not run yet"),
+      P.label("Automatic Control"),
+      P.ro("Control Status", "On in every room"),
+      P.color("Enabled LED Color", "0,200,0"), P.color("Disabled LED Color", "200,0,0"),
+      P.color("Whole Home Off LED Color", "200,120,0"), P.color("Button Off LED Color", "0,0,0"),
+      P.list("Touchscreen Control", ["Allowed", "Not allowed"]),
+      P.str("Touchscreen PIN", ""),
       P.label("Driver"),
       P.list("Debug Level", ["Error", "Info", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),
     ],
     actions: [{ label: "Look for devices again", name: "REFRESH_DEVICES" }, { label: "Write the setup checks to the Lua log", name: "CHECK_SETUP" },
-      { label: "Relearn from history", name: "RELEARN_FROM_HISTORY" }],
+      { label: "Relearn from history", name: "RELEARN_FROM_HISTORY" },
+      { label: "Enable automatic control (whole home)", name: "ENABLE_CONTROL" }, { label: "Disable automatic control (whole home)", name: "DISABLE_CONTROL" }],
     commands: [
       { name: "SET_MODE", desc: "Set the mode to PARAM{Mode}", params: [{ name: "Mode", type: "LIST", items: MODES }] },
       { name: "FORGET_ROOM_LEARNING", desc: "Forget what was learned for room PARAM{Room}", params: [{ name: "Room", type: "STRING" }] },
       { name: "FORGET_ALL_LEARNING", desc: "Forget everything learned (type FORGET in PARAM{Confirm})", params: [{ name: "Confirm", type: "STRING" }] },
       { name: "RELEARN_FROM_HISTORY", desc: "Rebuild what was learned from the event log", params: [] },
+      { name: "ENABLE_CONTROL", desc: "Enable automatic control in the whole home", params: [] },
+      { name: "DISABLE_CONTROL", desc: "Disable automatic control in the whole home", params: [] },
+      { name: "TOGGLE_CONTROL", desc: "Toggle automatic control in the whole home", params: [] },
+      { name: "ENABLE_ROOM_CONTROL", desc: "Enable automatic control in PARAM{Room}", params: [{ name: "Room", type: "DYNAMIC_LIST" }] },
+      { name: "DISABLE_ROOM_CONTROL", desc: "Disable automatic control in PARAM{Room}", params: [{ name: "Room", type: "DYNAMIC_LIST" }] },
+      { name: "TOGGLE_ROOM_CONTROL", desc: "Toggle automatic control in PARAM{Room}", params: [{ name: "Room", type: "DYNAMIC_LIST" }] },
     ],
     conditionals: [
       { name: "MODE_IS", type: "LIST", text: "Mode is", items: MODES },
       { name: "HOME_OCCUPIED", type: "BOOL", text: "Someone is home (motion recently)" },
       { name: "LEARNING_PROGRESS", type: "NUMBER", text: "Learning progress (%)", min: 0, max: 100 },
-      { name: "PREDICTION_SCORE", type: "NUMBER", text: "Prediction score, last 7 days (%)", min: 0, max: 100 },   // added in 0.3.0: keep at the end
+      { name: "PREDICTION_SCORE", type: "NUMBER", text: "Prediction score, last 7 days (%)", min: 0, max: 100 },   // added in 0.3.0
+      { name: "CONTROL_ENABLED", type: "BOOL", text: "Automatic control is on (whole home)" },   // added in 0.3.18: keep new ones at the end
     ],
     events: EVENTS,
   }));
 }
 
-module.exports = { mainDriver, FOLDER };
+// The companion Navigator button: opens the main driver's Control page; its icon shows the state
+const CONTROL_FOLDER = "intelligent_occupancy_control";
+const CONTROL_STATES = ["enabled", "disabled", "partial", "offline"];
+function controlDriver(meta) {
+  const icons = st => [70, 90, 300, 512, 1024].map(n => `          <Icon height="${n}" width="${n}">controller://driver/${CONTROL_FOLDER}/icons/device/${st}_${n}.png</Icon>`).join("\n");
+  return deviceXml(uniqueNames({
+    ...meta, name: "Intelligent Occupancy Control", model: "Intelligent Occupancy Control", manufacturer: "MechNizm Creative Studios",
+    capabilities: `
+    <web_view_url proxybindingid="5001">controller://driver/${FOLDER}/control.html?view=control</web_view_url>
+    <mobile_web_view_enabled>true</mobile_web_view_enabled>
+    <navigator_display_option proxybindingid="5001">
+      <display_icons>
+${icons("enabled")}
+${CONTROL_STATES.map(st => `        <state id="${st}">\n${icons(st)}\n        </state>`).join("\n")}
+      </display_icons>
+    </navigator_display_option>
+  `,
+    connections: `
+    <connection>
+      <id>5001</id><facing>6</facing><connectionname>UIBUTTON</connectionname><type>2</type>
+      <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
+      <classes><class><classname>UIBUTTON</classname></class></classes>
+    </connection>`,
+    tabs: [],
+    properties: [
+      P.devices("Main Driver", ["intelligent_occupancy.c4z"], false),
+      P.list("Show", ["Whole home"]),
+      P.list("Theme", ["Driver default", "Dark", "Light"]),
+      P.ro("Status", "Looking for the Intelligent Occupancy driver"),
+      P.list("Debug Level", ["Off", "Debug"]),
+      P.ro("Driver Version", meta.versionLabel),
+    ],
+    actions: [{ label: "Register with the main driver again", name: "REGISTER" }],
+    commands: [], conditionals: [], events: [],
+  }));
+}
+
+module.exports = { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER };

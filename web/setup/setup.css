@@ -224,3 +224,33 @@ main > .top{position:relative;z-index:7}
 .state.av.on{background:var(--av);box-shadow:0 0 8px var(--av)}
 .pill.av-pill{color:var(--av);border-color:color-mix(in srgb,var(--av) 45%,var(--line))}
 .av-cell{display:inline-flex;align-items:center;gap:8px}
+/* automatic control on the plan: active (green tick), disabled (red, hatched), held off by the whole home (amber) */
+.ctl-badge circle{fill:var(--panel);stroke:var(--ok)}
+.ctl-badge .mark{stroke:var(--ok)}
+.ctl-badge.off circle{fill:var(--crit);stroke:var(--crit)}
+.ctl-badge.off .mark,.ctl-badge.home .mark{stroke:#fff}
+.ctl-badge.home circle{fill:var(--warn);stroke:var(--warn)}
+.ctl-hatch-line{stroke:var(--crit);stroke-opacity:.22}
+.ctl-hatch-line.home{stroke:var(--warn)}
+.state.ctl{border-radius:50%;border-color:var(--ok)}
+.state.ctl.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.state.ctl.off{border-color:var(--crit);background:var(--crit)}
+.state.ctl.home{border-color:var(--warn);background:var(--warn)}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sw{position:relative;flex:none;width:46px;height:26px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--crit) 55%,var(--panel2));cursor:pointer;padding:0}
+.sw i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#f5f7fa;transition:left .15s}
+.sw.on{background:var(--ok);border-color:var(--ok)}
+.sw.on i{left:22px}
+.sw.held{background:var(--warn);border-color:var(--warn)}
+.sw:disabled{opacity:.5;cursor:not-allowed}
+.days{display:flex;gap:3px;flex-wrap:wrap}
+.days button{min-width:36px;min-height:30px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);font-size:12px;font-weight:600;cursor:pointer;color:var(--muted)}
+.days button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 30%,var(--panel2));border-color:var(--accent);color:var(--fg)}
+.sched td{vertical-align:middle}
+.sched .rooms-pick{display:flex;gap:4px;flex-wrap:wrap;max-width:360px}
+.sched .rooms-pick label{display:inline-flex;gap:4px;align-items:center;font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+.swatch-led{display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid var(--line)}
+.switch-row .warn{color:var(--warn)}
+td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
+.days{flex-wrap:nowrap}
+.days button{min-width:34px;padding:0 4px}

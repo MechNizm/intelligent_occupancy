@@ -58,6 +58,19 @@ Contact sensors (`contactsingle_contactswitch_c4.c4i`, such as door reeds) are p
 
 Doors run by other drivers, such as a garage roller or front door Experience button (`door_autolock.c4z` and similar), are added on the Setup tab's **Devices** page: **Add a door device**, choose the device, then choose the variable that says whether it's open (the one that looks right is picked for you; open and close the door and press **Read again** to check). From then on it works exactly like a contact sensor: place it on its door on the plan. Open counts as open, opened, opening, up, 0 or false; closed as closed, shut, down, secure, 1 or true. If it reads the wrong way round, tick **Reports open the other way round**. A device that shares no variables can't be watched; use the door's own contact sensor instead.
 
+## Automatic control on and off
+
+Automatic control can be turned on and off for the whole home and for each room. A room that is off is left alone: the driver goes on learning there, but Shadow mode doesn't score what it would have done, and Auto mode (when it comes) won't touch it. A room is controlled only while both the whole home and the room itself are on.
+
+- **On the floorplan:** a green tick in the room's corner where control is active; red, with the room hatched, where it's disabled; amber where the room is on but the whole home is off. **Control** on the plan's toolbar hides them.
+- **On the Setup tab:** the **Control** page has the whole-home switch, a switch for each room and the schedule; each room's panel on the Floorplan has an **Automatic control** switch too. These take effect at once (no Save needed).
+- **Keypads:** on the driver's Connections tab, bind a keypad button to **Whole home: Enable / Disable / Toggle automatic control**, or to the same for a room (each room gets its own three, named after it). The LED follows the state, in the colours set in the properties: **Enabled LED Color**, **Disabled LED Color**, **Whole Home Off LED Color** (a room's Toggle button while the room is on but the whole home is off) and **Button Off LED Color**.
+- **Programming:** the commands Enable, Disable and Toggle automatic control (whole home), and Enable, Disable and Toggle automatic control in a room (choose the room). Events **Control Enabled**, **Control Disabled**, **Room Control Enabled**, **Room Control Disabled** (with the room in `LAST_CONTROL_ROOM`). The "Automatic control is on" conditional.
+- **Touchscreens and the app:** add the **Intelligent Occupancy Control** driver: its button opens a page of switches (the whole home and every room, or one room) and its icon shows the state. **Touchscreen Control** allows or blocks changes from there; **Touchscreen PIN** asks for a PIN.
+- **Schedule:** on the Control page, entries that turn control on or off at a time of day, on chosen days, for the whole home or chosen rooms (for example: off for the whole home at 23:00, on again at 06:30 on weekdays). Between entries it can still be changed by hand. After a restart, an entry missed while the controller was off is caught up, unless control was changed by hand since.
+
+The state is saved with the settings (twice: in the project and as a file), so it comes back after a restart.
+
 ## Room audio and video
 
 Each room on the plan can show what its Control4 room's audio and video are doing. It uses the Control4 room with the same name, or choose another (or **None**) under **Control4 room** on the room's panel, or in the **Audio & video** column on the Rooms page.
@@ -123,7 +136,7 @@ It is **ready for Auto mode** when the next room is right at least 70% of the ti
 | | |
 | --- | --- |
 | Events | Mode Changed, Home Occupied, Home Vacant, Learning Ready, New Device Found, Device Ready, and for each room `<Room> Occupied` and `<Room> Vacant` (Automation Paused, Automation Resumed and Override Detected arrive with Auto mode) |
-| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow mode), `PREDICTION_SCORE` (last 7 days), `AV_ON_ROOMS` (the rooms whose audio or video is on), and `<Room> Occupied` for each room |
+| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow mode), `PREDICTION_SCORE` (last 7 days), `AV_ON_ROOMS` (the rooms whose audio or video is on), `CONTROL_ENABLED`, `CONTROL_OFF_ROOMS`, `LAST_CONTROL_ROOM`, and `<Room> Occupied` and `<Room> Automatic Control` for each room |
 | Conditionals | Mode is, Someone is home, Learning progress, Prediction score |
 | Commands | Set Mode, Forget Room Learning (room name), Forget All Learning (Confirm = FORGET), Relearn From History |
 

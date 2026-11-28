@@ -27,3 +27,32 @@ for n in (70, 90, 300, 512, 1024):
     draw(n).save(os.path.join(out, f"experience_{n}.png"))
 draw(64).save(os.path.join(os.path.dirname(__file__), "assets", "logo-web.png"))
 print("icons written to", out)
+
+# The companion Control button: a house with a switch in it, one picture per state (driver.xml display-icon states)
+CTL = {"enabled": (65, 196, 120, 255), "disabled": (230, 90, 80, 255), "partial": (240, 170, 60, 255), "offline": (140, 150, 160, 255)}
+def control(n, state):
+    s = 4
+    W = n * s
+    col = CTL[state]
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([W * .05, W * .05, W * .95, W * .95], radius=W * .2, fill=(43, 48, 53, 255), outline=BLUE, width=max(2, int(W * .035)))
+    lw = max(2, int(W * .06))
+    d.line([(W * .2, W * .5), (W * .5, W * .22), (W * .8, W * .5)], fill=BLUE, width=lw, joint="curve")
+    # the switch: a rounded track with its knob right (on), left (off) or in the middle (some rooms off)
+    x0, x1, y0, y1 = W * .24, W * .76, W * .5, W * .76
+    on = state == "enabled"
+    d.rounded_rectangle([x0, y0, x1, y1], radius=(y1 - y0) / 2, fill=col if state != "offline" else (70, 76, 84, 255), outline=col, width=max(2, int(W * .03)))
+    r = (y1 - y0) / 2 - W * .035
+    cx = {"enabled": x1 - (y1 - y0) / 2, "disabled": x0 + (y1 - y0) / 2, "partial": (x0 + x1) / 2, "offline": x0 + (y1 - y0) / 2}[state]
+    cy = (y0 + y1) / 2
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(245, 247, 250, 255) if state != "offline" else (150, 158, 166, 255))
+    return im.resize((n, n), Image.LANCZOS)
+cdir = os.path.join(out, "control")
+os.makedirs(cdir, exist_ok=True)
+for st in CTL:
+    for n in (70, 90, 300, 512, 1024):
+        control(n, st).save(os.path.join(cdir, f"{st}_{n}.png"))
+control(16, "enabled").save(os.path.join(cdir, "device_sm.png"))
+control(32, "enabled").save(os.path.join(cdir, "device_lg.png"))
+print("control icons written to", cdir)

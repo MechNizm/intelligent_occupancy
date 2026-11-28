@@ -38,7 +38,7 @@ export function removeCorner(edit, fp, roomId, i, notice) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true, av: true } }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true, av: true, control: true } }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -292,6 +292,13 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
           <rect width="1" height="1" fill={g < 1 && v.z * g >= 8 ? "url(#grid-minor)" : "none"} />
           <path d="M1 0H0V1" fill="none" className="grid-major" strokeWidth={px} />
         </pattern>
+        {/* rooms where automatic control is off: hatched */}
+        <pattern id="ctl-hatch" width={10 * px} height={10 * px} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2={10 * px} className="ctl-hatch-line" strokeWidth={3 * px} />
+        </pattern>
+        <pattern id="ctl-hatch-home" width={10 * px} height={10 * px} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2={10 * px} className="ctl-hatch-line home" strokeWidth={3 * px} />
+        </pattern>
         <radialGradient id="glow"><stop offset="0" stopColor="var(--lamp)" stopOpacity="0.75" /><stop offset="1" stopColor="var(--lamp)" stopOpacity="0" /></radialGradient>
       </defs>
       <rect data-bg="1" x={v.x} y={v.y} width={size.w / v.z} height={size.h / v.z} fill="transparent" />
@@ -311,6 +318,26 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             strokeWidth={(selected ? 3 : 2) * px} strokeLinejoin="round" onPointerDown={e => { e.stopPropagation(); down(e, { kind: "room", id: r.id }); }} />
           {show.names !== false && <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className="room-label" strokeWidth={3 * px} textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>{r.name}</text>}
           {show.names !== false && r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>manual only</text>}
+        </g>;
+      })}
+
+      {/* automatic control: a badge in each room's top-right corner (green: active; red: disabled; amber: held off
+          because the whole home is off), and a hatch over rooms where it is off */}
+      {show.control !== false && rooms.map(r => {
+        const c = live[`ctl:${r.id}`];
+        if (!c) return null;
+        const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
+        let at = [Math.max(...xs) - 14 * px, Math.min(...ys) + 14 * px];
+        if (!inPolygon(at, r.points)) { const m = centroid(r.points); at = [m[0], m[1] - 26 * px]; }
+        const k = c.on ? "on" : c.why === "home" ? "home" : "off";
+        const label = `${r.name}: automatic control ${c.on ? "active" : c.why === "home" ? "held off (the whole home is off)" : "disabled"}`;
+        const b = 8 * px;
+        return <g key={"ctl" + r.id} className={"ctl-badge " + k} style={{ pointerEvents: "none" }}>
+          <title>{label}</title>
+          {!c.on && <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={`url(#${k === "home" ? "ctl-hatch-home" : "ctl-hatch"})`} />}
+          <circle cx={at[0]} cy={at[1]} r={b} strokeWidth={1.5 * px} />
+          {c.on ? <path d={`M${at[0] - b * 0.45} ${at[1] + b * 0.05}l${b * 0.32} ${b * 0.32}l${b * 0.6} ${-b * 0.66}`} fill="none" strokeWidth={1.8 * px} strokeLinecap="round" strokeLinejoin="round" className="mark" />
+            : <path d={`M${at[0] - b * 0.45} ${at[1] - b * 0.45}l${b * 0.9} ${b * 0.9}`} fill="none" strokeWidth={1.8 * px} strokeLinecap="round" className="mark" />}
         </g>;
       })}
 

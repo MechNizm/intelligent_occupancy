@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.17"
+DRIVER_VERSION = "0.3.18"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -27,6 +27,7 @@ local RC = require("lib.recorder")
 local SH = require("lib.shadow")
 local SC = require("lib.scenes")
 local AV = require("lib.avrooms")
+local CT = require("lib.control")
 
 S = S or {}
 local floor = math.floor
@@ -48,6 +49,8 @@ local function default_settings()
     -- what the driver would do (Shadow mode) and, from phase 4, does: how sure it must be of the next room (%),
     -- how many moves it needs to have seen, and the path levels (% ; the daytime bands get no path light)
     auto = { confidence = 60, min_n = 10, path_evening = 40, path_night = 10 },
+    -- automatic control on / off: the whole home, each room, keypad LED colours, the schedule (lib/control.lua)
+    control = CT.default(),
     started_at = 0 }
 end
 
@@ -333,7 +336,8 @@ end
 local MODES = { Setup = true, Record = true, Shadow = true }   -- the same list as build/driverxml.js (Auto in phase 4)
 local LEARNING = { Record = true, Shadow = true }               -- the modes that record and learn
 local EVENTS = { "Mode Changed", "Automation Paused", "Automation Resumed", "Home Occupied", "Home Vacant", "Learning Ready",
-  "Override Detected", "New Device Found", "Device Ready" }   -- the same list, in the same order, as build/driverxml.js
+  "Override Detected", "New Device Found", "Device Ready",
+  "Control Enabled", "Control Disabled", "Room Control Enabled", "Room Control Disabled" }   -- (0.3.18)   -- the same list, in the same order, as build/driverxml.js
 local ROOM_EVENT_BASE = 1000
 S.L = S.L or {}
 local L = S.L
@@ -386,7 +390,7 @@ end
 -- variables for programming
 local VARS = { { "MODE", "STRING" }, { "HOME_OCCUPIED", "BOOL" }, { "OCCUPIED_ROOMS", "STRING" }, { "LAST_ROOM", "STRING" },
   { "LEARNING_PROGRESS", "NUMBER" }, { "NEW_DEVICES", "NUMBER" }, { "PREDICTED_ROOM", "STRING" }, { "PREDICTION_SCORE", "NUMBER" },
-  { "AV_ON_ROOMS", "STRING" } }
+  { "AV_ON_ROOMS", "STRING" }, { "CONTROL_ENABLED", "BOOL" }, { "CONTROL_OFF_ROOMS", "STRING" }, { "LAST_CONTROL_ROOM", "STRING" } }
 local function room_var(id) return room_name(id) .. " Occupied" end
 
 -- each room has its own Occupied and Vacant events and Occupied variable, kept by room id so renaming and
@@ -443,6 +447,7 @@ local function shadow_ctx()
   local a = S.settings.auto
   return { band = band_of, conf = (a.confidence or 60) / 100, min_n = a.min_n or 10, levels = L.tracker and L.tracker.levels or {},
     skip = L.tracker and L.tracker.programmed or {},
+    held = function(room) return S.control_held and S.control_held(room) or false end,
     path_level = function(t) local id = band_of(t):match(":(.+)$"); local k = PATH_BAND[id]; return k and (a[k] or 0) or 0 end }
 end
 local function stats() L.model.shadow = L.model.shadow or { days = {} }; return L.model.shadow end
@@ -746,6 +751,7 @@ end
 function S.plan_changed()
   sync_scene_events()
   av_relink()
+  if S.control_plan_changed then S.control_plan_changed() end
   if not L.model then return end
   sync_rooms()
   if recording() then build_tracker() end
@@ -869,6 +875,289 @@ local function insights()
 end
 
 --------------------------------------------------------------------------------
+-- Automatic control on / off (lib/control.lua): the whole home and each room, from keypads (Button Link
+-- connections), programming, the Setup tab, the companion Navigator driver and the schedule
+--------------------------------------------------------------------------------
+local function ctl() return S.settings.control end
+S.ctl_views = S.ctl_views or {}     -- companion buttons registered: { [device id] = { room, icon } }
+S.led_sent = S.led_sent or {}       -- what each keypad binding was last sent: { [binding] = { colors, state } }
+
+local function plan_room(id) for _, r in ipairs(S.fp.rooms) do if r.id == id then return r end end end
+local function room_called(name)
+  name = tostring(name or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+  for _, r in ipairs(S.fp.rooms) do if r.name:lower() == name then return r end end
+end
+
+--- is automatic control off in this room (itself, or the whole home)?
+function S.control_held(room) return not (CT.room_on(ctl(), room)) end
+
+local function ctl_var(r) return r.name .. " Automatic Control" end
+
+-- keypad bindings and per-room variables, kept by room id (persist "ctl_rooms": { slots, names })
+local function sync_control()
+  local known = J.decode(IO.persist_get("ctl_rooms") or "") or {}
+  known.slots = known.slots or {}
+  known.names = known.names or {}
+  local ids = {}
+  for _, r in ipairs(S.fp.rooms) do ids[#ids + 1] = r.id end
+  local by_room, gone = CT.slots(known.slots, ids)
+  for id, slot in pairs(gone) do
+    for k = 0, 2 do IO.remove_binding(CT.ROOM_BASE + slot * 3 + k) end
+    if known.names[id] then IO.del_var(known.names[id] .. " Automatic Control") end
+    known.names[id] = nil
+  end
+  local LABEL = { enable = "Enable automatic control", disable = "Disable automatic control", toggle = "Toggle automatic control" }
+  for _, r in ipairs(S.fp.rooms) do
+    local bs = by_room[r.id]
+    if bs then
+      for _, k in ipairs(CT.KINDS) do
+        local name = r.name .. ": " .. LABEL[k]
+        IO.add_binding(bs[k], name, "BUTTON_LINK")
+        if known.names[r.id] and known.names[r.id] ~= r.name then IO.rename_binding(bs[k], name) end
+      end
+    end
+    if known.names[r.id] and known.names[r.id] ~= r.name then IO.del_var(known.names[r.id] .. " Automatic Control") end
+    known.names[r.id] = r.name
+    IO.add_var(ctl_var(r), CT.room_on(ctl(), r.id) and "1" or "0", "BOOL")
+  end
+  IO.persist_set("ctl_rooms", J.encode(known))
+  S.ctl_bindings = by_room
+  S.led_sent = {}
+end
+
+--- keypad LEDs: the colours when they change, and the state (force: all of them again)
+local function send_leds(force, only)
+  local cfg = ctl()
+  local function one(binding, kind, on, why)
+    if only and only ~= binding then return end
+    local led = CT.led(kind, on, why, cfg.leds)
+    local was = S.led_sent[binding] or {}
+    local colors = led.on .. "/" .. led.off
+    if force or was.colors ~= colors then
+      IO.send_to_proxy(binding, "BUTTON_COLORS", { ON_COLOR = { COLOR_STR = led.on }, OFF_COLOR = { COLOR_STR = led.off } }, "NOTIFY")
+    end
+    if force or was.state ~= led.state then IO.send_to_proxy(binding, "MATCH_LED_STATE", { STATE = led.state }) end
+    S.led_sent[binding] = { colors = colors, state = led.state }
+  end
+  for k, b in pairs(CT.HOME_BINDINGS) do one(b, k, cfg.enabled ~= false, nil) end
+  for id, bs in pairs(S.ctl_bindings or {}) do
+    local on, why = CT.room_on(cfg, id)
+    for k, b in pairs(bs) do one(b, k, on, why) end
+  end
+end
+
+-- what the companion button shows: enabled / disabled / partial (some rooms off), for the home or one room
+local function view_icon(v)
+  local cfg = ctl()
+  if v.room and v.room ~= "" and plan_room(v.room) then return CT.room_on(cfg, v.room) and "enabled" or "disabled" end
+  if cfg.enabled == false then return "disabled" end
+  for _, r in ipairs(S.fp.rooms) do if cfg.rooms[r.id] == false then return "partial" end end
+  return "enabled"
+end
+local function view_rooms()
+  local out = {}
+  for _, r in ipairs(S.fp.rooms) do out[#out + 1] = r.id .. "=" .. r.name:gsub("[|=]", " ") end
+  return table.concat(out, "|")
+end
+local function push_views(info)
+  for id, v in pairs(S.ctl_views) do
+    local icon = view_icon(v)
+    if info then
+      IO.send_to_device(id, "IO_VIEW_INFO", { DEVICE_ID = tostring(IO.device_id()), WEB_URL = S.control_url(v), ICON = icon, ROOMS = view_rooms() })
+    elseif icon ~= v.icon then
+      IO.send_to_device(id, "IO_VIEW_STATE", { ICON = icon })
+    end
+    v.icon = icon
+  end
+end
+function S.control_url(v)
+  local q = "view=control"
+  if v and v.room and v.room ~= "" then q = q .. "&room=" .. v.room end
+  if v and v.theme and v.theme ~= "" then q = q .. "&theme=" .. v.theme end
+  return "controller://driver/intelligent_occupancy/control.html?" .. q
+end
+
+local function ctl_status()
+  local cfg, off = ctl(), {}
+  for _, r in ipairs(S.fp.rooms) do if cfg.rooms[r.id] == false then off[#off + 1] = r.name end end
+  IO.set_var("CONTROL_ENABLED", cfg.enabled ~= false and "1" or "0")
+  IO.set_var("CONTROL_OFF_ROOMS", table.concat(off, ", "))
+  local text = cfg.enabled == false and "Off for the whole home" or (#off == 0 and "On in every room" or ("On; off in " .. table.concat(off, ", ")))
+  if text ~= S.ctl_text then S.ctl_text = text; IO.update_prop("Control Status", text) end
+  for _, r in ipairs(S.fp.rooms) do IO.set_var(ctl_var(r), CT.room_on(cfg, r.id) and "1" or "0") end
+end
+
+--- change it: on (true / false), target "home" or a list of room ids; why: keypad | programming | page | touchscreen | schedule
+function S.control_set(on, target, why)
+  local cfg = ctl()
+  local changed = CT.set(cfg, on, target)
+  if #changed == 0 then return changed end
+  local t = now()
+  if why == "schedule" then cfg.sched_at = t else cfg.changed_at = t end
+  S.settings_unreadable = nil
+  save_settings()
+  ctl_status()
+  send_leds(false)
+  push_views(false)
+  if S.dev then S.dev.key = S.dev.key + 1 end
+  for _, x in ipairs(changed) do
+    if x == "home" then
+      log(3, "Automatic control %s for the whole home (%s)", on and "on" or "off", why)
+      fire(on and "Control Enabled" or "Control Disabled")
+    else
+      local r = plan_room(x)
+      log(3, "Automatic control %s in %s (%s)", on and "on" or "off", r and r.name or x, why)
+      IO.set_var("LAST_CONTROL_ROOM", r and r.name or x)
+      fire(on and "Room Control Enabled" or "Room Control Disabled")
+    end
+  end
+  return changed
+end
+function S.control_toggle(target, why)
+  local cfg = ctl()
+  if target == "home" then return S.control_set(cfg.enabled == false, "home", why) end
+  local all_on = true
+  for _, id in ipairs(target) do if cfg.rooms[id] == false then all_on = false end end
+  return S.control_set(not all_on, target, why)
+end
+
+-- the schedule: entries due since it last looked (after a restart, what it missed since the last change by
+-- hand or the last entry it ran, up to a day back)
+function S.control_tick(t)
+  t = t or now()
+  local cfg = ctl()
+  local from = S.ctl_last or math.max(tonumber(cfg.changed_at) or 0, tonumber(cfg.sched_at) or 0)
+  S.ctl_last = t
+  for _, x in ipairs(CT.due(cfg.schedule, from, t)) do
+    local e = x.entry
+    local target = e.target == "home" and "home" or {}
+    if e.target ~= "home" then for _, id in ipairs(e.rooms) do if plan_room(id) then target[#target + 1] = id end end end
+    if target == "home" or #target > 0 then
+      log(3, "Schedule %s at %s: %s", e.id, e.time, e.action)
+      S.control_set(e.action == "enable", target, "schedule")
+    end
+  end
+end
+
+local function control_info()
+  local cfg, t = ctl(), now()
+  local rooms = J.array({})
+  for _, r in ipairs(S.fp.rooms) do
+    local on, why = CT.room_on(cfg, r.id)
+    rooms[#rooms + 1] = { id = r.id, name = r.name, floor = r.floor, on = on, own = cfg.rooms[r.id] ~= false, why = why or J.null }
+  end
+  local nxt = J.array({})
+  for _, e in ipairs(cfg.schedule) do local x = CT.next_run(e, t); if x then nxt[#nxt + 1] = { id = e.id, t = x } end end
+  table.sort(nxt, function(a, b) return a.t < b.t end)
+  local floors = J.array({})
+  for _, f in ipairs(S.fp.floors) do floors[#floors + 1] = { id = f.id, name = f.name } end
+  local keypads = J.array({})
+  for _, r in ipairs(S.fp.rooms) do local b = (S.ctl_bindings or {})[r.id]; if b then keypads[#keypads + 1] = { room = r.id, name = r.name, enable = b.enable, disable = b.disable, toggle = b.toggle } end end
+  return { enabled = cfg.enabled ~= false, rooms = rooms, floors = floors, schedule = cfg.schedule, next = nxt, now = t,
+    leds = cfg.leds, keypads = keypads, home_bindings = CT.HOME_BINDINGS,
+    touch = { allowed = IO.prop("Touchscreen Control") ~= "Not allowed", pin = (IO.prop("Touchscreen PIN") or "") ~= "" },
+    theme = S.settings.ui.theme, version = DRIVER_VERSION }
+end
+S.control_info = control_info
+
+-- PUT /api/control: { enabled } (the whole home), { room, on }, { toggle = "home" | room id }
+local function control_put(b, why)
+  if type(b) ~= "table" then return 400, { error = "Unreadable request" } end
+  if b.enabled ~= nil then S.control_set(b.enabled == true, "home", why)
+  elseif b.room ~= nil then
+    if not plan_room(tostring(b.room)) then return 404, { error = "No such room" } end
+    S.control_set(b.on == true, { tostring(b.room) }, why)
+  elseif b.toggle ~= nil then
+    if b.toggle == "home" then S.control_toggle("home", why)
+    elseif plan_room(tostring(b.toggle)) then S.control_toggle({ tostring(b.toggle) }, why)
+    else return 404, { error = "No such room" } end
+  elseif type(b.rooms) == "table" then
+    local ids = {}
+    for _, id in ipairs(b.rooms) do if plan_room(tostring(id)) then ids[#ids + 1] = tostring(id) end end
+    S.control_set(b.on == true, ids, why)
+  else return 400, { error = "Say what to change" } end
+  return 200, control_info()
+end
+S.control_put = control_put
+
+-- a keypad button (or REQUEST_BUTTON_COLORS) on one of the Button Link connections
+function S.keypad(binding, cmd)
+  local target, kind = CT.binding(binding, S.ctl_bindings)
+  if cmd == "REQUEST_BUTTON_COLORS" then send_leds(true, target and tonumber(binding) or nil); return true end
+  if not target then return false end
+  if cmd ~= "DO_CLICK" then return true end
+  local tg = target == "home" and "home" or { target }
+  if kind == "enable" then S.control_set(true, tg, "keypad")
+  elseif kind == "disable" then S.control_set(false, tg, "keypad")
+  else S.control_toggle(tg, "keypad") end
+  -- the keypad may have changed its own LED on the press: put it right
+  local was = S.led_sent[tonumber(binding)]
+  if was then was.state = nil end
+  send_leds(false)
+  return true
+end
+
+-- the Composer colour properties win over the saved colours (and are kept in step)
+local LED_PROPS = { { "Enabled LED Color", "enabled" }, { "Disabled LED Color", "disabled" }, { "Whole Home Off LED Color", "home_off" }, { "Button Off LED Color", "off" } }
+local function leds_from_props()
+  local cfg = ctl()
+  for _, x in ipairs(LED_PROPS) do
+    local h = CT.hex(IO.prop(x[1]))
+    if h then cfg.leds[x[2]] = h end
+  end
+end
+S.LED_PROPS = LED_PROPS
+
+function S.control_boot()
+  local cfg = ctl()
+  if type(cfg.schedule) ~= "table" then cfg.schedule = J.array({}) end
+  cfg.rooms = cfg.rooms or {}
+  leds_from_props()
+  sync_control()
+  ctl_status()
+  S.ctl_last = nil
+  S.control_tick()
+  send_leds(true)
+  S.ctl_timer = IO.timer(30000, function() S.control_tick() end, true)
+  -- the companion buttons registered before the restart get their state straight away
+  S.ctl_views = {}
+  for vid, x in pairs(J.decode(IO.persist_get("ctl_views") or "") or {}) do
+    if tonumber(vid) and type(x) == "table" then S.ctl_views[tonumber(vid)] = { room = x.room, theme = x.theme } end
+  end
+  push_views(true)
+end
+function S.control_plan_changed()
+  -- rooms that are gone are forgotten
+  local cfg = ctl()
+  for id in pairs(cfg.rooms) do if not plan_room(id) then cfg.rooms[id] = nil end end
+  sync_control()
+  ctl_status()
+  send_leds(true)
+  push_views(true)
+end
+function S.control_leds_changed() leds_from_props(); S.settings_unreadable = nil; save_settings(); send_leds(false) end
+
+-- the companion Navigator button (drivers/control): it registers, and is told its page and kept up to date
+function S.register_view(id, room, theme)
+  id = tonumber(id)
+  if not id then return end
+  S.ctl_views[id] = { room = room, theme = theme }
+  local keep = {}
+  for vid, x in pairs(S.ctl_views) do keep[tostring(vid)] = { room = x.room, theme = x.theme } end
+  local text = J.encode(keep)
+  if text ~= IO.persist_get("ctl_views") then IO.persist_set("ctl_views", text) end
+  local v = S.ctl_views[id]
+  v.icon = view_icon(v)
+  IO.send_to_device(id, "IO_VIEW_INFO", { DEVICE_ID = tostring(IO.device_id()), WEB_URL = S.control_url(v), ICON = v.icon, ROOMS = view_rooms() })
+end
+
+--- programming: the room's name from a command's Room parameter
+function S.room_param(tParams)
+  local r = room_called(tParams.Room or tParams.ROOM)
+  return r and r.id or nil
+end
+
+--------------------------------------------------------------------------------
 -- Page API
 --------------------------------------------------------------------------------
 local function device_list()
@@ -887,6 +1176,10 @@ local function live_list()
   end
   for k, l in pairs(S.scene_live) do out[k] = { on = l.on, t = l.t, seen = true } end
   for id, x in pairs(S.av.live) do if x ~= J.null then out["av:" .. id] = x end end
+  -- automatic control: the whole home, and each room (on, and why not: room | home)
+  local cfg = S.settings.control
+  out["ctl:home"] = { on = cfg.enabled ~= false }
+  for _, r in ipairs(S.fp.rooms) do local on, why = CT.room_on(cfg, r.id); out["ctl:" .. r.id] = { on = on, why = why } end
   return out
 end
 
@@ -1106,6 +1399,26 @@ local function api_request(method, path, query, body)
     return 200, state()
   end
   if method == "GET" and path == "/api/insights" then return 200, insights() end
+  if method == "GET" and path == "/api/control" then
+    if query.key and tonumber(query.key) == S.dev.key then return 200, { same = true, key = S.dev.key } end
+    local c = S.control_info(); c.key = S.dev.key
+    return 200, c
+  end
+  if method == "PUT" and path == "/api/control" then return S.control_put(decoded(), query._nav and "touchscreen" or "page") end
+  if method == "PUT" and path == "/api/control/schedule" then
+    local b = decoded() or {}
+    local rooms = {}
+    for _, r in ipairs(S.fp.rooms) do rooms[r.id] = true end
+    local list, err = CT.clean_schedule(b.schedule, rooms)
+    if not list then return 400, { error = err } end
+    local cfg = S.settings.control
+    cfg.schedule = list
+    cfg.sched_at = now()   -- a new schedule doesn't run what it would have done earlier today
+    S.ctl_last = now()
+    S.settings_unreadable = nil
+    save_settings()
+    return 200, S.control_info()
+  end
   if method == "PUT" and path == "/api/mode" then
     local b = decoded() or {}
     local ok, err = set_mode(tostring(b.mode or ""), b.force and "force" or "page")
@@ -1179,7 +1492,19 @@ function S.ui_request(method, target, body) return run_api(api_request, method, 
 -- Navigator web views (touchscreens, the app): reading only, plus the light/dark choice.
 local NAV_ALLOWED = { ["GET /api/state"] = true, ["GET /api/live"] = true, ["GET /api/prefs"] = true, ["PUT /api/prefs"] = true,
   ["GET /api/floorplan/image"] = true, ["GET /api/insights"] = true }
+NAV_ALLOWED["GET /api/control"] = true
 local function nav_api(method, path, query, body)
+  if method == "PUT" and path == "/api/control" then
+    -- turning control on and off from a touchscreen: the Touchscreen Control property, and its PIN if set
+    if IO.prop("Touchscreen Control") == "Not allowed" then return 403, { error = "Turning automatic control on and off from touchscreens is switched off in the driver's Touchscreen Control property." } end
+    local pin = IO.prop("Touchscreen PIN") or ""
+    local b = J.decode(body or "")
+    if pin ~= "" and (type(b) ~= "table" or tostring(b.pin or "") ~= pin) then
+      return 403, { error = (type(b) == "table" and b.pin) and "Wrong PIN" or "PIN needed", pin = true }
+    end
+    query._nav = true
+    return api_request(method, path, query, body)
+  end
   if not NAV_ALLOWED[method .. " " .. path] then return 403, { error = "Changes can only be made from the Setup tab in Composer." } end
   return api_request(method, path, query, body)
 end
@@ -1196,6 +1521,8 @@ end
 --------------------------------------------------------------------------------
 local ACTIONS = {}
 ACTIONS.REFRESH_DEVICES = function() S.discover() end
+ACTIONS.ENABLE_CONTROL = function() S.control_set(true, "home", "composer") end
+ACTIONS.DISABLE_CONTROL = function() S.control_set(false, "home", "composer") end
 ACTIONS.RELEARN_FROM_HISTORY = function() S.relearn() end
 ACTIONS.CHECK_SETUP = function()
   update_checks()
@@ -1277,6 +1604,19 @@ function ExecuteCommand(strCommand, tParams)
     return
   end
   if strCommand == "RELEARN_FROM_HISTORY" then S.relearn() return end
+  -- automatic control on / off
+  if strCommand == "ENABLE_CONTROL" then S.control_set(true, "home", "programming") return end
+  if strCommand == "DISABLE_CONTROL" then S.control_set(false, "home", "programming") return end
+  if strCommand == "TOGGLE_CONTROL" then S.control_toggle("home", "programming") return end
+  if strCommand == "ENABLE_ROOM_CONTROL" or strCommand == "DISABLE_ROOM_CONTROL" or strCommand == "TOGGLE_ROOM_CONTROL" then
+    local id = S.room_param(tParams)
+    if not id then log(1, "%s: no room called %s", strCommand, tostring(tParams.Room or tParams.ROOM)) return end
+    if strCommand == "TOGGLE_ROOM_CONTROL" then S.control_toggle({ id }, "programming")
+    else S.control_set(strCommand == "ENABLE_ROOM_CONTROL", { id }, "programming") end
+    return
+  end
+  -- the companion Navigator button driver registering
+  if strCommand == "IO_REGISTER_VIEW" then S.register_view(tParams.DEVICE_ID, tParams.ROOM, tParams.THEME) return end
   log(4, "Unknown command %s", tostring(strCommand))
 end
 
@@ -1290,6 +1630,7 @@ function TestCondition(strConditionName, tParams)
     if (LOGIC[tParams.LOGIC or ""] or "=") == "!=" then return not same end
     return same
   end
+  if strConditionName == "CONTROL_ENABLED" then return bool(S.settings.control.enabled ~= false) end
   if strConditionName == "HOME_OCCUPIED" then return bool(L.tracker ~= nil and #TR.occupied_rooms(L.tracker) > 0 and recording()) end
   if strConditionName == "LEARNING_PROGRESS" or strConditionName == "PREDICTION_SCORE" then
     local a
@@ -1304,9 +1645,19 @@ function TestCondition(strConditionName, tParams)
   return false
 end
 
--- commands sent to this driver's proxy id arrive here
+-- the Room list in programming commands (DYNAMIC_LIST parameters)
+-- SDK CHECK: Composer calls GetCommandParamList(command, param) and shows the names returned
+function GetCommandParamList(strCommand, strParamName)
+  local out = {}
+  if S.fp then for _, r in ipairs(S.fp.rooms) do out[#out + 1] = r.name end end
+  table.sort(out)
+  return out
+end
+
+-- commands sent to this driver's proxy id arrive here, and keypad buttons on its Button Link connections
 function ReceivedFromProxy(idBinding, strCommand, tParams)
-  if type(strCommand) == "string" and strCommand:match("^IO_") then ExecuteCommand(strCommand, tParams or {}) end
+  if type(strCommand) == "string" and strCommand:match("^IO_") then ExecuteCommand(strCommand, tParams or {}) return end
+  if S.keypad and tonumber(idBinding) ~= 5001 and S.keypad(idBinding, strCommand) then return end
 end
 
 --------------------------------------------------------------------------------
@@ -1331,6 +1682,8 @@ function OnPropertyChanged(strProperty)
       local v = tonumber(IO.prop(x[1]) or "")
       if x[1] == strProperty and v and v >= x[3] and v <= x[4] and v ~= S.settings.auto[x[2]] then S.settings.auto[x[2]] = v; S.settings_unreadable = nil; save_settings() end
     end
+  elseif strProperty == "Enabled LED Color" or strProperty == "Disabled LED Color" or strProperty == "Whole Home Off LED Color" or strProperty == "Button Off LED Color" then
+    S.control_leds_changed()
   elseif strProperty == "Learning Fade (days)" then
     local v = tonumber(IO.prop("Learning Fade (days)"))
     if v and v >= 7 and v <= 120 and v ~= S.settings.learn.fade_days then S.settings.learn.fade_days = v; S.settings_unreadable = nil; save_settings() end
@@ -1356,6 +1709,7 @@ function OnDriverLateInit()
   sync_rooms()
   S.find_agents()
   sync_scene_events()
+  S.control_boot()
   IO.update_prop("Driver Version", DRIVER_VERSION)
   -- the mode as saved (a Mode property changed while the driver was off counts too)
   local mode = S.settings.mode
@@ -1376,7 +1730,7 @@ function OnDriverLateInit()
 end
 
 function OnDriverDestroyed()
-  IO.cancel(S.reread_timer); IO.cancel(S.discover_timer); IO.cancel(S.learn_timer)
+  IO.cancel(S.reread_timer); IO.cancel(S.discover_timer); IO.cancel(S.learn_timer); IO.cancel(S.ctl_timer)
   if L.rec then pcall(S.tag_lights, true) end
   if L.log then pcall(LG.flush, L.log) end
   if L.model_dirty then pcall(save_model) end

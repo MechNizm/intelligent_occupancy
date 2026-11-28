@@ -242,6 +242,35 @@ function IO.set_web_view_url(url)
   if has("SetTimer") then pcall(function() C4:SetTimer(3000, function() send() end, false) end) end
 end
 
+--- keypad Button Link connections (as in Control4's Security Light driver) ----------------------------
+-- C4:SendToProxy(binding, "BUTTON_COLORS", { ON_COLOR = { COLOR_STR = "rrggbb" }, OFF_COLOR = ... }, "NOTIFY"),
+-- C4:SendToProxy(binding, "MATCH_LED_STATE", { STATE = "1" / "0" }); the keypad sends DO_CLICK (and
+-- REQUEST_BUTTON_COLORS) to ReceivedFromProxy on that binding.
+function IO.send_to_proxy(binding, cmd, params, notify)
+  if not has("SendToProxy") then return end
+  pcall(function()
+    if notify then C4:SendToProxy(tonumber(binding), cmd, params or {}, notify) else C4:SendToProxy(tonumber(binding), cmd, params or {}) end
+  end)
+end
+-- SDK CHECK: C4:AddDynamicBinding(id, "CONTROL", provider, name, class, hidden, autobind) adds a connection in
+-- Composer; Director keeps what it is bound to while the driver adds it again with the same id at each start.
+-- C4:RenameBinding(id, name) where the OS has it; C4:RemoveDynamicBinding(id) removes it (and its connection).
+function IO.add_binding(id, name, class)
+  if not has("AddDynamicBinding") then return false end
+  return (pcall(function() C4:AddDynamicBinding(tonumber(id), "CONTROL", true, name, class or "BUTTON_LINK", false, false) end))
+end
+function IO.rename_binding(id, name)
+  if not has("RenameBinding") then return false end
+  return (pcall(function() C4:RenameBinding(tonumber(id), name) end))
+end
+function IO.remove_binding(id)
+  if has("RemoveDynamicBinding") then pcall(function() C4:RemoveDynamicBinding(tonumber(id)) end) end
+end
+--- a property's list of choices (a LIST property filled by the driver)
+function IO.prop_list(name, items, value)
+  if has("UpdatePropertyList") then pcall(function() C4:UpdatePropertyList(name, items, value) end) end
+end
+
 --- Navigator web view bridge: replies to pages opened in a Navigator web view (touchscreens, the app at home and
 --- away). The page subscribes with C4.subscribeToDataToUi(true) and receives this in window.onDataToUi.
 -- Confirmed on a controller in the Energy Dashboard driver 0.1.139: C4:SendDataToUI(strCommand, tParams) reaches

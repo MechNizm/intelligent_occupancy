@@ -25,7 +25,7 @@ SH.PREDICT_FOR = 3 * 3600   -- a prediction lasts while they stay in the room (i
 SH.KEEP_DAYS = 14
 SH.RECENT = 60
 
-function SH.new() return { pending = nil, would_on = {}, left = {}, offs = {}, recent = {} } end
+function SH.new() return { pending = nil, would_on = {}, left = {}, offs = {}, recent = {}, held = {} } end
 
 
 local function day_of(stats, t)
@@ -76,7 +76,9 @@ function SH.lights(model, band, room, skip)
   return out
 end
 
---- ctx: { band = fn(t), band_id = fn(t), conf, min_n, path_level = fn(t), levels = { [light] = level } }
+--- ctx: { band = fn(t), band_id = fn(t), conf, min_n, path_level = fn(t), levels = { [light] = level },
+---        held = fn(room) -> true while automatic control is off in that room (lib/control.lua): nothing would
+---        be done there, and those visits aren't scored }
 function SH.move(st, stats, model, ctx, prev, from, to, t)
   local d = day_of(stats, t)
   d.moves = d.moves + 1
@@ -97,13 +99,20 @@ function SH.move(st, stats, model, ctx, prev, from, to, t)
     st.pending = { from = to, rooms = rooms, t = t }
     local level = ctx.path_level(t)
     local path = {}
-    if level > 0 then for _, x in ipairs(SH.lights(model, ctx.band(t), rooms[1].room, ctx.skip)) do path[#path + 1] = { light = x.light, level = math.min(level, x.level) } end end
+    if level > 0 and not (ctx.held and ctx.held(rooms[1].room)) then for _, x in ipairs(SH.lights(model, ctx.band(t), rooms[1].room, ctx.skip)) do path[#path + 1] = { light = x.light, level = math.min(level, x.level) } end end
     note(st, { t = t, kind = "predict", from = to, to = rooms[1].room, p = rooms[1].p, path = path })
   end
 end
 
 --- someone came into a room: the lights it would turn on
 function SH.enter(st, stats, model, ctx, room, t)
+  st.held = st.held or {}
+  if ctx.held and ctx.held(room) then
+    -- control is off here: it would do nothing, and the visit isn't scored
+    st.held[room] = true; st.would_on[room] = nil; st.left[room] = nil; st.offs[room] = nil
+    return
+  end
+  st.held[room] = nil
   local want = {}
   local list = {}
   for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip)) do
@@ -124,6 +133,12 @@ end
 
 --- the visit is over (the room was still for its vacancy time): score the lights, and the would-be off
 function SH.leave(st, stats, ctx, room, visit, t)
+  if (st.held and st.held[room]) or (ctx.held and ctx.held(room)) then
+    if st.held then st.held[room] = nil end
+    st.would_on[room] = nil
+    if st.pending and st.pending.from == room then st.pending = nil end
+    return
+  end
   local d = day_of(stats, t)
   local want = st.would_on[room] or {}
   for l in pairs(want) do

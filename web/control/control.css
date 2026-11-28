@@ -1,0 +1,41 @@
+/* The Control page (touchscreens, the app): fits a T-series landscape web view (about 960x528) */
+.ctl{min-height:100vh;display:flex;flex-direction:column}
+.ctl .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 16px 0;padding:10px 16px}
+.ctl .brand{display:flex;align-items:center;gap:10px;font-size:18px}
+.ctl .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ctl-body{flex:1;padding:12px 16px 20px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.home-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 18px;border-radius:18px;border:1px solid var(--line);background:var(--panel)}
+.home-card h2{margin:0;font-size:clamp(18px,3.4vh,24px)}
+.home-card p{margin:2px 0 0}
+.home-card.on{border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.home-card.off{border-color:color-mix(in srgb,var(--crit) 50%,var(--line))}
+.floor-group h3{margin:4px 2px 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.room-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.room-grid.single{grid-template-columns:1fr}
+.room-card{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--panel);min-height:64px}
+.room-card .rc-text{display:flex;flex-direction:column;min-width:0}
+.room-card b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room-card small{color:var(--muted);font-size:12.5px}
+.room-card.on small{color:var(--ok)}
+.room-card.off small{color:var(--crit)}
+.room-card.held small{color:var(--warn)}
+.room-card.off{background:repeating-linear-gradient(135deg,var(--panel) 0 10px,color-mix(in srgb,var(--crit) 8%,var(--panel)) 10px 20px)}
+.ctl.one .room-card{min-height:110px;padding:18px 22px}
+.ctl.one .room-card b{font-size:24px}
+/* a big, finger-sized switch */
+.switch{position:relative;flex:none;width:64px;height:36px;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--crit) 55%,var(--panel2));cursor:pointer;padding:0;transition:background .2s}
+.switch i{position:absolute;top:3px;left:3px;width:28px;height:28px;border-radius:50%;background:#f5f7fa;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .2s}
+.switch.on{background:var(--ok);border-color:var(--ok)}
+.switch.on i{left:31px}
+.switch.held{background:var(--warn);border-color:var(--warn)}
+.switch.big{width:84px;height:46px}
+.switch.big i{width:38px;height:38px}
+.switch.big.on i{left:41px}
+.switch:disabled{opacity:.5;cursor:not-allowed}
+@media (prefers-reduced-motion: reduce){ .switch,.switch i{transition:none} }
+.pinpad{max-width:300px;text-align:center}
+.pinpad h3{margin:0 0 8px}
+.pin-dots{font-size:28px;min-height:40px;letter-spacing:.2em}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.keys .btn{min-height:52px;font-size:20px}
+.pad{padding:8px 2px}

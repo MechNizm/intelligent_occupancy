@@ -33,7 +33,17 @@ function mock.jump(seconds)
   mock.clock = mock.clock + seconds
   for _, t in ipairs(mock.timers) do if t.active then t.due = mock.clock + t.ms / 1000 end end
 end
-function C4:SendToProxy(id, cmd, params) mock.proxy_out[#mock.proxy_out + 1] = { id = id, cmd = cmd, params = params } end
+function C4:SendToProxy(id, cmd, params, notify) mock.proxy_out[#mock.proxy_out + 1] = { id = id, cmd = cmd, params = params, notify = notify } end
+-- dynamic bindings (keypad Button Link connections added by the driver): mock.dyn_bindings[id] = name
+mock.dyn_bindings = {}
+function C4:AddDynamicBinding(id, kind, provider, name, class) mock.dyn_bindings[id] = name end
+function C4:RenameBinding(id, name) mock.dyn_bindings[id] = name end
+function C4:RemoveDynamicBinding(id) mock.dyn_bindings[id] = nil end
+function C4:UpdatePropertyList(name, items) mock.prop_lists = mock.prop_lists or {}; mock.prop_lists[name] = items end
+--- the last thing sent to a binding: mock.last_proxy(binding, cmd)
+function mock.last_proxy(id, cmd)
+  for i = #mock.proxy_out, 1, -1 do local x = mock.proxy_out[i]; if x.id == id and x.cmd == cmd then return x end end
+end
 function C4:SendDataToUI(cmd, params) mock.dataui[#mock.dataui + 1] = { cmd = cmd, params = params } end
 function C4:PersistGetValue(k) return mock.persist[k] end
 function C4:PersistSetValue(k, v) mock.persist[k] = v end

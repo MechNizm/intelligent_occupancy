@@ -1,6 +1,6 @@
 // Runs the real driver.lua (through fengari, against tests/c4mock.lua and a sample project) behind the Setup page,
 // for checking the page in a browser:  node tests/sim_server.js [port]   then open http://localhost:8765/
-//   ?view=1   the read-only Navigator view; /insights.html the Insights tab
+//   ?view=1   the read-only Navigator view; /insights.html the Insights tab; /control.html the companion button's page
 //   LEARN=1   starts in Record mode with three weeks of weekday mornings learned (SHADOW=1: then two weeks in Shadow mode)
 //   /sim/av?id=601&video=61 turns a room's TV on (&audio=70 plays music; neither turns it off)
 //   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
@@ -55,9 +55,9 @@ const page = name => fs.readFileSync(path.join(root, `dist/pages/${name}.html`),
 const shim = `<script>window.IOBridge=async function(m,p,b){const r=await fetch("/sim/api",{method:"POST",body:JSON.stringify({m:m,p:p,b:b||""})});if(!r.ok)throw new Error("sim "+r.status);return r.text();};</script>`;
 
 http.createServer((req, res) => {
-  if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html") || req.url.startsWith("/insights.html")) {
+  if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html") || req.url.startsWith("/insights.html") || req.url.startsWith("/control.html")) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(page(req.url.startsWith("/insights.html") ? "insights" : "setup").replace("<head>", "<head>" + shim));
+    res.end(page(req.url.startsWith("/insights.html") ? "insights" : req.url.startsWith("/control.html") ? "control" : "setup").replace("<head>", "<head>" + shim));
     return;
   }
   if (req.url.startsWith("/sim/scene")) {   // a keypad running a scene: /sim/scene?id=7 (&off=1)

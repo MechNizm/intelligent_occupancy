@@ -25,7 +25,7 @@ const ago = (t, now) => { if (!t) return ""; const s = Math.max(0, Math.round(no
 const ROOM_TYPES = [["bedroom", "Bedroom"], ["bathroom", "Bathroom"], ["hall", "Hall or landing"], ["kitchen", "Kitchen"], ["living", "Living area"], ["outside", "Outside"], ["other", "Other"]];
 const OPENING_TYPES = [["door", "Door"], ["sliding", "Sliding door"], ["arch", "Open archway"], ["stairs", "Stairs"]];
 const LIGHT_TYPES = [["dimmer", "Dimmer"], ["switch", "Switch (on or off only)"], ["colour", "Colour or tunable white"]];
-const SECTIONS = [["plan", "Floorplan"], ["rooms", "Rooms"], ["devices", "Devices"], ["scenes", "Scenes"], ["checks", "Checks"], ["settings", "Settings"], ["backup", "Backup"]];
+const SECTIONS = [["plan", "Floorplan"], ["rooms", "Rooms"], ["devices", "Devices"], ["scenes", "Scenes"], ["control", "Control"], ["checks", "Checks"], ["settings", "Settings"], ["backup", "Backup"]];
 
 // Lua sends empty lists as {}: put the list fields back
 function normalise(fp) {
@@ -186,7 +186,7 @@ function App() {
   for (const d of arr(data.devices)) devices[devKey(d)] = d;
   const floor = fp.floors.find(f => f.id === floorId) || fp.floors[0];
   const now = Date.now() / 1000 + clockOffset.current;
-  const ctx = { fp, edit, devices, live, floor, sel, setSel, setSection, setFloorId, setTool, images, setImages, say, now, data, checks, setSheet, setSide };
+  const ctx = { fp, edit, devices, live, setLive, floor, sel, setSel, setSection, setFloorId, setTool, images, setImages, say, now, data, checks, setSheet, setSide, dirty };
 
   return <div className="std app">
     <aside className="nav">
@@ -213,6 +213,7 @@ function App() {
       {section === "rooms" && <RoomsSection {...ctx} />}
       {section === "devices" && <DevicesSection {...ctx} loaded={loaded} />}
       {section === "scenes" && <ScenesSection {...ctx} />}
+      {section === "control" && <ControlSection {...ctx} />}
       {section === "checks" && <ChecksSection {...ctx} dirty={dirty} />}
       {section === "settings" && <SettingsSection {...ctx} setData={setData} />}
       {section === "backup" && <BackupSection {...ctx} loaded={loaded} dirty={dirty} revert={() => setSheet({ kind: "revert" })} />}
@@ -251,13 +252,16 @@ function LiveView({ fp, data, live, floorId, setFloorId, images }) {
   const on = fp.devices.filter(d => d.kind === "light" && (live[d.id] || {}).level > 0).length;
   const motion = fp.devices.filter(d => d.kind === "sensor" && (live[d.id] || {}).motion).length;
   const av = fp.rooms.filter(r => (live[`av:${r.id}`] || {}).on).length;
+  const ctlOff = fp.rooms.filter(r => live[`ctl:${r.id}`] && !live[`ctl:${r.id}`].on).length;
+  const homeOff = live["ctl:home"] && !live["ctl:home"].on;
   const none = () => {};
   return <div className="std liveview">
     <header className="top">
       <div className="brand"><Mark /><b>Intelligent Occupancy</b></div>
       <div className="floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>
       <div className="row"><span className="pill">{on} light{on === 1 ? "" : "s"} on</span><span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion} place${motion === 1 ? "" : "s"}` : "No motion"}</span>
-        {av > 0 && <span className="pill av-pill">AV on in {av} room{av === 1 ? "" : "s"}</span>}<ThemeToggle /></div>
+        {av > 0 && <span className="pill av-pill">AV on in {av} room{av === 1 ? "" : "s"}</span>}
+        {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff} room{ctlOff === 1 ? "" : "s"}</span>}<ThemeToggle /></div>
     </header>
     {fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
       : <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
@@ -333,7 +337,7 @@ function PlanSection(props) {
   // the floorplan picture card: shown by itself on an empty floor (until closed), and again from Picture
   const [card, setCard] = useState({});
   // lights and sensors can be hidden while drawing, so the plan isn't crowded (this page only, not saved)
-  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true, av: true });
+  const [show, setShow] = useState({ names: true, doors: true, lights: true, sensors: true, av: true, control: true });
   useEffect(() => {   // placing a light or sensor shows that kind again, so it doesn't vanish when it's dropped
     if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: true })); }
   }, [tool]);
@@ -361,6 +365,9 @@ function PlanSection(props) {
         <button type="button" className="btn small" aria-pressed={show.av} onClick={() => toggle("av")}
           data-tip={show.av ? "Hide each room's TV and speaker (lit while its audio or video is on)" : "Show each room's TV and speaker again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="7.5" rx="1.2" fill={show.av ? "var(--av)" : "none"} stroke="var(--av)" strokeWidth="1.6" /><path d="M5.5 13.5h5" stroke="var(--av)" strokeWidth="1.6" strokeLinecap="round" /></svg>AV</button>
+        <button type="button" className="btn small" aria-pressed={show.control} onClick={() => toggle("control")}
+          data-tip={show.control ? "Hide whether each room is under automatic control (green: active; red and hatched: disabled)" : "Show each room's automatic control again"}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill={show.control ? "var(--ok)" : "none"} stroke="var(--ok)" strokeWidth="1.6" /><path d="M5.6 8.2l1.7 1.7 3.2-3.4" fill="none" stroke={show.control ? "var(--bg)" : "var(--ok)"} strokeWidth="1.6" strokeLinecap="round" /></svg>Control</button>
       </div>
       <button type="button" className="btn small" aria-pressed={showCard} data-tip="Add, change or remove this floor's floorplan picture, set its scale, or find the rooms in it."
         onClick={() => { setTool("select"); setCard(c => ({ ...c, [floor.id]: showCard ? "closed" : "open" })); }}>Picture</button>
@@ -378,7 +385,7 @@ function PlanSection(props) {
         <Plan fp={fp} floorId={floor.id} devices={devices} live={live} sel={sel} setSel={setSel} tool={tool} setTool={setTool}
           edit={edit} begin={begin} preview={preview} end={end} snap={snap} image={images[floor.id]} onNotice={t => say(t)}
           onMeasure={(a, b) => setSheet({ kind: "measure", a, b, floorId: floor.id })} onSplit={split} show={show} idlePulse={idlePulse} />
-        {Object.values(show).some(v => !v) && <div className="hidden-note">Hidden: {[["names", "names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"], ["av", "TVs and speakers"]].filter(([k]) => !show[k]).map(x => x[1]).join(", ")}</div>}
+        {Object.values(show).some(v => !v) && <div className="hidden-note">Hidden: {[["names", "names"], ["doors", "doors"], ["lights", "lights"], ["sensors", "sensors"], ["av", "TVs and speakers"], ["control", "automatic control"]].filter(([k]) => !show[k]).map(x => x[1]).join(", ")}</div>}
         {showCard && <PictureCard floor={floor} image={images[floor.id]} close={() => setCard(c => ({ ...c, [floor.id]: "closed" }))}
           go={(ev, after) => { setCard(c => ({ ...c, [floor.id]: "closed" })); setSel(null); setSide("inspect"); setTimeout(() => { if (ev) window.dispatchEvent(new Event(ev)); if (after) after(); }, 50); }}
           measure={() => { setCard(c => ({ ...c, [floor.id]: "closed" })); setTool("measure"); }} />}
@@ -465,6 +472,117 @@ function Check({ label, checked, onChange, hint }) {
   return <label className="check"><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} /><span>{label}{hint && <small className="muted">{hint}</small>}</span></label>;
 }
 
+// ---- automatic control on / off ----
+// a change goes to the driver straight away (it isn't part of the floorplan); the plan's live state follows
+async function putControl(body, setLive) {
+  const c = await api("/api/control", { method: "PUT", body });
+  if (setLive) setLive(l => {
+    const n = { ...l, "ctl:home": { on: c.enabled } };
+    for (const r of arr(c.rooms)) n[`ctl:${r.id}`] = { on: r.on, why: r.why || undefined };
+    return n;
+  });
+  return c;
+}
+function Sw({ on, held, disabled, label, onClick }) {
+  return <button type="button" role="switch" aria-checked={!!on} aria-label={label} disabled={disabled} className={"sw" + (on ? " on" : "") + (held ? " held" : "")} onClick={onClick}><i /></button>;
+}
+const ctlText = c => !c ? "–" : c.on ? "Active" : c.why === "home" ? "Held off: the whole home is off" : "Disabled";
+function RoomControlField({ r, c, setLive, say, saved }) {
+  const [busy, setBusy] = useState(false);
+  const own = c ? !(c.on === false && c.why === "room") : true;
+  return <div className="f"><span>Automatic control</span>
+    <div className="switch-row"><b className={c && c.on ? "ok" : c && c.why === "home" ? "warn" : "err"}>{saved ? ctlText(c) : "Save the plan first"}</b>
+      <Sw on={own} held={own && c && !c.on} disabled={busy || !saved || !c} label={`Automatic control in ${r.name}`}
+        onClick={async () => { setBusy(true); try { await putControl({ room: r.id, on: !own }, setLive); } catch (e) { say(e.message, true); } finally { setBusy(false); } }} /></div>
+    <small className="muted">Off: the driver leaves this room alone (it still learns). Also from keypads, programming, the Control button on touchscreens, and the schedule (Control page).</small></div>;
+}
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const newEntryId = () => "s" + Math.random().toString(36).slice(2, 9);
+function ControlSection({ fp, setLive, say, dirty }) {
+  const [c, setC] = useState(null);
+  const [sched, setSched] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => { const x = await api("/api/control"); setC(x); return x; };
+  useEffect(() => { load().then(x => setSched(arr(x.schedule).map(e => ({ ...e, days: arr(e.days), rooms: arr(e.rooms) })))).catch(e => say(e.message, true)); }, []);
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 5000); return () => clearInterval(t); }, []);
+  if (!c || !sched) return <div className="pad"><p className="muted">Loading…</p></div>;
+  const change = async body => { setBusy(true); try { setC(await putControl(body, setLive)); } catch (e) { say(e.message, true); } finally { setBusy(false); } };
+  const schedDirty = JSON.stringify(sched) !== JSON.stringify(arr(c.schedule).map(e => ({ ...e, days: arr(e.days), rooms: arr(e.rooms) })));
+  const setE = (i, k, v) => setSched(l => l.map((e, j) => (j === i ? { ...e, [k]: v } : e)));
+  const saveSched = async () => {
+    setBusy(true);
+    try { const x = await api("/api/control/schedule", { method: "PUT", body: { schedule: sched } }); setC(x); setSched(arr(x.schedule).map(e => ({ ...e, days: arr(e.days), rooms: arr(e.rooms) }))); say("Schedule saved."); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  };
+  const nextOf = id => { const n = arr(c.next).find(x => x.id === id); return n ? new Date(n.t * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"; };
+  const roomName = id => (arr(c.rooms).find(r => r.id === id) || {}).name || id;
+  const led = h => `#${h || "000000"}`;
+  return <div className="pad stack">
+    <Head title="Automatic control">Turn the driver's control of each room on and off: here, from keypad buttons, from programming, from the Intelligent Occupancy Control button on touchscreens and in the app, or on a schedule. A room that is off is left alone (the driver goes on learning there). The floorplan shows it: a green tick where control is active, red and hatched where it's disabled, amber where the whole home is off.</Head>
+    {dirty && <div className="banner warn">Rooms you've added since the last save appear here once the floorplan is saved.</div>}
+    <div className="card">
+      <div className="switch-row"><div><h2>Whole home</h2><p className="muted">{c.enabled ? "On: rooms that are on are controlled." : "Off: no room is controlled, whatever its own switch says."}</p></div>
+        <Sw on={c.enabled} disabled={busy} label="Whole home" onClick={() => change({ enabled: !c.enabled })} /></div>
+    </div>
+    <div className="card table-card">
+      <h2>Rooms</h2>
+      {arr(c.rooms).length === 0 ? <p className="muted">No rooms yet.</p> :
+        <table><thead><tr><th>Room</th><th>Now</th><th>On</th><th>Keypad connections (Enable, Disable, Toggle)</th></tr></thead>
+          <tbody>{arr(c.rooms).map(r => {
+            const k = arr(c.keypads).find(x => x.room === r.id);
+            return <tr key={r.id}>
+              <td>{r.name}</td>
+              <td><span className={"state ctl " + (r.on ? "on" : r.why === "home" ? "home" : "off")} /> {r.on ? "Active" : r.why === "home" ? "Held off (whole home)" : "Disabled"}</td>
+              <td><Sw on={r.own} held={r.own && !r.on} disabled={busy} label={`Automatic control in ${r.name}`} onClick={() => change({ room: r.id, on: !r.own })} /></td>
+              <td className="num muted">{k ? `${k.enable}, ${k.disable}, ${k.toggle}` : "–"}</td>
+            </tr>;
+          })}</tbody></table>}
+      <div className="row"><button type="button" className="btn small" disabled={busy} onClick={() => change({ rooms: arr(c.rooms).map(r => r.id), on: true })}>All rooms on</button>
+        <button type="button" className="btn small" disabled={busy} onClick={() => change({ rooms: arr(c.rooms).map(r => r.id), on: false })}>All rooms off</button></div>
+    </div>
+    <div className="card table-card sched">
+      <h2>Schedule</h2>
+      <p className="muted">At each time, on the days ticked, control is turned on or off for the whole home or the rooms chosen. It can still be changed by hand in between; the next entry changes it again. After a restart, an entry missed while the controller was off is caught up, unless control was changed by hand since.</p>
+      {sched.length === 0 ? <p className="muted">No schedule entries.</p> :
+        <table><thead><tr><th>On</th><th>Time</th><th>Days</th><th>Turn</th><th>For</th><th>Next</th><th /></tr></thead>
+          <tbody>{sched.map((e, i) => <tr key={e.id}>
+            <td><input type="checkbox" checked={e.on !== false} onChange={x => setE(i, "on", x.target.checked)} aria-label="Entry on" /></td>
+            <td><input type="time" value={e.time} onChange={x => setE(i, "time", x.target.value)} aria-label="Time" /></td>
+            <td><div className="days">{DAY_NAMES.map((n, d) => <button key={n} type="button" aria-pressed={!!e.days[d]} onClick={() => setE(i, "days", DAY_NAMES.map((_, j) => (j === d ? !e.days[j] : !!e.days[j])))}>{n}</button>)}</div></td>
+            <td><select value={e.action} onChange={x => setE(i, "action", x.target.value)} aria-label="Turn"><option value="disable">Off</option><option value="enable">On</option></select></td>
+            <td><select value={e.target} onChange={x => setE(i, "target", x.target.value)} aria-label="For"><option value="home">Whole home</option><option value="rooms">Rooms…</option></select>
+              {e.target === "rooms" && <div className="rooms-pick">{arr(c.rooms).map(r => <label key={r.id}><input type="checkbox" checked={e.rooms.includes(r.id)}
+                onChange={x => setE(i, "rooms", x.target.checked ? [...e.rooms, r.id] : e.rooms.filter(y => y !== r.id))} />{r.name}</label>)}</div>}</td>
+            <td className="num muted">{schedDirty ? "" : nextOf(e.id)}</td>
+            <td><button type="button" className="btn small danger" onClick={() => setSched(l => l.filter((_, j) => j !== i))}>Remove</button></td>
+          </tr>)}</tbody></table>}
+      <div className="row">
+        <button type="button" className="btn small" onClick={() => setSched(l => [...l, { id: newEntryId(), on: true, time: "23:00", days: [true, true, true, true, true, true, true], action: "disable", target: "home", rooms: [] }])}>Add entry</button>
+        <button type="button" className="btn primary small" disabled={busy || !schedDirty} onClick={saveSched}>Save schedule</button>
+        {schedDirty && <span className="muted">Not saved yet</span>}
+        {!schedDirty && sched.length > 0 && arr(c.next)[0] && <span className="muted">Next: {(sched.find(e => e.id === c.next[0].id) || {}).action === "enable" ? "on" : "off"} for {(() => { const e = sched.find(x => x.id === c.next[0].id); return e ? (e.target === "home" ? "the whole home" : e.rooms.map(roomName).join(", ")) : ""; })()}, {nextOf(c.next[0].id)}</span>}
+      </div>
+    </div>
+    <div className="card">
+      <h2>Keypads</h2>
+      <p className="muted">On the driver's Connections tab in Composer, bind a keypad button to <b>Whole home: Enable / Disable / Toggle automatic control</b>, or to the same for a room (one set per room, named after it). The button's LED follows the state:</p>
+      <ul className="muted">
+        <li><span className="swatch-led" style={{ background: led(c.leds.enabled) }} />Enabled LED Color: control is on (Enable and Toggle buttons)</li>
+        <li><span className="swatch-led" style={{ background: led(c.leds.disabled) }} />Disabled LED Color: control is off (Disable and Toggle buttons)</li>
+        <li><span className="swatch-led" style={{ background: led(c.leds.home_off) }} />Whole Home Off LED Color: a room's Toggle button while the room is on but the whole home is off</li>
+        <li><span className="swatch-led" style={{ background: led(c.leds.off) }} />Button Off LED Color: an Enable or Disable button that doesn't match the state</li>
+      </ul>
+      <p className="muted">Change the colours in the driver's properties in Composer.</p>
+    </div>
+    <div className="card">
+      <h2>Touchscreens and programming</h2>
+      <p className="muted">Add the <b>Intelligent Occupancy Control</b> driver for a button on touchscreens and in the app: it opens a page of switches for the whole home and each room (or one room, set by its Show property), and its icon shows whether control is on. {c.touch.allowed ? (c.touch.pin ? "Changes there need the PIN set in the Touchscreen PIN property." : "Anyone can change it there; set a Touchscreen PIN to ask for one.") : "Changes from touchscreens are switched off (Touchscreen Control property)."}</p>
+      <p className="muted">Programming: Enable, Disable or Toggle automatic control for the whole home or a room; the Control Enabled / Disabled and Room Control Enabled / Disabled events; the CONTROL_ENABLED, CONTROL_OFF_ROOMS and LAST_CONTROL_ROOM variables, and <i>&lt;Room&gt; Automatic Control</i> for each room; the "Automatic control is on" conditional.</p>
+    </div>
+  </div>;
+}
+
 // which Control4 room's audio and video this plan room shows (the room of the same name unless chosen)
 const AV_KIND = { av: "TV and speakers", video: "TV", audio: "speakers", none: "no TV or speakers connected" };
 const normName = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -498,7 +616,7 @@ function AvCell({ r, set, rooms, a }) {
 }
 
 function Inspector(props) {
-  const { fp, edit, sel, setSel, devices, live, floor, remove, now, data } = props;
+  const { fp, edit, sel, setSel, devices, live, setLive, floor, remove, now, data, say } = props;
   if (!sel) return <FloorInspector {...props} />;
   if (sel.kind === "room") {
     const r = fp.rooms.find(x => x.id === sel.id);
@@ -521,6 +639,7 @@ function Inspector(props) {
       <Check label="Manual only" checked={r.manual_only} onChange={v => set("manual_only", v)} hint="The driver will never control this room's lights, so it needs no sensor." />
       <Check label="Not connected" checked={r.island_ok} onChange={v => set("island_ok", v)} hint="This room really has no way through to the others (a garage reached from outside)." />
       <AvRoomField r={r} set={set} rooms={arr(data && data.c4rooms)} listed={data && data.c4rooms_listed} a={live[`av:${r.id}`]} />
+      <RoomControlField r={r} c={live[`ctl:${r.id}`]} setLive={setLive} say={say} saved={!props.dirty || (data.floorplan && arr(data.floorplan.rooms).some(x => x.id === r.id))} />
       <dl className="facts">
         <dt>Corners</dt><dd>{r.points.length}</dd>
         <dt>Lights</dt><dd>{lights.length ? lights.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "None"}</dd>

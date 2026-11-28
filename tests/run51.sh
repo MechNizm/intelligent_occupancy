@@ -3,7 +3,7 @@
 # things 5.1 refuses, such as [[ inside a --[[ comment). Needs lua5.1 and luac5.1 (apt-get install lua5.1).
 cd "$(dirname "$0")/.." || exit 1
 fail=0
-for f in drivers/main/driver.lua drivers/main/lib/*.lua; do luac5.1 -p "$f" || fail=1; done
+for f in drivers/main/driver.lua drivers/main/lib/*.lua drivers/control/driver.lua; do luac5.1 -p "$f" || fail=1; done
 cd tests || exit 1
 for f in test_*.lua; do
   out=$(lua5.1 -e 'package.path="../drivers/main/?.lua;./?.lua;"..package.path' -e "local n = dofile('$f'); io.stderr:write('ok   $f (' .. tostring(n) .. ' checks)\n')" 2>&1 >/dev/null | grep -v '^\[Occupancy')

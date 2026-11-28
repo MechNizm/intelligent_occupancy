@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const esbuild = require("esbuild");
-const { mainDriver, FOLDER } = require("./driverxml");
+const { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER } = require("./driverxml");
 
 const root = path.resolve(__dirname, "..");
 const dist = path.join(root, "dist");
@@ -98,6 +98,10 @@ function zipDir(dir, out) {
   write(path.join(d, "www/setup.html"), setup);
   const insights = await buildPage("insights", "Intelligent Occupancy: Insights");
   write(path.join(d, "www/insights.html"), insights);
+  // the Control page: shown by the companion button (and the Setup tab's Control section uses the same API)
+  const control = await buildPage("control", "Intelligent Occupancy: Control");
+  write(path.join(d, "www/control.html"), control);
+  write(path.join(dist, "pages/control.html"), control);
   write(path.join(dist, "pages/insights.html"), insights);
   write(path.join(d, "www/documentation.html"), docHtml("Intelligent Occupancy", fs.readFileSync(path.join(root, "docs/driver.md"), "utf8")));
   const icons = path.join(__dirname, "assets", "icons");
@@ -106,6 +110,23 @@ function zipDir(dir, out) {
   for (const n of [70, 90, 300, 512, 1024]) copy(path.join(icons, `experience_${n}.png`), path.join(d, `www/icons/device/experience_${n}.png`));
   zipDir(d, path.join(dist, FOLDER + ".c4z"));
   write(path.join(dist, "pages/setup.html"), setup);
+
+  // the companion Navigator button driver
+  const cd = path.join(dist, CONTROL_FOLDER);
+  const clua = fs.readFileSync(path.join(root, "drivers/control/driver.lua"), "utf8");
+  const cstamped = clua.replace(/^DRIVER_VERSION = ".*"$/m, `DRIVER_VERSION = "${pkg.version}"`);
+  if (cstamped === clua && !clua.includes(`DRIVER_VERSION = "${pkg.version}"`)) throw new Error("control driver.lua has no DRIVER_VERSION line");
+  write(path.join(cd, "driver.lua"), cstamped);
+  const cxml = controlDriver(meta);
+  if (/[^\x00-\x7f]/.test(cxml)) throw new Error("control driver.xml must be ASCII");
+  write(path.join(cd, "driver.xml"), cxml);
+  write(path.join(cd, "www/documentation.html"), docHtml("Intelligent Occupancy Control", fs.readFileSync(path.join(root, "docs/control.md"), "utf8")));
+  const cicons = path.join(icons, "control");
+  copy(path.join(cicons, "device_sm.png"), path.join(cd, "www/icons/device_sm.png"));
+  copy(path.join(cicons, "device_lg.png"), path.join(cd, "www/icons/device_lg.png"));
+  for (const st of ["enabled", "disabled", "partial", "offline"]) for (const n of [70, 90, 300, 512, 1024]) copy(path.join(cicons, `${st}_${n}.png`), path.join(cd, `www/icons/device/${st}_${n}.png`));
+  zipDir(cd, path.join(dist, CONTROL_FOLDER + ".c4z"));
+  console.log(`${CONTROL_FOLDER}.c4z  ${(fs.statSync(path.join(dist, CONTROL_FOLDER + ".c4z")).size / 1024).toFixed(0)} KB`);
   console.log(`${FOLDER}.c4z  ${(fs.statSync(path.join(dist, FOLDER + ".c4z")).size / 1024).toFixed(0)} KB  (v${pkg.version}, driver.xml version ${VERSION_NUM})`);
   console.log(`page setup.html  ${(Buffer.byteLength(setup) / 1024).toFixed(0)} KB, insights.html ${(Buffer.byteLength(insights) / 1024).toFixed(0)} KB`);
 })().catch(e => { console.error(e); process.exit(1); });
