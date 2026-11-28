@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Sensors in disabled rooms are grey (0.3.24)
+
+- A motion sensor whose rooms all have automatic control off (the rooms it covers, or its own room) is drawn light grey: no fill, no pulse, no motion colour. One that still covers a room under control is drawn as usual.
+
 ## Showing names: device and name, device only, name only (0.3.23)
 
 - Lights and Sensors on the plan's show / hide buttons (Setup tab and the Floorplan button's View) have a menu: Device and name, Device only, Name only, Hidden (`show.lights` / `show.sensors`: false, "both", "device" or "name"; true from earlier is "both"). Name only keeps the device there to tap or drag, but draws its name in its place, lit while the light is on or the sensor sees motion. Names hides the room names.

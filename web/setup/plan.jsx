@@ -481,14 +481,17 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const key = devKey(d), l = live[d.id] || {}, known = devices[key];
         const selected = isSel("device", key);
         const space = spaceClip(`sp-${d.id}`, d);
-        return <g key={key} className={"sensor" + (l.motion ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (sensorMode === "name" ? " name-only" : "")}>
+        // automatic control off in every room it covers (or in its own room): drawn light grey, with no fill and no pulse
+        const rs = (d.covers && d.covers.length) ? d.covers : [((spaceAt(sensorPoint(d, rooms), rooms, open, groups) || {}).home)].filter(Boolean);
+        const off = rs.length > 0 && rs.every(id => live[`ctl:${id}`] && live[`ctl:${id}`].on === false);
+        return <g key={key} className={"sensor" + (l.motion && !off ? " motion" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (sensorMode === "name" ? " name-only" : "") + (off ? " ctl-off" : "")}>
           {space}
           {/* what it sees stops at the walls of its space (its room and the rooms open plan to it); with its name
               only, its range isn't drawn unless it's selected */}
           {(sensorMode !== "name" || selected) && <g clipPath={space ? `url(#sp-${d.id})` : undefined}>
             <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
             {/* the pulse spreads out from the sensor, only inside what it sees (a cone for a narrow sensor) */}
-            {(l.motion || idlePulse) && <>
+            {(l.motion || idlePulse) && !off && <>
               <clipPath id={`cov-${d.id}`}><path d={coveragePath(d)} /></clipPath>
               <g clipPath={`url(#cov-${d.id})`}><circle key={l.motion ? "on" : "idle"} cx={d.x} cy={d.y} r={d.radius} className={"pulse" + (l.motion ? "" : " idle")} strokeWidth={(l.motion ? 2 : 1.5) * px} /></g>
             </>}

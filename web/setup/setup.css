@@ -281,3 +281,12 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 .show-menu button[aria-checked="true"]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .show-menu button[aria-checked="true"]::before{content:"\2713";color:var(--accent)}
 .show-menu button[aria-checked="false"]::before{content:"";display:inline-block;width:.75em}
+/* a sensor whose rooms all have automatic control off: light grey, no fill, no pulse */
+:root{--sensor-off:#b4bcc4}
+:root[data-theme="light"]{--sensor-off:#9aa3ac}
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){--sensor-off:#9aa3ac} }
+.sensor.ctl-off .coverage{fill:none;stroke:var(--sensor-off);stroke-opacity:.7}
+.sensor.ctl-off .sensor-icon{fill:transparent;stroke:var(--sensor-off)}
+.sensor.ctl-off .sensor-waves{stroke:var(--sensor-off)}
+.sensor.ctl-off .dev-label{fill:var(--muted)}
+.sensor.ctl-off.sel .sensor-icon{stroke:var(--accent)}
