@@ -46,7 +46,7 @@ export function removeCorner(edit, fp, roomId, i, notice) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true, av: true, control: true }, onTap }) {
+export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, edit, begin, preview, end, snap, image, onNotice, fitRooms, onMeasure, onSplit, idlePulse = false, show = { lights: true, sensors: true, names: true, doors: true, av: true, control: true }, onTap, iconScale = 1 }) {
   const wrap = useRef(null), svg = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState(null);
@@ -307,7 +307,9 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
   // a device's name: with the device (when zoomed in enough, or selected), never (device only, unless selected),
   // or in its place (name only); y: below the device, or on it
   const labelOn = (mode, selected) => mode === "name" || selected || (mode === "both" && showLabels);
-  const labelY = (mode, d, below) => (mode === "name" ? d.y + fs * 0.3 : d.y + below * px);
+  // icons and their names drawn at iconScale (the floorplan button's Icon size); room outlines and names aren't
+  const ip = px * iconScale, fsi = fs * iconScale;
+  const labelY = (mode, d, below) => (mode === "name" ? d.y + fsi * 0.3 : d.y + below * ip);
 
   return <div ref={wrap} className="plan-wrap" onContextMenu={e => e.preventDefault()}>
     <svg ref={svg} className="plan" viewBox={vb} width={size.w} height={size.h} style={{ cursor }}
@@ -371,27 +373,27 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const c = live[`ctl:${r.id}`];
         if (!c) return null;
         const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
-        let at = [Math.max(...xs) - 14 * px, Math.min(...ys) + 14 * px];
-        if (!inPolygon(at, r.points)) { const m = centroid(r.points); at = [m[0], m[1] - 26 * px]; }
+        let at = [Math.max(...xs) - 14 * ip, Math.min(...ys) + 14 * ip];
+        if (!inPolygon(at, r.points)) { const m = centroid(r.points); at = [m[0], m[1] - 26 * ip]; }
         if (r.marks && r.marks.ctl) at = r.marks.ctl;   // moved by hand
         const movable = isSel("room", r.id) && tool === "select";
         const k = c.on ? "on" : c.why === "home" ? "home" : "off";
         const label = `${r.name}: automatic control ${c.on ? "active" : c.why === "home" ? "held off (the whole home is off)" : "disabled"}`;
-        const b = 8 * px;
+        const b = 8 * ip;
         return <g key={"ctl" + r.id} className={"ctl-badge " + k} style={{ pointerEvents: "none" }}>
           <title>{label}</title>
           {!c.on && <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={`url(#${k === "home" ? "ctl-hatch-home" : "ctl-hatch"})`} />}
-          {movable && <circle cx={at[0]} cy={at[1]} r={b + 5 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`} style={{ pointerEvents: "all", cursor: "move" }}
+          {movable && <circle cx={at[0]} cy={at[1]} r={b + 5 * ip} className="mark-handle" strokeWidth={1.2 * ip} strokeDasharray={`${3 * ip} ${2 * ip}`} style={{ pointerEvents: "all", cursor: "move" }}
             onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "ctl", at }); }}><title>Drag to move the control badge</title></circle>}
-          <circle cx={at[0]} cy={at[1]} r={b} strokeWidth={1.5 * px} />
-          {c.on ? <path d={`M${at[0] - b * 0.45} ${at[1] + b * 0.05}l${b * 0.32} ${b * 0.32}l${b * 0.6} ${-b * 0.66}`} fill="none" strokeWidth={1.8 * px} strokeLinecap="round" strokeLinejoin="round" className="mark" />
-            : <path d={`M${at[0] - b * 0.45} ${at[1] - b * 0.45}l${b * 0.9} ${b * 0.9}`} fill="none" strokeWidth={1.8 * px} strokeLinecap="round" className="mark" />}
+          <circle cx={at[0]} cy={at[1]} r={b} strokeWidth={1.5 * ip} />
+          {c.on ? <path d={`M${at[0] - b * 0.45} ${at[1] + b * 0.05}l${b * 0.32} ${b * 0.32}l${b * 0.6} ${-b * 0.66}`} fill="none" strokeWidth={1.8 * ip} strokeLinecap="round" strokeLinejoin="round" className="mark" />
+            : <path d={`M${at[0] - b * 0.45} ${at[1] - b * 0.45}l${b * 0.9} ${b * 0.9}`} fill="none" strokeWidth={1.8 * ip} strokeLinecap="round" className="mark" />}
         </g>;
       })}
 
       {/* open plan: where two rooms' edges meet there is no wall, drawn as a dotted line */}
       {show.doors !== false && open.map(x => x.edges.map((e, i) => <line key={x.a + x.b + i} x1={e[0][0]} y1={e[0][1]} x2={e[1][0]} y2={e[1][1]} className="openplan"
-        strokeWidth={3 * px} strokeDasharray={`${1 * px} ${6 * px}`} strokeLinecap="round"><title>Open plan: no wall between these rooms</title></line>))}
+        strokeWidth={3 * ip} strokeDasharray={`${1 * ip} ${6 * ip}`} strokeLinecap="round"><title>Open plan: no wall between these rooms</title></line>))}
       {show.doors !== false && openings.map(o => {
         const r = fp.rooms.find(x => x.id === o.rooms[0]);
         const w = r ? nearestWall([o.x, o.y], r.points) : { angle: 0 };
@@ -403,14 +405,14 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const nx = -Math.sin(w.angle), ny = Math.cos(w.angle);
         const into = r && inPolygon([o.x + nx * 0.3, o.y + ny * 0.3], r.points) ? 1 : -1;
         const side = into * (o.swing === -1 ? -1 : 1), hinge = o.hinge === -1 ? 1 : -1;
-        const t = Math.max(0.11, 7 * px);          // how far the jambs reach either side of the wall line
+        const t = Math.max(0.11, 7 * ip);          // how far the jambs reach either side of the wall line
         const hx = hinge * len / 2, fx = -hinge * len / 2;
-        const bold = 3.4 * px, thin = 2 * px;
+        const bold = 3.4 * ip, thin = 2 * ip;
         return <g key={o.id} className={"opening " + o.type + (isSel("opening", o.id) ? " sel" : "") + (incomplete ? " incomplete" : "")}
           transform={`translate(${o.x} ${o.y}) rotate(${deg})`} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "opening", id: o.id }); }}>
           <title>{o.type === "stairs" ? "Stairs" : o.type === "arch" ? "Archway" : o.type === "sliding" ? "Sliding door" : "Door"}</title>
           {/* the gap in the wall (paper colour over the room edges), and a wider invisible area to click */}
-          <rect className="gap" x={-len / 2} y={-3 * px} width={len} height={6 * px} strokeWidth={0} />
+          <rect className="gap" x={-len / 2} y={-3 * ip} width={len} height={6 * ip} strokeWidth={0} />
           <rect className="hit" x={-len / 2 - 0.1} y={o.type === "door" ? Math.min(-t, side * len) - 0.05 : -0.25} width={len + 0.2} height={o.type === "door" ? len + t + 0.1 : 0.5} />
           {o.type !== "stairs" && <g className="jambs" strokeWidth={bold} strokeLinecap="square">
             <line x1={-len / 2} x2={-len / 2} y1={-t} y2={t} /><line x1={len / 2} x2={len / 2} y1={-t} y2={t} />
@@ -422,20 +424,20 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
           {o.type === "sliding" && (() => {
             // two panels in the wall, one each side of its line, overlapping in the middle; the moving one (Swap side
             // picks it) has an arrow the way it slides open, over the fixed one
-            const h = hinge, pt = Math.max(0.035, 2.5 * px), th = Math.max(0.04, 3 * px), lap = Math.min(0.1, len * 0.08);
+            const h = hinge, pt = Math.max(0.035, 2.5 * ip), th = Math.max(0.04, 3 * ip), lap = Math.min(0.1, len * 0.08);
             const fixed = [Math.min(h * len / 2, -h * lap), Math.max(h * len / 2, -h * lap)];
             const moving = [Math.min(-h * len / 2, h * lap), Math.max(-h * len / 2, h * lap)];
-            const ay = side * (pt + th + Math.max(0.08, 6 * px)), a0 = -h * len * 0.32, a1 = h * len * 0.02;
+            const ay = side * (pt + th + Math.max(0.08, 6 * ip)), a0 = -h * len * 0.32, a1 = h * len * 0.02;
             return <g className="slide">
               <rect className="panel" x={fixed[0]} y={-side * (pt + th)} width={fixed[1] - fixed[0]} height={th} strokeWidth={thin} />
               <rect className="panel moving" x={moving[0]} y={side * pt} width={moving[1] - moving[0]} height={th} strokeWidth={thin} />
-              <path className="swing" d={`M${a0} ${ay}H${a1}m${-h * Math.max(0.08, 6 * px)} ${-Math.max(0.05, 4 * px)}l${h * Math.max(0.08, 6 * px)} ${Math.max(0.05, 4 * px)}l${-h * Math.max(0.08, 6 * px)} ${Math.max(0.05, 4 * px)}`} fill="none" strokeWidth={thin} strokeLinecap="round" strokeLinejoin="round" />
+              <path className="swing" d={`M${a0} ${ay}H${a1}m${-h * Math.max(0.08, 6 * ip)} ${-Math.max(0.05, 4 * ip)}l${h * Math.max(0.08, 6 * ip)} ${Math.max(0.05, 4 * ip)}l${-h * Math.max(0.08, 6 * ip)} ${Math.max(0.05, 4 * ip)}`} fill="none" strokeWidth={thin} strokeLinecap="round" strokeLinejoin="round" />
             </g>;
           })()}
-          {o.type === "arch" && <g className="jambs" strokeWidth={thin} strokeDasharray={`${6 * px} ${4 * px}`}>
+          {o.type === "arch" && <g className="jambs" strokeWidth={thin} strokeDasharray={`${6 * ip} ${4 * ip}`}>
             <line x1={-len / 2} x2={len / 2} y1={-t} y2={-t} /><line x1={-len / 2} x2={len / 2} y1={t} y2={t} /></g>}
           {o.type === "stairs" && <g className="treads" strokeWidth={thin}>
-            <rect x={-len / 2} y={-0.22} width={len} height={0.44} rx={2 * px} strokeWidth={bold} />
+            <rect x={-len / 2} y={-0.22} width={len} height={0.44} rx={2 * ip} strokeWidth={bold} />
             {[1, 2, 3, 4, 5].map(i => <line key={i} x1={-len / 2 + (len * i) / 6} x2={-len / 2 + (len * i) / 6} y1={-0.22} y2={0.22} />)}
             <path d={`M${-len / 2 + 0.12} 0H${len / 2 - 0.16}m-0.1 -0.07l0.1 0.07l-0.1 0.07`} fill="none" strokeWidth={thin} />
           </g>}
@@ -454,24 +456,24 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
           {/* what it sees stops at the walls of its space (its room and the rooms open plan to it); with its name
               only, its range isn't drawn unless it's selected */}
           {(sensorMode !== "name" || selected) && <g clipPath={space ? `url(#sp-${d.id})` : undefined}>
-            <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * px} strokeDasharray={`${4 * px} ${3 * px}`} />
+            <path d={coveragePath(d)} className="coverage" strokeWidth={1.2 * ip} strokeDasharray={`${4 * ip} ${3 * ip}`} />
             {/* the pulse spreads out from the sensor, only inside what it sees (a cone for a narrow sensor) */}
             {(l.motion || idlePulse) && !off && <>
               <clipPath id={`cov-${d.id}`}><path d={coveragePath(d)} /></clipPath>
-              <g clipPath={`url(#cov-${d.id})`}><circle key={l.motion ? "on" : "idle"} cx={d.x} cy={d.y} r={d.radius} className={"pulse" + (l.motion ? "" : " idle")} strokeWidth={(l.motion ? 2 : 1.5) * px} /></g>
+              <g clipPath={`url(#cov-${d.id})`}><circle key={l.motion ? "on" : "idle"} cx={d.x} cy={d.y} r={d.radius} className={"pulse" + (l.motion ? "" : " idle")} strokeWidth={(l.motion ? 2 : 1.5) * ip} /></g>
             </>}
           </g>}
           <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
-            <rect x={d.x - 8 * px} y={d.y - 8 * px} width={16 * px} height={16 * px} rx={4 * px} className="sensor-icon" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} />
-            <path d={`M${d.x - 3 * px} ${d.y + 2 * px}a${4 * px} ${4 * px} 0 0 1 ${6 * px} 0M${d.x - 5 * px} ${d.y - 1 * px}a${7 * px} ${7 * px} 0 0 1 ${10 * px} 0`} className="sensor-waves" strokeWidth={1.4 * px} fill="none" />
+            <rect x={d.x - 8 * ip} y={d.y - 8 * ip} width={16 * ip} height={16 * ip} rx={4 * ip} className="sensor-icon" strokeWidth={(selected ? 3 : 1.5) * ip} strokeDasharray={known ? undefined : `${3 * ip} ${2 * ip}`} />
+            <path d={`M${d.x - 3 * ip} ${d.y + 2 * ip}a${4 * ip} ${4 * ip} 0 0 1 ${6 * ip} 0M${d.x - 5 * ip} ${d.y - 1 * ip}a${7 * ip} ${7 * ip} 0 0 1 ${10 * ip} 0`} className="sensor-waves" strokeWidth={1.4 * ip} fill="none" />
             <title>{(known && known.name) || `Sensor ${d.id}`}{l.motion ? " (motion)" : ""}</title>
           </g>
-          {labelOn(sensorMode, selected) && <text x={d.x} y={labelY(sensorMode, d, 18)} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle" style={{ pointerEvents: "none" }}>{(known && known.name) || `Sensor ${d.id}`}</text>}
+          {labelOn(sensorMode, selected) && <text x={d.x} y={labelY(sensorMode, d, 18)} fontSize={fsi * 0.85} className="dev-label" strokeWidth={3 * ip} textAnchor="middle" style={{ pointerEvents: "none" }}>{(known && known.name) || `Sensor ${d.id}`}</text>}
           {selected && <>
             <circle cx={d.x + d.radius * Math.cos(((d.dir || 0) + ((d.cone ?? 360) >= 360 ? 0 : d.cone / 2)) * Math.PI / 180)} cy={d.y + d.radius * Math.sin(((d.dir || 0) + ((d.cone ?? 360) >= 360 ? 0 : d.cone / 2)) * Math.PI / 180)}
-              r={6 * px} className="handle" strokeWidth={1.5 * px} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "radius", key }); }}><title>Drag to change how far it sees</title></circle>
+              r={6 * ip} className="handle" strokeWidth={1.5 * ip} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "radius", key }); }}><title>Drag to change how far it sees</title></circle>
             {(d.cone ?? 360) < 360 && <circle cx={d.x + d.radius * 0.6 * Math.cos((d.dir || 0) * Math.PI / 180)} cy={d.y + d.radius * 0.6 * Math.sin((d.dir || 0) * Math.PI / 180)}
-              r={6 * px} className="handle dir" strokeWidth={1.5 * px} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "dir", key }); }}><title>Drag to turn it</title></circle>}
+              r={6 * ip} className="handle dir" strokeWidth={1.5 * ip} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "dir", key }); }}><title>Drag to turn it</title></circle>}
           </>}
         </g>;
       })}
@@ -482,13 +484,13 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const o = d.opening && fp.openings.find(x => x.id === d.opening);
         const name = (known && known.name) || `Contact ${d.id}`;
         return <g key={key} className={"contact" + (l.open ? " open" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (sensorMode === "name" ? " name-only" : "")}>
-          {o && <line x1={d.x} y1={d.y} x2={o.x} y2={o.y} className="contact-link" strokeWidth={1.5 * px} strokeDasharray={`${3 * px} ${3 * px}`} />}
+          {o && <line x1={d.x} y1={d.y} x2={o.x} y2={o.y} className="contact-link" strokeWidth={1.5 * ip} strokeDasharray={`${3 * ip} ${3 * ip}`} />}
           <g onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
-            <rect x={d.x - 7 * px} y={d.y - 9 * px} width={14 * px} height={7 * px} rx={2 * px} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * px} />
-            <rect x={d.x - 7 * px} y={d.y + (l.open ? 5 : 1) * px} width={14 * px} height={7 * px} rx={2 * px} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * px} />
+            <rect x={d.x - 7 * ip} y={d.y - 9 * ip} width={14 * ip} height={7 * ip} rx={2 * ip} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * ip} />
+            <rect x={d.x - 7 * ip} y={d.y + (l.open ? 5 : 1) * ip} width={14 * ip} height={7 * ip} rx={2 * ip} className="contact-icon" strokeWidth={(selected ? 3 : 1.5) * ip} />
             <title>{name}{l.open ? " (open)" : l.seen ? " (closed)" : ""}</title>
           </g>
-          {labelOn(sensorMode, selected) && <text x={d.x} y={labelY(sensorMode, d, 22)} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle" style={{ pointerEvents: "none" }}>{name}</text>}
+          {labelOn(sensorMode, selected) && <text x={d.x} y={labelY(sensorMode, d, 22)} fontSize={fsi * 0.85} className="dev-label" strokeWidth={3 * ip} textAnchor="middle" style={{ pointerEvents: "none" }}>{name}</text>}
         </g>;
       })}
 
@@ -502,11 +504,11 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             const space = spaceClip(`lsp-${d.id}`, d, d.shared);
             return <>{space}<circle cx={d.x} cy={d.y} r={0.5 + 1.3 * (lvl / 100)} fill="url(#glow)" clipPath={space ? `url(#lsp-${d.id})` : undefined} style={{ pointerEvents: "none" }} /></>;
           })()}
-          <circle cx={d.x} cy={d.y} r={8 * px} className="bulb" strokeWidth={(selected ? 3 : 1.5) * px} strokeDasharray={known ? undefined : `${3 * px} ${2 * px}`} style={{ fillOpacity: lvl > 0 ? 0.35 + 0.65 * lvl / 100 : 0 }} />
-          {d.light_type === "switch" ? <rect x={d.x - 2.5 * px} y={d.y - 2.5 * px} width={5 * px} height={5 * px} className="bulb-core" />
-            : <circle cx={d.x} cy={d.y} r={2.5 * px} className="bulb-core" />}
+          <circle cx={d.x} cy={d.y} r={8 * ip} className="bulb" strokeWidth={(selected ? 3 : 1.5) * ip} strokeDasharray={known ? undefined : `${3 * ip} ${2 * ip}`} style={{ fillOpacity: lvl > 0 ? 0.35 + 0.65 * lvl / 100 : 0 }} />
+          {d.light_type === "switch" ? <rect x={d.x - 2.5 * ip} y={d.y - 2.5 * ip} width={5 * ip} height={5 * ip} className="bulb-core" />
+            : <circle cx={d.x} cy={d.y} r={2.5 * ip} className="bulb-core" />}
           <title>{(known && known.name) || `Light ${d.id}`}{` (${lvl}%)`}</title>
-          {labelOn(lightMode, selected) && <text x={d.x} y={labelY(lightMode, d, 18)} fontSize={fs * 0.85} className="dev-label" strokeWidth={3 * px} textAnchor="middle" style={{ pointerEvents: "none" }}>{(known && known.name) || `Light ${d.id}`}</text>}
+          {labelOn(lightMode, selected) && <text x={d.x} y={labelY(lightMode, d, 18)} fontSize={fsi * 0.85} className="dev-label" strokeWidth={3 * ip} textAnchor="middle" style={{ pointerEvents: "none" }}>{(known && known.name) || `Light ${d.id}`}</text>}
         </g>;
       })}
 
@@ -521,27 +523,27 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const sp = a.speaker || a.kind === "av" || a.kind === "audio" || a.kind == null;
         if (!tv && !sp) return null;
         // a rounded tile for each icon (option C), a little larger than before
-        const s = 10.5 * px, half = s * 1.5, gap = 2 * half + 5 * px, ic = s * 0.85;
+        const s = 10.5 * ip, half = s * 1.5, gap = 2 * half + 5 * ip, ic = s * 0.85;
         const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
-        let at = [Math.max(...xs) - half - 8 * px, Math.max(...ys) - half - 8 * px];   // clear of the corner
-        if (!inPolygon(at, r.points) || !inPolygon([at[0] - gap * (tv && sp ? 1 : 0) - s, at[1]], r.points)) { const c = centroid(r.points); at = [c[0] + (tv && sp ? gap / 2 : 0), c[1] + 26 * px]; }
+        let at = [Math.max(...xs) - half - 8 * ip, Math.max(...ys) - half - 8 * ip];   // clear of the corner
+        if (!inPolygon(at, r.points) || !inPolygon([at[0] - gap * (tv && sp ? 1 : 0) - s, at[1]], r.points)) { const c = centroid(r.points); at = [c[0] + (tv && sp ? gap / 2 : 0), c[1] + 26 * ip]; }
         if (r.marks && r.marks.av) at = r.marks.av;   // moved by hand (where the speaker, the rightmost icon, sits)
         const movable = isSel("room", r.id) && tool === "select";
         const label = `${r.name}: audio and video ${a.on ? "on" : a.known ? "off" : "not known yet"}`;
         const tvAt = [at[0] - (sp ? gap : 0), at[1]];
         return <g key={"av" + r.id} className={"av" + (a.on ? " on" : "")} style={{ pointerEvents: "none" }}>
           <title>{label}</title>
-          {onTap && <rect x={tvAt[0] - half - 4 * px} y={at[1] - half - 4 * px} width={at[0] - tvAt[0] + 2 * half + 8 * px} height={2 * half + 8 * px} fill="transparent"
+          {onTap && <rect x={tvAt[0] - half - 4 * ip} y={at[1] - half - 4 * ip} width={at[0] - tvAt[0] + 2 * half + 8 * ip} height={2 * half + 8 * ip} fill="transparent"
             style={{ pointerEvents: "all", cursor: a.on ? "pointer" : "default" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "av", room: r.id }); }} />}
-          {movable && <rect x={tvAt[0] - half - 5 * px} y={at[1] - half - 5 * px} width={at[0] - tvAt[0] + 2 * half + 10 * px} height={2 * half + 10 * px} rx={8 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
+          {movable && <rect x={tvAt[0] - half - 5 * ip} y={at[1] - half - 5 * ip} width={at[0] - tvAt[0] + 2 * half + 10 * ip} height={2 * half + 10 * ip} rx={8 * ip} className="mark-handle" strokeWidth={1.2 * ip} strokeDasharray={`${3 * ip} ${2 * ip}`}
             style={{ pointerEvents: "all", cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "av", at }); }}><title>Drag to move the TV and speaker</title></rect>}
           {[tv && ["tv", tvAt, a.tv], sp && ["sp", at, a.speaker]].filter(Boolean).map(([k, [x, y], lit]) =>
             <g key={k} className={"av-icon" + (lit ? " lit" : "")}>
-              {lit && <rect x={x - half - 4 * px} y={y - half - 4 * px} width={2 * half + 8 * px} height={2 * half + 8 * px} rx={9 * px} className="av-glow" />}
-              <rect x={x - half} y={y - half} width={2 * half} height={2 * half} rx={6 * px} className="av-tile" strokeWidth={(lit ? 1.8 : 1.2) * px} />
-              <g className="av-line" strokeWidth={1.6 * px} fill="none" strokeLinecap="round" strokeLinejoin="round">
+              {lit && <rect x={x - half - 4 * ip} y={y - half - 4 * ip} width={2 * half + 8 * ip} height={2 * half + 8 * ip} rx={9 * ip} className="av-glow" />}
+              <rect x={x - half} y={y - half} width={2 * half} height={2 * half} rx={6 * ip} className="av-tile" strokeWidth={(lit ? 1.8 : 1.2) * ip} />
+              <g className="av-line" strokeWidth={1.6 * ip} fill="none" strokeLinecap="round" strokeLinejoin="round">
                 {k === "tv" ? <>
-                  <rect x={x - ic} y={y - ic * 0.75} width={2 * ic} height={ic * 1.3} rx={1.6 * px} />
+                  <rect x={x - ic} y={y - ic * 0.75} width={2 * ic} height={ic * 1.3} rx={1.6 * ip} />
                   <path d={`M${x - ic * 0.45} ${y + ic * 0.95}H${x + ic * 0.45}`} />
                 </> : <>
                   <path d={`M${x - ic * 1.03} ${y - ic * 0.35}h${ic * 0.5}l${ic * 0.65} ${-ic * 0.55}v${ic * 1.8}l${-ic * 0.65} ${-ic * 0.55}h${-ic * 0.5}z`} />

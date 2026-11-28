@@ -213,6 +213,7 @@ ${CONTROL_STATES.map(st => `        <state id="${st}">\n${icons(st)}\n        </
     properties: [
       P.devices("Main Driver", ["intelligent_occupancy.c4z"], false),
       P.list("Show", ["Whole home"]),
+      P.str("Room Name", ""),
       P.ro("Status", "Looking for the Intelligent Occupancy driver"),
       P.list("Debug Level", ["Off", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),

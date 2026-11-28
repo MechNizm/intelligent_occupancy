@@ -41,7 +41,8 @@ as_button()
 ExecuteCommand(info.cmd, info.params)
 T.eq(mock.last_proxy(5001, "URL_CHANGED"), nil, "no page: a plain button")
 T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "enabled", "icon: on")
-T.ok(mock.prop_lists["Show"]:find("Kitchen", 1, true), "Show lists the rooms"); T.eq(Properties["Status"], "On", "status")
+T.ok(mock.prop_lists["Show"]:find("Kitchen", 1, true), "Show lists the rooms")
+T.eq(Properties["Status"], "the whole home: On (4 rooms in Show)", "status: what it switches, and how many rooms it was given")
 mock.sent_devices = {}
 mock.advance(20)
 T.eq(#mock.sent_devices, 0, "answered: no more registering")
@@ -91,6 +92,21 @@ Properties["Touchscreen Control"] = "Not allowed"
 MAIN.ExecuteCommand("IO_CONTROL_TOGGLE", { DEVICE_ID = "700", ROOM = "kit" })
 T.eq(S.settings.control.rooms.kit, nil, "not allowed: unchanged")
 Properties["Touchscreen Control"] = "Allowed"
+
+-- Room Name typed in (when Composer doesn't show the list) wins over Show
+as_button()
+Properties["Room Name"] = "  living room "
+OnPropertyChanged("Room Name")
+local rr = mock.sent_devices[#mock.sent_devices]
+T.eq(rr.params.ROOM, "liv", "Room Name: the living room")
+as_main(); mock.sent_devices = {}
+MAIN.ExecuteCommand("IO_REGISTER_VIEW", rr.params)
+as_button(); ExecuteCommand(mock.sent_devices[1].cmd, mock.sent_devices[1].params)
+T.ok(Properties["Status"]:find("^Living Room: On"), "status names it: " .. Properties["Status"])
+Properties["Room Name"] = "Attic"
+OnPropertyChanged("Room Name")
+T.eq(mock.sent_devices[#mock.sent_devices].params.ROOM, "?attic", "a room that isn't there")
+Properties["Room Name"] = ""
 
 -- whole home: a press toggles the whole home
 as_button()

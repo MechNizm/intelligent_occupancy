@@ -8,7 +8,7 @@ A toggle button for touchscreens and the Control4 app: each press turns the Inte
 
 1. Add the driver to the project (in the room whose touchscreens should show it), and add its button to the room's or the home screen's favourites if you like.
 2. In **Main Driver**, choose the Intelligent Occupancy driver.
-3. **Show**: the room this button switches, or **Whole home**. The list fills in once the main driver has answered.
+3. **Show**: the room this button switches, or **Whole home**. The list fills in once the main driver has answered (**Status** says how many rooms it was given; close and open the driver's properties again to see them). If the rooms don't appear, type the room's name in **Room Name** instead: it wins over Show while it isn't empty.
 
 Add one of these drivers for each button you want: for example one for the whole home, and one in each bedroom for that bedroom.
 
@@ -32,7 +32,8 @@ Add one of these drivers for each button you want: for example one for the whole
 | --- | --- |
 | Main Driver | The Intelligent Occupancy driver |
 | Show | The room this button switches, or Whole home |
-| Status | On, Off, On (some rooms off), or why it can't |
+| Room Name | A room's name typed in, instead of choosing it in Show (empty: Show is used) |
+| Status | What it switches and whether it's on, with how many rooms the Show list was given; or why it can't |
 | Debug Level | Off, or Debug (prints to the Lua output) |
 | Driver Version | This driver's version |
 

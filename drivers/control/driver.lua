@@ -20,7 +20,7 @@
       replies (IO_API_REPLY { PIECE64 }) go back to the page with SendDataToUI("IO_API_REPLY", { PIECE }).
     - The last page address and rooms are kept in persist, so the button works straight after a reboot.
 ]]
-DRIVER_VERSION = "0.3.29"
+DRIVER_VERSION = "0.3.30"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"
@@ -46,13 +46,15 @@ CONTROL = S   -- (tests)
 local function chosen_id() local m = tonumber(prop("Main Driver")); if m and m > 0 then return m end return nil end
 local function main_id() if not chosen_id() then return nil end return S.main or chosen_id() end
 
+local status_text   -- (below: what Status says, which needs the rooms)
 local function set_icon(icon)
   if VIEW_KIND == "plan" and icon ~= "offline" then icon = "plan" end   -- the floorplan button has one picture (and offline)
   if icon == S.icon then return end   -- only when it changes (CLAUDE.md 6)
   S.icon = icon
   if has("SendToProxy") then C4:SendToProxy(BINDING, "ICON_CHANGED", { icon = icon }) end
   local label = { enabled = "On", disabled = "Off", partial = "On (some rooms off)", plan = "Connected", offline = "The Intelligent Occupancy driver isn't answering" }
-  update("Status", label[icon] or icon)
+  S.label = label[icon] or icon
+  update("Status", icon == "offline" and S.label or status_text(S.label))
 end
 
 -- the web view's address, sent now and again 3 s later (the proxy isn't ready straight away)
@@ -68,9 +70,24 @@ end
 
 --- which room this button shows: the Show property's room name -> its id ("" = the whole home)
 local function show_room()
+  -- Room Name (typed) wins over Show (the list), in case Composer doesn't show the list's rooms
+  local typed = prop("Room Name"):lower():gsub("^%s+", ""):gsub("%s+$", "")
+  if typed ~= "" then
+    for _, r in ipairs(S.rooms) do if r.name:lower() == typed then return r.id end end
+    return "?" .. typed   -- not one of the main driver's rooms (yet): the main driver says so
+  end
   local want = prop("Show")
   for _, r in ipairs(S.rooms) do if r.name == want then return r.id end end
   return ""
+end
+-- what Status says once connected: the state, and what this button switches
+status_text = function(label)
+  if VIEW_KIND ~= "control" then return label end
+  local room = show_room()
+  local name = "the whole home"
+  for _, r in ipairs(S.rooms) do if r.id == room then name = r.name end end
+  if room:sub(1, 1) == "?" then return "No room called " .. room:sub(2) .. " (Room Name): switching the whole home" end
+  return string.format("%s: %s (%d rooms in Show%s)", name, label, #S.rooms, S.list_error and ("; the list couldn't be filled: " .. S.list_error) or "")
 end
 local function theme() local t = prop("Theme"); return (t == "Light" and "light") or (t == "Dark" and "dark") or "" end
 --- the floorplan button: the floor it opens on (Start Floor's name -> id; "" = the first)
@@ -205,7 +222,12 @@ local function set_rooms(text)
   if list ~= S.room_list then
     S.room_list = list
     persist_set("rooms", text)
-    if has("UpdatePropertyList") then pcall(function() C4:UpdatePropertyList("Show", list, prop("Show") ~= "" and prop("Show") or "Whole home") end) end
+    S.list_error = nil
+    if has("UpdatePropertyList") then
+      local ok, err = pcall(function() C4:UpdatePropertyList("Show", list, prop("Show") ~= "" and prop("Show") or "Whole home") end)
+      if not ok then S.list_error = tostring(err) end
+    else S.list_error = "this controller has no UpdatePropertyList" end
+    log("Show list: %s", list)
   end
 end
 
@@ -232,11 +254,11 @@ function ExecuteCommand(strCommand, tParams)
     S.waiting = false
     cancel("answer")
     S.main = tonumber(tParams.DEVICE_ID) or S.main
-    update("Status", "Connected")
     set_rooms(tParams.ROOMS)
     if VIEW_KIND == "plan" then set_floors(tParams.FLOORS) end
     set_url(tParams.WEB_URL)
     set_icon(tParams.ICON or "enabled")
+    if S.label then update("Status", status_text(S.label)) end
     return
   end
   if strCommand == "IO_VIEW_STATE" then
@@ -267,9 +289,9 @@ function ReceivedFromProxy(idBinding, strCommand, tParams)
 end
 
 function OnPropertyChanged(strProperty)
-  if strProperty == "Main Driver" or strProperty == "Show" or strProperty == "Theme" or strProperty == "Start Floor"
+  if strProperty == "Main Driver" or strProperty == "Show" or strProperty == "Room Name" or strProperty == "Theme" or strProperty == "Start Floor"
     or strProperty == "Light Switching" or strProperty == "Room Off" or strProperty == "Switching At Start" then register() end
-  if strProperty == "Show" then S.icon = nil end   -- the new room's state comes with the answer
+  if strProperty == "Show" or strProperty == "Room Name" then S.icon = nil end   -- the new room's state comes with the answer
 end
 
 function OnDriverLateInit()

@@ -270,6 +270,7 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   const [pic, setPic] = useState({});              // per floor: { on, opacity } (null = as drawn)
   const [unlocked, setUnlocked] = useState(false);
   const [panel, setPanel] = useState(false);
+  const [scale, setScale] = useState(1);           // Icon size (saved for this button)
   const [confirm, setConfirm] = useState(null);    // the room to turn off
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -281,10 +282,15 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
       const p = v.prefs || {};
       if (p.show) setShow(x => ({ ...x, ...p.show }));
       if (p.picture != null || p.opacity != null) setPic({ all: { on: p.picture, opacity: p.opacity } });
+      if (Number(p.scale) > 0) setScale(Number(p.scale));
     }).catch(() => setView({ kind: "view" }));
   }, []);
   // the viewer's choices are kept in the driver for this button (the touchscreen's browser may not keep them)
-  const savePrefs = (sh, pc) => { if (PLAN) api("/api/view/prefs", { method: "PUT", body: { show: sh, picture: pc.on, opacity: pc.opacity } }).catch(() => {}); };
+  const scaleRef = useRef(1);
+  scaleRef.current = scale;
+  const savePrefs = (sh, pc, sc) => { if (PLAN) api("/api/view/prefs", { method: "PUT", body: { show: sh, picture: pc.on, opacity: pc.opacity, scale: sc ?? scaleRef.current } }).catch(() => {}); };
+  // the slider saves when it stops moving, not at every step
+  const setIconScale = v => { setScale(v); clearTimeout(setIconScale.t); setIconScale.t = setTimeout(() => savePrefs(show, pic.all || {}, v), 600); };
   const toggle = k => { const n = { ...show, [k]: !show[k] }; setShow(n); savePrefs(n, pic.all || {}); };
   const picNow = { on: floor.image && floor.image.on, opacity: floor.image ? floor.image.opacity : 0.5, ...Object.fromEntries(Object.entries(pic.all || {}).filter(([, v]) => v != null)) };
   const setPicture = ch => { const n = { ...(pic.all || {}), ...ch }; setPic({ all: n }); savePrefs(show, n); };
@@ -329,36 +335,46 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   const homeOff = live["ctl:home"] && !live["ctl:home"].on;
   const none = () => {};
   const switching = can && (view.lights || view.roomoff);
-  return <div className={"std liveview" + (PLAN ? " planview" : "")}>
-    <header className="top">
-      <div className="brand"><Mark /><b>{PLAN ? "Floorplan" : "Intelligent Occupancy"}</b></div>
-      <div className="floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>
-      <div className="row"><span className="pill">{on} light{on === 1 ? "" : "s"} on</span>
-        {!PLAN && <span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion} place${motion === 1 ? "" : "s"}` : "No motion"}</span>}
+  // the map takes the screen; floors, status, the lock and the view settings are in a column on the right
+  // (in portrait, a band along the top)
+  return <div className={"std liveview railview" + (PLAN ? " planview" : "")}>
+    <div className="map">
+      {fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
+        : <Plan fp={shown} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
+          edit={none} begin={none} preview={none} end={none} snap={false} image={images[floor.id]} onNotice={none} fitRooms show={show}
+          iconScale={scale} onTap={can ? t => { if (!busy) tap(t); } : undefined} />}
+    </div>
+    <aside className="rail">
+      <div className="brand"><Mark /><b>{PLAN ? "Floorplan" : "Occupancy"}</b></div>
+      {fp.floors.length > 1 && <div className="rail-floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>}
+      <div className="rail-pills">
+        <span className="pill">{on} light{on === 1 ? "" : "s"} on</span>
+        {!PLAN && <span className={"pill" + (motion ? " ok" : "")}>{motion ? `Motion in ${motion}` : "No motion"}</span>}
         {av > 0 && <span className="pill av-pill">AV on in {av} room{av === 1 ? "" : "s"}</span>}
-        {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff} room{ctlOff === 1 ? "" : "s"}</span>}
-        {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => setUnlocked(u => !u)}
-          title={unlocked ? "Tapping a light switches it, and tapping a room's TV or speaker turns the room off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
-          <LockIcon open={unlocked} />{unlocked ? "Switching on" : "Locked"}</button>}
-        {PLAN && <button type="button" className="btn small" aria-pressed={panel} onClick={() => setPanel(x => !x)}>View</button>}
-        <ThemeToggle /></div>
-    </header>
-    {PLAN && panel && <div className="view-panel" role="group" aria-label="What the plan shows">
-      <div className="showhide">{SHOW_ITEMS.map(([k, label]) => k === "lights" || k === "sensors"
-        ? <ShowSplit key={k} label={label} value={show[k]} onChange={v => { const n = { ...show, [k]: v }; setShow(n); savePrefs(n, pic.all || {}); }} />
-        : <button key={k} type="button" className="btn small" aria-pressed={show[k] !== false} onClick={() => toggle(k)}>{label === "Names" ? "Room names" : label}</button>)}</div>
-      <div className="picture-ctl">
+        {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff}</span>}
+      </div>
+      {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => setUnlocked(u => !u)}
+        title={unlocked ? "Tapping a light switches it, and tapping a room's TV or speaker turns the room off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
+        <LockIcon open={unlocked} />{unlocked ? "Switching on" : "Locked"}</button>}
+      {PLAN && <button type="button" className="btn small" aria-pressed={panel} aria-expanded={panel} onClick={() => setPanel(x => !x)}>View</button>}
+      <div className="grow" />
+      <ThemeToggle />
+    </aside>
+      {PLAN && panel && <div className="view-panel flyout" role="dialog" aria-label="What the plan shows">
+        <div className="flyout-head"><b>View</b><button type="button" className="btn small" onClick={() => setPanel(false)} aria-label="Close">✕</button></div>
+        <div className="showhide">{SHOW_ITEMS.map(([k, label]) => k === "lights" || k === "sensors"
+          ? <ShowSplit key={k} label={label} value={show[k]} onChange={v => { const n = { ...show, [k]: v }; setShow(n); savePrefs(n, pic.all || {}); }} />
+          : <button key={k} type="button" className="btn small" aria-pressed={show[k] !== false} onClick={() => toggle(k)}>{label === "Names" ? "Room names" : label}</button>)}</div>
+        <label className="range">Icon size <span className="num">{Math.round(scale * 100)}%</span>
+          <input type="range" min="0.6" max="2" step="0.1" value={scale} onChange={e => setIconScale(Number(e.target.value))} /></label>
         <button type="button" className="btn small" aria-pressed={!!picNow.on && hasPicture} disabled={!hasPicture} onClick={() => setPicture({ on: !picNow.on })}
           title={hasPicture ? "The floor's background picture" : "This floor has no background picture (add one on the Setup tab)"}>Picture</button>
-        <label className={hasPicture && picNow.on ? "" : "muted"}>Opacity <input type="range" min="0.1" max="1" step="0.05" value={picNow.opacity ?? 0.5} disabled={!hasPicture || !picNow.on}
-          onChange={e => setPicture({ opacity: Number(e.target.value) })} /> <span className="num">{Math.round((picNow.opacity ?? 0.5) * 100)}%</span></label>
-        {(pic.all && (pic.all.on != null || pic.all.opacity != null)) && <button type="button" className="btn small" onClick={() => { setPic({}); savePrefs(show, {}); }}>As drawn</button>}
-      </div>
-    </div>}
-    {fp.rooms.length === 0 ? <p className="pad muted">No floorplan yet. Draw it on the Setup tab of the Intelligent Occupancy driver in Composer.</p>
-      : <Plan fp={shown} floorId={floor.id} devices={devices} live={live} sel={null} setSel={none} tool="pan" setTool={none}
-        edit={none} begin={none} preview={none} end={none} snap={false} image={images[floor.id]} onNotice={none} fitRooms show={show}
-        onTap={can ? t => { if (!busy) tap(t); } : undefined} />}
+        <label className={"range" + (hasPicture && picNow.on ? "" : " muted")}>Opacity <span className="num">{Math.round((picNow.opacity ?? 0.5) * 100)}%</span>
+          <input type="range" min="0.1" max="1" step="0.05" value={picNow.opacity ?? 0.5} disabled={!hasPicture || !picNow.on}
+            onChange={e => setPicture({ opacity: Number(e.target.value) })} /></label>
+        {(pic.all && (pic.all.on != null || pic.all.opacity != null)) && <button type="button" className="btn small" onClick={() => { setPic({}); savePrefs(show, {}); }}>Picture as drawn</button>}
+      </div>}
+
     {confirm && <Sheet onClose={() => setConfirm(null)}>
       <h3>Turn off {confirm.name}?</h3>
       <p className="muted">Its TV, speakers and sources are turned off, the same as Room Off on a touchscreen. What was playing can't be turned back on from here.</p>

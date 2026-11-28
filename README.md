@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Touchscreen layout, icon size, Control button rooms (0.3.30)
+
+- The touchscreen views (main driver's button and the Floorplan button): the map on the left, a column on the right with floors, counts, lock, View and theme (a band along the top in portrait). View opens as a panel over the map. No frosted-glass blur there: the Navigator web view drew it as noise.
+- **Icon size** in View (60% to 200%, kept per button, `prefs.scale`): Plan's `iconScale` scales lights, sensors, contacts, AV tiles, control badges and device names.
+- Control button: **Status** says what it switches and how many rooms Show was given (and any error filling the list); **Room Name** (typed) wins over Show, for when Composer doesn't show the list.
+
 ## Floorplan button tells the page when it can't pass a request on (0.3.29)
 
 - With no Main Driver chosen, the Floorplan button answers the page itself (503, "Choose the Intelligent Occupancy driver in this button's Main Driver property") instead of leaving it to time out.

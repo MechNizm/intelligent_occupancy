@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.29"
+DRIVER_VERSION = "0.3.30"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1582,8 +1582,9 @@ local function view_api(method, path, body, from)
     if type(b) ~= "table" then return 400, { error = "Unreadable" } end
     local show = S.clean_show(b.show)
     local op = tonumber(b.opacity)
+    local sc = tonumber(b.scale)
     S.settings.ui.views[key] = { show = show, picture = b.picture == nil and J.null or b.picture == true,
-      opacity = op and math.max(0, math.min(1, op)) or J.null }
+      opacity = op and math.max(0, math.min(1, op)) or J.null, scale = sc and math.max(0.5, math.min(2.5, sc)) or J.null }
     S.settings_unreadable = nil
     save_settings()
     return 200, S.settings.ui.views[key]
@@ -1753,6 +1754,7 @@ function ExecuteCommand(strCommand, tParams)
       return
     end
     local room = tostring(tParams.ROOM or "")
+    if room:sub(1, 1) == "?" then log(2, "Control button %s: no room called %s; switching the whole home", tostring(from), room:sub(2)) end
     local known = false
     for _, r in ipairs(S.fp.rooms) do if r.id == room then known = true end end
     if room ~= "" and known then S.control_toggle({ room }, "touchscreen") else S.control_toggle("home", "touchscreen") end

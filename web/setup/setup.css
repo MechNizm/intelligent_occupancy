@@ -308,3 +308,46 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
   :root:not([data-theme="dark"]) .av-icon.lit .av-line{stroke:#fff}
   :root:not([data-theme="dark"]) .av-glow{display:none}
 }
+/* touchscreen views: the map on the left, a column on the right (in portrait, a band along the top) */
+.railview{display:flex;flex-direction:row;height:100vh;gap:10px;padding:10px;box-sizing:border-box}
+.railview .map{flex:1;min-width:0;min-height:0;display:flex}
+.railview .map .plan-wrap{flex:1;border-radius:16px}
+.railview .rail{width:clamp(168px,19vw,230px);flex:none;display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding:10px;
+  border:1px solid var(--line);border-radius:18px;background:var(--panel)}
+.railview .rail .brand{display:flex;align-items:center;gap:8px;font-size:15px;padding:2px 2px 4px}
+.railview .rail-floors{display:flex;flex-direction:column;gap:4px}
+.railview .rail-floors button{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font-weight:600;cursor:pointer}
+.railview .rail-floors button[aria-selected="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.railview .rail-pills{display:flex;flex-direction:column;gap:5px}
+.railview .rail-pills .pill{text-align:center;white-space:normal}
+.railview .rail > .btn{width:100%;justify-content:center}
+.railview .rail .grow{flex:1}
+/* View: a panel over the map, beside the column (in portrait, along the bottom) */
+.railview{position:relative;--rail:clamp(168px,19vw,230px)}
+.railview .rail{width:var(--rail)}
+.railview .view-panel.flyout{position:absolute;z-index:30;top:10px;right:calc(var(--rail) + 20px);width:250px;max-height:calc(100% - 20px);overflow:auto;
+  margin:0;padding:10px;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:8px;border-radius:16px;background:var(--panel);box-shadow:0 12px 36px rgba(0,0,0,.45)}
+.railview .flyout-head{display:flex;align-items:center;justify-content:space-between}
+.railview .flyout-head .btn{min-height:30px;padding:0 9px}
+.railview .view-panel .showhide{flex-direction:column;gap:5px}
+.railview .view-panel .showhide > .btn,.railview .view-panel .show-split{width:100%}
+.railview .view-panel .show-split > .btn:first-child{flex:1}
+.railview .view-panel .range{display:grid;grid-template-columns:1fr auto;gap:2px 6px;font-size:13px;align-items:center}
+.railview .view-panel .range input[type=range]{grid-column:1 / -1;width:100%}
+.railview .show-menu{right:0;left:auto}
+@media (orientation: portrait), (max-width: 620px){
+  .railview{flex-direction:column-reverse}
+  .railview .rail{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;max-height:46vh}
+  .railview .rail-floors,.railview .rail-pills{flex-direction:row;flex-wrap:wrap}
+  .railview .rail > .btn{width:auto}
+  .railview .rail .grow{display:none}
+  .railview .view-panel.flyout{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:55vh}
+  .railview .view-panel .showhide{display:grid;grid-template-columns:1fr 1fr}
+}
+/* no frosted glass on touchscreen views: the Navigator's web view draws blurred panels as noise */
+html[data-look] .railview .rail,html[data-look] .railview .view-panel,html[data-look] .railview .sheet .box,html[data-look] .railview .floors,html[data-look] .railview .plan-hint{
+  -webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-look] .railview .rail{background:color-mix(in srgb,var(--panel) 92%,transparent)}
+html[data-look] .railview .sheet .box{background:var(--panel)}
+html[data-look] .railview .sheet{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.5)}
+html[data-look] .railview .plan-wrap{margin:0}
