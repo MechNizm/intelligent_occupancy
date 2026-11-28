@@ -313,6 +313,18 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
       } catch (e) { say(e.message, true); } finally { setBusy(false); }
       return;
     }
+    if (t.kind === "ctl") {
+      const r = fp.rooms.find(x => x.id === t.room);
+      if (!view.control) { say("Turning rooms' automatic control on and off isn't allowed from this button (its Room Control property in Composer).", true); return; }
+      if (!unlocked) { say("Unlock to turn a room's automatic control on or off: tap the lock.", true); return; }
+      setBusy(true);
+      try {
+        const c = await api("/api/room/control", { method: "POST", body: { room: t.room } });
+        setLive && setLive(l => ({ ...l, [`ctl:${t.room}`]: { on: c.on, why: c.why || undefined } }));
+        say(`${r ? r.name : "Room"}: automatic control ${c.on ? "on" : c.why === "home" ? "on, but the whole home is off" : "off"}`);
+      } catch (e) { say(e.message, true); } finally { setBusy(false); }
+      return;
+    }
     if (t.kind === "av") {
       const a = live[`av:${t.room}`];
       const r = fp.rooms.find(x => x.id === t.room);
@@ -334,7 +346,7 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   const ctlOff = fp.rooms.filter(r => live[`ctl:${r.id}`] && !live[`ctl:${r.id}`].on).length;
   const homeOff = live["ctl:home"] && !live["ctl:home"].on;
   const none = () => {};
-  const switching = can && (view.lights || view.roomoff);
+  const switching = can && (view.lights || view.roomoff || view.control);
   // the map takes the screen; floors, status, the lock and the view settings are in a column on the right
   // (in portrait, a band along the top)
   return <div className={"std liveview railview" + (PLAN ? " planview" : "")}>
@@ -345,7 +357,6 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
           iconScale={scale} onTap={can ? t => { if (!busy) tap(t); } : undefined} />}
     </div>
     <aside className="rail">
-      <div className="brand"><Mark /><b>{PLAN ? "Floorplan" : "Occupancy"}</b></div>
       {fp.floors.length > 1 && <div className="rail-floors" role="tablist">{fp.floors.map(f => <button key={f.id} role="tab" type="button" aria-selected={f.id === floor.id} onClick={() => setFloorId(f.id)}>{f.name}</button>)}</div>}
       {!panel && <div className="rail-pills">
         <span className="pill">{on} light{on === 1 ? "" : "s"} on</span>
@@ -354,8 +365,9 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
         {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff}</span>}
       </div>}
       {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => setUnlocked(u => !u)}
-        title={unlocked ? "Tapping a light switches it, and tapping a room's TV or speaker turns the room off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
+        title={unlocked ? "Tapping a light switches it, a room's TV or speaker turns the room off, and a room's tick turns its automatic control on or off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
         <LockIcon open={unlocked} />{unlocked ? "Switching on" : "Locked"}</button>}
+      {PLAN && view && view.kind !== "plan" && <p className="rail-note">View only: this page isn't linked to its Floorplan button yet. Check the button's Main Driver and Status in Composer.</p>}
       {PLAN && <button type="button" className="btn small" aria-pressed={panel} aria-expanded={panel} onClick={() => setPanel(x => !x)}>View</button>}
       {PLAN && panel && <div className="view-panel inrail" role="group" aria-label="What the plan shows">
         <div className="showhide">{SHOW_ITEMS.map(([k, label]) => k === "lights" || k === "sensors"

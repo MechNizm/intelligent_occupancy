@@ -360,3 +360,5 @@ html[data-look] .railview .plan-wrap{margin:0}
   .railview .rail > .btn,.railview .rail-floors button{min-height:34px}
   .railview .rail .brand{padding:0}
 }
+.railview .rail-note{margin:0;font-size:12px;line-height:1.35;color:var(--warn)}
+.ctl-badge circle.tap,.ctl-badge.off circle.tap,.ctl-badge.home circle.tap{fill:transparent;stroke:none}

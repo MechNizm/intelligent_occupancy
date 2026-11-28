@@ -51,7 +51,7 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   mock.clock = os.time()` : ""}
   require("lib.c4io").now = function() return os.time() end
   -- a Floorplan button (device 710) that may switch lights and turn rooms off; the simulated lights and rooms obey
-  ExecuteCommand("IO_REGISTER_VIEW", { DEVICE_ID = "710", KIND = "plan", LIGHTS = "1", ROOMOFF = "1", UNLOCKED = "0" })
+  ExecuteCommand("IO_REGISTER_VIEW", { DEVICE_ID = "710", KIND = "plan", LIGHTS = "1", ROOMOFF = "1", CONTROL = "1", UNLOCKED = "0" })
   local send = C4.SendToDevice
   function C4:SendToDevice(id, cmd, params)
     send(self, id, cmd, params)

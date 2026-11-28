@@ -155,7 +155,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     if (tool === "pan" || e.button === 1 || (target.kind === "bg" && tool === "select")) {
       if (target.kind === "bg" && tool === "select") setSel(null);
       // the locked view (onTap): a tap on a light or a room's TV and speaker, not a drag, is passed on
-      drag.current = { kind: "pan", sx: e.clientX, sy: e.clientY, v0: v, tap: onTap && (target.kind === "device" || target.kind === "av") ? target : null };
+      drag.current = { kind: "pan", sx: e.clientX, sy: e.clientY, v0: v, tap: onTap && (target.kind === "device" || target.kind === "av" || target.kind === "ctl") ? target : null };
       return;
     }
     if (tool === "rect") { const s = [sn(pt[0]), sn(pt[1])]; setDraft({ kind: "rect", pts: [s], cur: s }); drag.current = { kind: "rect" }; return; }
@@ -386,6 +386,8 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
           {movable && <circle cx={at[0]} cy={at[1]} r={b + 5 * ip} className="mark-handle" strokeWidth={1.2 * ip} strokeDasharray={`${3 * ip} ${2 * ip}`} style={{ pointerEvents: "all", cursor: "move" }}
             onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "ctl", at }); }}><title>Drag to move the control badge</title></circle>}
           <circle cx={at[0]} cy={at[1]} r={b} strokeWidth={1.5 * ip} />
+          {onTap && <circle cx={at[0]} cy={at[1]} r={b + 8 * ip} className="tap" fill="transparent" style={{ pointerEvents: "all", cursor: "pointer" }}
+            onPointerDown={e => { e.stopPropagation(); down(e, { kind: "ctl", room: r.id }); }} />}
           {c.on ? <path d={`M${at[0] - b * 0.45} ${at[1] + b * 0.05}l${b * 0.32} ${b * 0.32}l${b * 0.6} ${-b * 0.66}`} fill="none" strokeWidth={1.8 * ip} strokeLinecap="round" strokeLinejoin="round" className="mark" />
             : <path d={`M${at[0] - b * 0.45} ${at[1] - b * 0.45}l${b * 0.9} ${b * 0.9}`} fill="none" strokeWidth={1.8 * ip} strokeLinecap="round" className="mark" />}
         </g>;

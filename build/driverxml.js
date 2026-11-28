@@ -251,6 +251,7 @@ ${["plan", "offline"].map(st => `        <state id="${st}">\n${icons(st)}\n     
       P.list("Start Floor", ["First floor"]),
       P.list("Light Switching", ["Allowed", "Not allowed"]),
       P.list("Room Off", ["Allowed", "Not allowed"]),
+      P.list("Room Control", ["Allowed", "Not allowed"]),
       P.list("Switching At Start", ["Locked", "Unlocked"]),
       P.list("Theme", ["Driver default", "Dark", "Light"]),
       P.ro("Status", "Looking for the Intelligent Occupancy driver"),

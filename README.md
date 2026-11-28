@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Floorplan page linked to its button, room control by touch (0.3.32)
+
+- The lock was missing because the main driver didn't know the page's Floorplan button (its registering was lost, or the page's requests reached the main driver directly). Now the button sends what it is and may do (KIND, LIGHTS, ROOMOFF, CONTROL, UNLOCKED) with every request it relays, and the page sends VIEW and BTN (?v=); `S.nav_button` uses the button it came through, else the page's button id, else the only Floorplan button. A page it still can't place says so in the column.
+- Tap a room's tick to toggle its automatic control (`POST /api/room/control`; the button's new **Room Control** property, and Touchscreen Control). The rail's title is gone.
+
 ## Touchscreen layout, icon size, Control button rooms (0.3.30)
 
 - The touchscreen views (main driver's button and the Floorplan button): the map on the left, a column on the right with floors, counts, lock, View and theme (a band along the top in portrait). View's settings open in the column itself, under the View button (the counts hide meanwhile), so nothing covers the map. No frosted-glass blur there: the Navigator web view drew it as noise.

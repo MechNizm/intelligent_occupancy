@@ -20,7 +20,7 @@
       replies (IO_API_REPLY { PIECE64 }) go back to the page with SendDataToUI("IO_API_REPLY", { PIECE }).
     - The last page address and rooms are kept in persist, so the button works straight after a reboot.
 ]]
-DRIVER_VERSION = "0.3.31"
+DRIVER_VERSION = "0.3.32"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"
@@ -113,6 +113,7 @@ local function register()
       params.FLOOR = start_floor()
       params.LIGHTS = yes("Light Switching") and "1" or "0"
       params.ROOMOFF = yes("Room Off") and "1" or "0"
+      params.CONTROL = yes("Room Control") and "1" or "0"
       params.UNLOCKED = prop("Switching At Start") == "Unlocked" and "1" or "0"
     end
     C4:SendToDevice(id, "IO_REGISTER_VIEW", params)
@@ -194,6 +195,15 @@ local function relay(cmd, p)
   local fwd = {}
   for k, v in pairs(p or {}) do fwd[k] = v end
   fwd.REPLY_TO = tostring(C4:GetDeviceID())
+  -- what this button is and may do, with every request, so the main driver knows even if registering was lost
+  fwd.KIND = VIEW_KIND
+  if VIEW_KIND == "plan" then
+    fwd.LIGHTS = yes("Light Switching") and "1" or "0"
+    fwd.ROOMOFF = yes("Room Off") and "1" or "0"
+    fwd.CONTROL = yes("Room Control") and "1" or "0"
+    fwd.UNLOCKED = prop("Switching At Start") == "Unlocked" and "1" or "0"
+    fwd.FLOOR = start_floor()
+  end
   C4:SendToDevice(id, cmd, fwd)
   log("relayed %s to %d", cmd, id)
   note_requests(string.format("%d received and passed on to device %d, %d answered%s", S.asked, id, S.answered or 0,
@@ -290,7 +300,7 @@ end
 
 function OnPropertyChanged(strProperty)
   if strProperty == "Main Driver" or strProperty == "Show" or strProperty == "Room Name" or strProperty == "Theme" or strProperty == "Start Floor"
-    or strProperty == "Light Switching" or strProperty == "Room Off" or strProperty == "Switching At Start" then register() end
+    or strProperty == "Light Switching" or strProperty == "Room Off" or strProperty == "Room Control" or strProperty == "Switching At Start" then register() end
   if strProperty == "Show" or strProperty == "Room Name" then S.icon = nil end   -- the new room's state comes with the answer
 end
 

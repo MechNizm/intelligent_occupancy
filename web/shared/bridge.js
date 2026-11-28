@@ -215,7 +215,9 @@ function navigatorTransport() {
   });
   async function ask(method, path, body) {
     const rid = String(Date.now() % 1e9) + Math.floor(Math.random() * 1000);
-    const send = () => command("IO_API", { ID: rid, METHOD: method, PATH: path, BODY: body || "", SIZE: String(size) });
+    // VIEW / BTN: which page this is and the button it belongs to (?view= and ?v= on its address), so the driver
+    // can tell a Floorplan button's page even when the request doesn't come through that button
+    const send = () => command("IO_API", { ID: rid, METHOD: method, PATH: path, BODY: body || "", SIZE: String(size), VIEW: params.get("view") || "", BTN: params.get("v") || "" });
     let text = "", offset = 0;
     const more = () => command("IO_API_PART", { ID: rid, OFFSET: String(offset), SIZE: String(size) });
     let w = waitPiece(rid, 0, send); send();
