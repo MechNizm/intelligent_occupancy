@@ -8,7 +8,8 @@
     floors   = [ { id, name, w, h, image = { on, opacity, x, y, w, h } } ],
     rooms    = [ { id, floor, name, type, color, points = [[x,y],...], manual_only, island_ok,
                    via = <room id: no sensor of its own, watched through that neighbouring room's sensor>,
-                   c4room = <Control4 room device id for its audio and video; 0 = none; null = the room of the same name> } ],
+                   c4room = <Control4 room device id for its audio and video; 0 = none; null = the room of the same name>,
+                   marks = { name = [x,y], av = [x,y], ctl = [x,y] } (each optional: moved by hand; null = all in their default places) } ],
   Rooms whose edges meet (no gap between them) are one open-plan space and are joined with no door; a gap between
   two rooms' edges is a wall, and needs a door, archway or stairs to join them.
     openings = [ { id, type = door|sliding|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
@@ -90,7 +91,16 @@ function F.clean(raw)
           points = pts, manual_only = r.manual_only == true, island_ok = r.island_ok == true,
           via = id_of(r.via) or J.null,
           -- the Control4 room whose audio and video it shows (lib/avrooms.lua): a device id, 0 = none, null = same name
-          c4room = (tonumber(r.c4room) and tonumber(r.c4room) >= 0 and tonumber(r.c4room) < 1e9) and math.floor(tonumber(r.c4room)) or J.null }
+          c4room = (tonumber(r.c4room) and tonumber(r.c4room) >= 0 and tonumber(r.c4room) < 1e9) and math.floor(tonumber(r.c4room)) or J.null,
+          marks = J.null }
+        -- where the room's name, AV icons and control badge are drawn, when moved by hand (metres; missing = the default place)
+        local m = type(r.marks) == "table" and r.marks or {}
+        local marks, any = {}, false
+        for _, k in ipairs({ "name", "av", "ctl" }) do
+          local q = m[k]
+          if type(q) == "table" and tonumber(q[1]) and tonumber(q[2]) then marks[k] = J.array({ num(q[1], -10, 400, 0), num(q[2], -10, 400, 0) }); any = true end
+        end
+        if any then fp.rooms[#fp.rooms].marks = marks end
         rooms[id] = fp.rooms[#fp.rooms]
       end
     end

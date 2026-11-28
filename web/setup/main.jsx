@@ -672,6 +672,10 @@ function Inspector(props) {
           onClick={() => { if (removeCorner(edit, fp, r.id, sel.corner, t => props.say(t))) setSel({ kind: "room", id: r.id }); }}>Remove corner</button>
         {r.points.length <= 3 && <small className="muted">A room needs at least three corners.</small>}
       </div>}
+      <div className="f"><span>Name and icons</span>
+        <div className="row"><span className="muted">{r.marks && Object.values(r.marks).some(Boolean) ? "Moved by hand" : "In their usual places"}</span>
+          {r.marks && Object.values(r.marks).some(Boolean) && <button type="button" className="btn small" onClick={() => set("marks", null)}>Put back</button>}</div>
+        <small className="muted">While the room is selected, drag its name, its TV and speaker, or its control badge (the dashed outlines) to move them where they overlap something.</small></div>
       <p className="hint">Drag the room to move it with its lights and sensors. Drag a corner to reshape it, or drag a small dot between corners to add one. To remove a corner, double-click it, or click it and press Delete.</p>
       <div className="row"><button type="button" className="btn small" onClick={() => props.setTool({ split: r.id })}>Split room…</button>
         <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete room</button></div>

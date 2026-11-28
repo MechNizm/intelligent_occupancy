@@ -79,4 +79,14 @@ local g = FP.groups(fp)
 T.eq(#g, 1, "one group with the stairs")
 T.eq(#g[1], 4, "all four rooms")
 
+-- a room's name, AV icons and control badge moved by hand are kept; bad ones dropped
+do
+  local raw = X.plan()
+  raw.rooms[1].marks = { name = { 1.5, 6.2 }, av = { "x", 2 }, ctl = { 2.6, 0.4 }, other = { 1, 1 } }
+  local m = FP.clean(raw).rooms[1].marks
+  T.eq(m.name[1], 1.5, "name position kept"); T.eq(m.ctl[2], 0.4, "control badge kept")
+  T.eq(m.av, nil, "an unreadable one dropped"); T.eq(m.other, nil, "unknown ones dropped")
+  T.eq(FP.clean(X.plan()).rooms[2].marks, J.null, "none moved: null")
+end
+
 return T.n

@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Room names and icons can be moved (0.3.21)
+
+- Select a room on the Setup tab's Floorplan: its name, its TV and speaker, and its control badge get dashed outlines and can be dragged. Saved in the floorplan as `room.marks = { name, av, ctl }` (metres; each missing = its usual place). They move with the room; **Put back** on the room's panel clears them. Shown in the same places on touchscreens.
+
 ## Sensors and lights stop at walls (0.3.20)
 
 - Rooms whose edges touch are one open-plan space (the same rule as the open-plan joins). A motion sensor's rooms (`coveredRooms`) are worked out only within the space it is in: its room (or, on a wall line, the room it faces, `sensorPoint`) and the rooms open plan to it, carried on room to room. A wall gap stops it; doors count as walls.

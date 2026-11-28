@@ -198,6 +198,8 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       return;
     }
     if (target.kind === "radius" || target.kind === "dir") { begin(); drag.current = { kind: target.kind, key: target.key }; return; }
+    // a selected room's name, AV icons or control badge, moved by hand where they overlap something
+    if (target.kind === "mark") { begin(); drag.current = { kind: "mark", room: target.room, which: target.which, at0: target.at, start: pt }; return; }
     setSel({ kind: target.kind, id: target.id });
     begin();
     drag.current = { kind: "move", what: target.kind, id: target.id, start: pt, moved: false, orig: JSON.parse(JSON.stringify(fp)) };
@@ -218,6 +220,11 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     if (d.kind === "vertex") { preview(p => { p.rooms.find(x => x.id === d.room).points[d.i] = [sn(pt[0]), sn(pt[1])]; }); return; }
     if (d.kind === "radius") { preview(p => { const s = p.devices.find(x => devKey(x) === d.key); s.radius = round(clamp(Math.hypot(pt[0] - s.x, pt[1] - s.y), 0.5, 30)); settleDevice(p, s); }); return; }
     if (d.kind === "dir") { preview(p => { const s = p.devices.find(x => devKey(x) === d.key); s.dir = Math.round(((Math.atan2(pt[1] - s.y, pt[0] - s.x) * 180) / Math.PI + 360) % 360); settleDevice(p, s); }); return; }
+    if (d.kind === "mark") {
+      const dx = pt[0] - d.start[0], dy = pt[1] - d.start[1];
+      preview(p => { const r = p.rooms.find(x => x.id === d.room); r.marks = { ...(r.marks || {}), [d.which]: [round(d.at0[0] + dx), round(d.at0[1] + dy)] }; });
+      return;
+    }
     if (d.kind === "move") {
       let dx = pt[0] - d.start[0], dy = pt[1] - d.start[1];
       if (!d.moved && Math.hypot(dx, dy) < 4 * px) return;
@@ -228,6 +235,8 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         if (d.what === "room") {
           const r = p.rooms.find(x => x.id === d.id), r0 = o.rooms.find(x => x.id === d.id);
           r.points = r0.points.map(([x, y]) => [round(x + dx), round(y + dy)]);
+          // its name and icons, where they were moved by hand, go with it
+          if (r0.marks) { r.marks = {}; for (const k of Object.keys(r0.marks)) if (r0.marks[k]) r.marks[k] = [round(r0.marks[k][0] + dx), round(r0.marks[k][1] + dy)]; }
           // lights and sensors inside it move with it
           const inside = o.devices.filter(x => x.floor === r0.floor && inPolygon([x.x, x.y], r0.points)).map(devKey);
           for (const x of p.devices) if (inside.includes(devKey(x))) { const x0 = o.devices.find(y => devKey(y) === devKey(x)); x.x = round(x0.x + dx); x.y = round(x0.y + dy); }
@@ -269,7 +278,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       }
       return;
     }
-    if (["vertex", "radius", "dir", "move"].includes(d.kind)) end();
+    if (["vertex", "radius", "dir", "move", "mark"].includes(d.kind)) end();
   }
   function dbl(e) { if (tool === "poly" && draft && draft.pts.length >= 3) { const pts = draft.pts; setDraft(null); addRoom(pts); setTool("select"); } }
   useEffect(() => {
@@ -324,13 +333,25 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
         const corner = [Math.min(...xs) + 6 * px, Math.min(...ys) + 6 * px + fs];
         const topLeft = inPolygon(corner, r.points) && Math.max(...xs) - Math.min(...xs) > 50 * px;
-        const c = topLeft ? corner : centroid(r.points);
         const selected = isSel("room", r.id);
+        const own = r.marks && r.marks.name;   // moved by hand: centred on that point
+        const c = own ? r.marks.name : topLeft ? corner : centroid(r.points);
+        const anchor = own ? "middle" : topLeft ? "start" : "middle", base = own ? "middle" : topLeft ? "auto" : "middle";
+        const nameAt = own ? r.marks.name : topLeft ? [corner[0] + (r.name.length * fs * 0.31), corner[1] - fs * 0.38] : c;   // its middle, for dragging
+        const dragName = selected && tool === "select" && show.names !== false;
         return <g key={r.id} className={"room" + (selected ? " sel" : "")}>
           <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={r.color} fillOpacity={selected ? 0.3 : 0.18} stroke={r.color}
             strokeWidth={(selected ? 3 : 2) * px} strokeLinejoin="round" onPointerDown={e => { e.stopPropagation(); down(e, { kind: "room", id: r.id }); }} />
-          {show.names !== false && <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className="room-label" strokeWidth={3 * px} textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>{r.name}</text>}
-          {show.names !== false && r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={topLeft ? "start" : "middle"} dominantBaseline={topLeft ? "auto" : "middle"}>manual only</text>}
+          {dragName && (() => {
+            // a box round the name to grab it by (the letters alone are hard to hit)
+            const w = r.name.length * fs * 0.62 + 10 * px, h = fs * 1.5;
+            const x0 = anchor === "start" ? c[0] - 5 * px : c[0] - w / 2, y0 = base === "auto" ? c[1] - fs * 1.15 : c[1] - h / 2;
+            return <rect x={x0} y={y0} width={w} height={h} rx={4 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
+              style={{ cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "name", at: nameAt }); }}><title>Drag to move the name</title></rect>;
+          })()}
+          {show.names !== false && <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className={"room-label" + (dragName ? " movable" : "")} strokeWidth={3 * px} textAnchor={anchor} dominantBaseline={base}
+            style={{ pointerEvents: "none" }}>{r.name}</text>}
+          {show.names !== false && r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={anchor} dominantBaseline={base} style={{ pointerEvents: "none" }}>manual only</text>}
         </g>;
       })}
 
@@ -342,12 +363,16 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
         let at = [Math.max(...xs) - 14 * px, Math.min(...ys) + 14 * px];
         if (!inPolygon(at, r.points)) { const m = centroid(r.points); at = [m[0], m[1] - 26 * px]; }
+        if (r.marks && r.marks.ctl) at = r.marks.ctl;   // moved by hand
+        const movable = isSel("room", r.id) && tool === "select";
         const k = c.on ? "on" : c.why === "home" ? "home" : "off";
         const label = `${r.name}: automatic control ${c.on ? "active" : c.why === "home" ? "held off (the whole home is off)" : "disabled"}`;
         const b = 8 * px;
         return <g key={"ctl" + r.id} className={"ctl-badge " + k} style={{ pointerEvents: "none" }}>
           <title>{label}</title>
           {!c.on && <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={`url(#${k === "home" ? "ctl-hatch-home" : "ctl-hatch"})`} />}
+          {movable && <circle cx={at[0]} cy={at[1]} r={b + 5 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`} style={{ pointerEvents: "all", cursor: "move" }}
+            onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "ctl", at }); }}><title>Drag to move the control badge</title></circle>}
           <circle cx={at[0]} cy={at[1]} r={b} strokeWidth={1.5 * px} />
           {c.on ? <path d={`M${at[0] - b * 0.45} ${at[1] + b * 0.05}l${b * 0.32} ${b * 0.32}l${b * 0.6} ${-b * 0.66}`} fill="none" strokeWidth={1.8 * px} strokeLinecap="round" strokeLinejoin="round" className="mark" />
             : <path d={`M${at[0] - b * 0.45} ${at[1] - b * 0.45}l${b * 0.9} ${b * 0.9}`} fill="none" strokeWidth={1.8 * px} strokeLinecap="round" className="mark" />}
@@ -366,10 +391,14 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
         let at = [Math.max(...xs) - 22 * px, Math.max(...ys) - 20 * px];
         if (!inPolygon(at, r.points) || !inPolygon([at[0] - gap * (tv && sp ? 1 : 0) - s, at[1]], r.points)) { const c = centroid(r.points); at = [c[0] + (tv && sp ? gap / 2 : 0), c[1] + 26 * px]; }
+        if (r.marks && r.marks.av) at = r.marks.av;   // moved by hand (where the speaker, the rightmost icon, sits)
+        const movable = isSel("room", r.id) && tool === "select";
         const label = `${r.name}: audio and video ${a.on ? "on" : a.known ? "off" : "not known yet"}`;
         const tvAt = [at[0] - (sp ? gap : 0), at[1]];
         return <g key={"av" + r.id} className={"av" + (a.on ? " on" : "")} style={{ pointerEvents: "none" }}>
           <title>{label}</title>
+          {movable && <rect x={tvAt[0] - s - 5 * px} y={at[1] - s - 5 * px} width={at[0] - tvAt[0] + 2 * s + 10 * px} height={2 * s + 10 * px} rx={6 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
+            style={{ pointerEvents: "all", cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "av", at }); }}><title>Drag to move the TV and speaker</title></rect>}
           {tv && <g className={"av-icon" + (a.tv ? " lit" : "")} strokeWidth={1.4 * px}>
             {a.tv && <circle cx={tvAt[0]} cy={tvAt[1]} r={s * 1.6} className="av-glow" />}
             <rect x={tvAt[0] - s} y={tvAt[1] - s * 0.75} width={2 * s} height={s * 1.3} rx={1.5 * px} />

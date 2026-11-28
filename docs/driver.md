@@ -82,6 +82,10 @@ Each room on the plan can show what its Control4 room's audio and video are doin
 
 The driver only watches the rooms; it never turns anything on or off.
 
+## Moving a room's name and icons
+
+Each room's name, its TV and speaker, and its control badge have a usual place (the name top left, the icons in the corners). Where one of them overlaps a light, a sensor or another room's name, select the room on the Floorplan: dashed outlines appear round them, and you can drag each one where you want it. Save the plan to keep it. They move with the room when you drag the room, they're shown in the same places on touchscreens, and **Put back** (Name and icons, on the room's panel) returns them to their usual places.
+
 ## What sensors see and lights reach
 
 Rooms drawn so their edges touch are one open-plan space; a gap between rooms is a wall. A motion sensor sees only within its own space: its room and the rooms open plan to it, not through a wall or a door. So the rooms it covers (worked out from its range) stop at the walls, and on the plan its range is drawn only inside that space. A light's glow is drawn the same way (plus any rooms it's marked as lighting). If a sensor really sees further, through a doorway that's always open, tick the rooms by hand on its panel.

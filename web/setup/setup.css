@@ -254,3 +254,7 @@ main > .top{position:relative;z-index:7}
 td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 .days{flex-wrap:nowrap}
 .days button{min-width:34px;padding:0 4px}
+/* a selected room's name and icons can be dragged: a dashed outline shows which */
+.mark-handle{fill:var(--accent);fill-opacity:.08;stroke:var(--accent);stroke-opacity:.8}
+.room-label.movable{text-decoration:underline dotted;fill:var(--accent)}
+.room-label.movable{text-decoration:none}
