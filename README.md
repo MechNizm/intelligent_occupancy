@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Doors in mid grey (0.3.27)
+
+- Doors, sliding doors, archways and stairs are drawn in a mid grey (`--door`) in light and dark mode (blue while selected).
+
 ## AV icons as tiles (0.3.26)
 
 - Each TV and speaker is a dark rounded tile with a light grey line icon, a little larger than before. On: in dark mode a purple edge, glow and icon; in light mode a solid purple tile with a white icon.

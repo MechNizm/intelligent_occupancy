@@ -53,8 +53,10 @@ button.pill{cursor:pointer}
 .opening{cursor:move}
 .opening .gap{fill:var(--planbg)}
 .opening .hit{fill:transparent;stroke:none}
-.opening .jambs line,.opening .leaf,.opening .swing,.opening .treads line,.opening .treads path{stroke:var(--fg)}
-.opening .treads rect{fill:var(--planbg);stroke:var(--fg)}
+/* doors, sliding doors, archways and stairs: a mid grey in both light and dark mode */
+:root{--door:#8a929a}
+.opening .jambs line,.opening .leaf,.opening .swing,.opening .treads line,.opening .treads path{stroke:var(--door)}
+.opening .treads rect{fill:var(--planbg);stroke:var(--door)}
 .opening .swing{stroke-opacity:.85}
 .opening.sel .jambs line,.opening.sel .leaf,.opening.sel .swing,.opening.sel .treads line,.opening.sel .treads rect,.opening.sel .treads path{stroke:var(--accent)}
 .opening.sel .hit{fill:color-mix(in srgb,var(--accent) 7%,transparent)}
@@ -210,8 +212,8 @@ main > .top{position:relative;z-index:7}
 .contact-link{stroke:var(--warn);stroke-opacity:.8;pointer-events:none}
 .state.contact{border-radius:3px;border-color:var(--warn)}
 .state.contact.on{background:var(--warn);box-shadow:0 0 8px var(--warn)}
-.opening .slide .panel{fill:var(--planbg);stroke:var(--fg)}
-.opening .slide .panel.moving{fill:color-mix(in srgb,var(--fg) 18%,var(--planbg))}
+.opening .slide .panel{fill:var(--planbg);stroke:var(--door)}
+.opening .slide .panel.moving{fill:color-mix(in srgb,var(--door) 25%,var(--planbg))}
 .opening.sel .slide .panel{stroke:var(--accent)}
 /* room audio and video: dim outlines while off, filled and glowing while on */
 .state.av{border-radius:3px;border-color:var(--av)}
