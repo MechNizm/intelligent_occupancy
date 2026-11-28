@@ -378,7 +378,7 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
       </div>}
       {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => setUnlocked(u => !u)}
         title={unlocked ? "Tapping a light switches it, a room's TV or speaker turns the room off, and a room's tick turns its automatic control on or off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
-        <LockIcon open={unlocked} />{unlocked ? "Switching on" : "Locked"}</button>}
+        <LockIcon open={unlocked} />{unlocked ? "Control on" : "Locked"}</button>}
       {PLAN && view && view.kind !== "plan" && <p className="rail-note">View only: this page isn't linked to its Floorplan button yet. Check the button's Main Driver and Status in Composer.</p>}
       {PLAN && <button type="button" className="btn small" aria-pressed={panel} aria-expanded={panel} onClick={() => setPanel(x => !x)}>View</button>}
       {PLAN && panel && <div className="view-panel inrail" role="group" aria-label="What the plan shows">

@@ -57,7 +57,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 ## Floorplan button: the locked plan, lights and room AV by touch (0.3.22)
 
 - New companion driver **Intelligent Occupancy Floorplan** (`dist/intelligent_occupancy_floorplan.c4z`): the same button driver.lua as the Control button, built with `VIEW_KIND = "plan"`. Its web view is `setup.html?view=plan&v=<button>`: the plan, nothing editable.
-- The page: show / hide names, doors, lights, sensors, AV and control; the floor's background picture on or off and its opacity (kept in the main driver per button: `settings.ui.views`, `/api/view`, `/api/view/prefs`); light / dark; a lock (Locked / Switching on).
+- The page: show / hide names, doors, lights, sensors, AV and control; the floor's background picture on or off and its opacity (kept in the main driver per button: `settings.ui.views`, `/api/view`, `/api/view/prefs`); light / dark; a lock (Locked / Control on).
 - Unlocked, a tap on a light sends it ON or OFF (`POST /api/light`); a tap on a lit TV or speaker asks to confirm, then sends ROOM_OFF to the linked Control4 room (`POST /api/room/off`). The main driver only does either for a request that came through a Floorplan button (REPLY_TO) whose Light Switching / Room Off property allows it; its own button and Control buttons can't.
 
 ## Room names and icons can be moved (0.3.21)

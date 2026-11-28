@@ -16,7 +16,7 @@ A button for touchscreens and the Control4 app that opens the Intelligent Occupa
 ## On the page
 
 - The plan takes the screen; **floors**, the lights and AV counts, the lock, **View** and light / dark are in a column on the right (in portrait, a band along the top).
-- **Locked / Switching on**: tap to lock or unlock switching. Locked, a tap on a light or a room only says what it is.
+- **Locked / Control on**: tap to lock or unlock switching. Locked, a tap on a light or a room only says what it is.
 - Unlocked, **tap a light** to turn it on or off (on goes to the light's usual on level).
 - **Tap a room's tick** (its automatic control badge) to turn its automatic control off, or on again (the main driver's Touchscreen Control property can switch this off for every touchscreen).
 - **Tap a room's TV or speaker** while it's lit (its audio or video is on): you're asked to confirm, then the room is turned off, as Room Off does on a touchscreen.
