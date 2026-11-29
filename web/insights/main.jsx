@@ -219,7 +219,8 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
             <td>{links.length ? links.map(x => <div key={x.light} className={"link" + (x.linked ? " on" : "")}>
               <span>{x.name}</span> <span className="num muted">{pct(x.p)} of {n1(x.n)}{x.level ? ` · ${x.level}%` : ""}</span>{x.linked && <span className="chip ok">linked</span>}</div>)
               : <span className="muted">Nothing yet</span>}</td>
-            <td className="num">{t.s ? <span className={t.learned ? "" : "muted"} title={t.learned ? "Learned from how long people sit still here" : "Not learned yet: the default"}>{dur(t.s)}{t.learned ? "" : " (default)"}</span> : "–"}</td>
+            <td className="num">{t.s ? <span className={t.learned || r.dwell ? "" : "muted"} title={r.dwell ? "Its dwell time, set on the Setup tab" : t.learned ? "Learned from how long people sit still here" : "Not learned yet: the default"}>{r.dwell && r.dwell * 60 > t.s ? `${dur(r.dwell * 60)} (dwell)` : `${dur(t.s)}${t.learned ? "" : " (default)"}`}</span> : "–"}
+              {r.until_exit != null && <div className="small-note muted" style={{ fontFamily: "inherit" }}>once they've left (up to {dur(r.until_exit * 60)}){r.waiting && <span className="chip ok">waiting for them to leave</span>}</div>}</td>
             <td><button type="button" className="btn small" onClick={() => forget(r)}>Forget…</button></td>
           </tr>;
         })}</tbody>

@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.36"
+DRIVER_VERSION = "0.3.37"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -445,9 +445,14 @@ local function held_info(id)
   return { s = h or J.null, n = math.floor((n or 0) + 0.5), need = MD.HOLD_SAMPLES }
 end
 
+-- a room's dwell time (s), set on its Setup panel: it stays occupied at least this long
+local function dwell_of(room)
+  for _, r in ipairs(S.fp and S.fp.rooms or {}) do if r.id == room then return (tonumber(r.dwell) or 0) * 60 end end
+  return 0
+end
 local function vacancy_timer(room, t)
   local ls = S.settings.learn
-  return (MD.timer(L.model, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300))
+  return math.max(dwell_of(room), (MD.timer(L.model, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300)))
 end
 
 -- Shadow mode: what the driver would do (lib/shadow.lua), scored into the model's shadow stats
@@ -863,8 +868,11 @@ local function insights()
       local rv = b and b.rooms[r.id]
       if rv then timers[key].visits = rv.visits end
     end
+    local tv = L.tracker and L.tracker.visit[r.id]
     rooms[#rooms + 1] = { id = r.id, name = r.name, floor = r.floor, visits = p.visits, share = p.share, timers = timers, links = links,
-      occupied = L.tracker and L.tracker.occupied[r.id] == true }
+      occupied = L.tracker and L.tracker.occupied[r.id] == true, dwell = r.dwell or J.null,
+      until_exit = (L.tracker and L.tracker.until_exit[r.id]) and r.exit_max or J.null,
+      waiting = (L.tracker and L.tracker.until_exit[r.id] and L.tracker.occupied[r.id] and tv and not tv.exited) and true or false }
   end
   local routes = J.array({})
   for _, key in ipairs(B.all(edges)) do

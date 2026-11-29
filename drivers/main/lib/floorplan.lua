@@ -8,6 +8,7 @@
     floors   = [ { id, name, w, h, image = { on, opacity, x, y, w, h } } ],
     rooms    = [ { id, floor, name, type, color, points = [[x,y],...], manual_only, island_ok,
                    via = <room id: no sensor of its own, watched through that neighbouring room's sensor>,
+                   dwell = <minutes it stays occupied at least, or null>, until_exit, exit_max = <minutes>,
                    c4room = <Control4 room device id for its audio and video; 0 = none; null = the room of the same name>,
                    marks = { name = [x,y], av = [x,y], ctl = [x,y] } (each optional: moved by hand; null = all in their default places) } ],
   Rooms whose edges meet (no gap between them) are one open-plan space and are joined with no door; a gap between
@@ -91,6 +92,11 @@ function F.clean(raw)
           type = F.ROOM_TYPES[r.type] and r.type or "other", color = color:match("^#%x%x%x%x%x%x$") and color or "#6c8ebf",
           points = pts, manual_only = r.manual_only == true, island_ok = r.island_ok == true,
           via = id_of(r.via) or J.null,
+          -- sitting still: stays occupied at least dwell minutes (null = learned); until_exit: until someone is seen
+          -- walking out, for at most exit_max minutes (lib/tracker.lua)
+          dwell = (tonumber(r.dwell) and tonumber(r.dwell) >= 1 and tonumber(r.dwell) <= 240) and math.floor(tonumber(r.dwell) + 0.5) or J.null,
+          until_exit = r.until_exit == true,
+          exit_max = (tonumber(r.exit_max) and tonumber(r.exit_max) >= 15 and tonumber(r.exit_max) <= 720) and math.floor(tonumber(r.exit_max) + 0.5) or 240,
           -- the Control4 room whose audio and video it shows (lib/avrooms.lua): a device id, 0 = none, null = same name
           c4room = (tonumber(r.c4room) and tonumber(r.c4room) >= 0 and tonumber(r.c4room) < 1e9) and math.floor(tonumber(r.c4room)) or J.null,
           marks = J.null }

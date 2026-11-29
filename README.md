@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Sitting still: dwell time, and occupied until they leave (0.3.37)
+
+- Room **Dwell time** (Setup, room panel; `room.dwell` minutes, null = learned): the room stays occupied at least that long after its last motion (`TR.tick`, and the driver's vacancy timer for Shadow).
+- Room **Stays occupied until they leave** (`room.until_exit`, up to `room.exit_max` minutes, 240 by default): a room with its own sensor stays occupied until someone is seen walking out: motion next door within 30 s of motion in it (or while a sensor in it that started within 30 s still shows motion), not in the first 15 s of the visit, or its door's contact opening. Then it empties on its usual timer; motion in it over 10 s after that waits again. A room watched through its neighbour (no sensor) is unchanged.
+- Insights, Rooms: "once they've left (up to 4 h)" and **waiting for them to leave**.
+
 ## Motion sensors' hold times (0.3.36)
 
 - Each motion sensor's **hold time** (how long it keeps showing motion after it last saw someone) is learned from how long its motions last: a low percentile (10%), over about the last 50 motions, once about 26 have been seen (`MD.hold_add` / `MD.hold`, kept in `model.devices[id].held`). A battery sensor learns 30 s or more; a wired lighting or security sensor 1 to 5 s.

@@ -102,6 +102,11 @@ When you first open the Setup tab after updating to 0.3.20, sensors whose rooms 
 
 A room with lights but no motion sensor of its own (a toilet or laundry off the hall) can be **Watched through** the room next door, on the room's panel. When that room's sensor sees someone and, within 90 seconds, a person turns on a light in this room, they're in here; it stays occupied until the room next door sees them again (or its lights are turned off, or an hour passes). Such a room is no longer a problem in the checks.
 
+**Rooms where people sit still** (a study or a studio), on the room's panel:
+
+- **Dwell time**: the shortest time the room stays occupied after its last motion, instead of the learned time when that's shorter.
+- **Stays occupied until they leave**: once someone is in, the room stays occupied however still they sit, until they're seen walking out: motion in a room next door within 30 seconds of motion in here (or while its sensor still shows it), or its door opening. Motion next door while the room has been still is someone else, so they're still in there. Once they've walked out, the room empties on its usual time (or its dwell time). Motion in here more than 10 seconds after that means someone is still in, and it waits again. **But no longer than** (4 hours by default) covers a way out that the sensor missed. It works best for a room whose only way out is through one room (the panel says so). The Insights tab's Rooms page shows it, and "waiting for them to leave" while it is.
+
 ## Checks before Record
 
 - Every room with a light has a motion sensor covering it, a contact sensor on its door or in it, is **Watched through** a neighbouring room that has one, or is marked **Manual only**.

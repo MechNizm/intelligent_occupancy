@@ -13,7 +13,11 @@
     sink.sensor(sensor, room, agree, t)     a motion start, whether another sensor in that room saw motion in the
                                             last 20 s (for a new sensor's learning)
     sink.hold(sensor, seconds, t)           a motion sensor cleared after showing motion this long (its hold time)
-  timer(room, t) gives how long a room may stay still before it counts as empty.
+  timer(room, t) gives how long a room may stay still before it counts as empty. A room's dwell (seconds, from the
+  floorplan's room.dwell in minutes) makes that at least so long. A room that stays occupied until they leave
+  (room.until_exit, up to room.exit_max minutes) only empties on its timer once someone has been seen walking out:
+  motion next door within MOVE_WINDOW of motion in it, or its door opening. Motion next door while it has been
+  still is someone else; they're still sitting in there.
   hold(sensor) gives a motion sensor's learned hold time in seconds (nil: not known yet); a sensor's own hold in the
   floorplan wins. A sensor's clear then counts as motion that long before: a battery sensor that holds for 45 s
   clears 45 s after it last saw anyone, a wired sensor within a second or two.
@@ -23,6 +27,8 @@ local T = {}
 T.MOVE_WINDOW = 30     -- s: motion in the next room this soon after the last motion here is a move
 T.LIGHT_WINDOW = 60    -- s: a light turned on this soon after motion in its room was turned on for that visit
 T.AGREE_WINDOW = 20
+T.EXIT_MAX = 240 * 60  -- s: a room that stays occupied until they leave does so at most this long by default
+T.EXIT_SETTLE = 10     -- s: motion in it this soon after they walked out is them on the way out, not back in
 T.BUSY_MAX = 600       -- s: a sensor still showing motion counts as someone just there, for at most this long
 
 --- fp: the floorplan (lib/floorplan.lua). levels: { [light id] = level } where the lights are now.
@@ -32,9 +38,11 @@ function T.new(fp, sink, timer, levels, hold)
     occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {} }
   -- rooms joined by openings or open plan (lib/floorplan.lua)
   tr.adj = require("lib.floorplan").graph(fp)
-  tr.via = {}
+  tr.via, tr.dwell, tr.until_exit = {}, {}, {}
   for _, r in ipairs(fp.rooms) do
     tr.names[r.id] = r.name
+    if tonumber(r.dwell) and tonumber(r.dwell) > 0 then tr.dwell[r.id] = tonumber(r.dwell) * 60 end
+    if r.until_exit == true then tr.until_exit[r.id] = (tonumber(r.exit_max) or T.EXIT_MAX / 60) * 60 end
     if r.via and r.via ~= "" and type(r.via) == "string" and tr.adj[r.id] and tr.adj[r.id][r.via] then tr.via[r.id] = r.via end
   end
   local doors = {}
@@ -69,6 +77,7 @@ function T.new(fp, sink, timer, levels, hold)
   local seen = {}
   for _, cs in pairs(tr.covers) do for _, r in ipairs(cs) do seen[r] = true end end
   for r in pairs(tr.via) do if seen[r] then tr.via[r] = nil end end
+  for r in pairs(tr.until_exit) do if not seen[r] then tr.until_exit[r] = nil end end   -- (no sensor: watched through)
   -- a room with no sensor of its own behind a door reed is watched through that door: it stays occupied until
   -- they come out (the door again, or motion next door), as a watched-through room does
   for _, rs in pairs(tr.door_of) do
@@ -121,8 +130,29 @@ local function busy(tr, room, t)
   return false
 end
 
+-- was there motion in room just now (within MOVE_WINDOW, or a sensor there started showing it that recently)?
+local function just_here(tr, room, t)
+  local last = math.max(tr.last[room] or 0, tr.cleared[room] or 0)
+  if last > 0 and t - last <= T.MOVE_WINDOW then return true end
+  for s in pairs(tr.active) do if tr.chosen[s] == room and tr.started[s] and t - tr.started[s] <= T.MOVE_WINDOW then return true end end
+  return false
+end
+
+-- rooms that stay occupied until they leave: someone was seen at their way out (motion in room next door, or
+-- their door opening)
+local function exits(tr, room, t)
+  for r in pairs(tr.until_exit) do
+    local v = tr.visit[r]
+    if r ~= room and tr.occupied[r] and v and not v.exited and t - v.t0 > T.VIA_SETTLE
+      and tr.adj[r] and tr.adj[r][room] and just_here(tr, r, t) then v.exited = t end
+  end
+end
+
 -- someone is in room (motion just started there)
 local function here(tr, room, t)
+  exits(tr, room, t)
+  local v0 = tr.visit[room]
+  if v0 and v0.exited and t - v0.exited > T.EXIT_SETTLE then v0.exited = nil end   -- someone is still in there
   -- in a room watched through this one (or next to it)? Motion here means they've come out of it
   for r, via in pairs(tr.via) do
     if tr.occupied[r] and tr.visit[r] and t - tr.visit[r].t0 > T.VIA_SETTLE and (via == room or (tr.adj[r] and tr.adj[r][room])) then
@@ -242,6 +272,10 @@ function T.contact(tr, t, id, open)
   if not rs then T.motion(tr, t, id, open) return end
   if not open then return end
   local a, b = rs[1], rs[2]
+  for _, r in ipairs({ a, b }) do
+    local v = tr.visit[r]
+    if tr.until_exit[r] and tr.occupied[r] and v and not v.exited and t - v.t0 > T.VIA_SETTLE then v.exited = t end
+  end
   local to
   if tr.cur == a then to = b elseif tr.cur == b then to = a
   elseif tr.occupied[a] and not tr.occupied[b] then to = b
@@ -273,7 +307,9 @@ end
 function T.tick(tr, t)
   for room, occ in pairs(tr.occupied) do
     -- a watched-through room has no sensor to keep it occupied: it stays until they come out (or VIA_MAX)
-    local limit = tr.via[room] and T.VIA_MAX or tr.timer(room, t)
+    local limit = tr.via[room] and T.VIA_MAX or math.max(tr.timer(room, t), tr.dwell[room] or 0)
+    local v = tr.visit[room]
+    if tr.until_exit[room] and v and not v.exited then limit = math.max(limit, tr.until_exit[room]) end
     if occ and not busy(tr, room) and tr.last[room] and t - tr.last[room] > limit then leave(tr, room, t) end
   end
 end

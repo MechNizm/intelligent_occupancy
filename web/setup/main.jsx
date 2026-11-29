@@ -623,6 +623,8 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
   </div>;
 }
 
+// minutes as "45 min" or "2 h" / "1 h 30 min"
+function mins(v) { return v < 60 ? `${v} min` : v % 60 ? `${Math.floor(v / 60)} h ${v % 60} min` : `${v / 60} h`; }
 // the Learned choice of a motion sensor's hold time: what it has learned so far
 function holdLearned(h) {
   if (!h) return "Learned";
@@ -810,6 +812,19 @@ function Inspector(props) {
         <dt>Openings</dt><dd>{[...doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }),
           ...openNext.map(x => `Open plan to ${x.name}`)].join(", ") || "None"}</dd>
       </dl>
+      {sensors.length > 0 && !r.manual_only && <>
+        <Field label="Dwell time" hint="The shortest time this room stays occupied after its last motion, for a room where people sit still (a study, a studio). Learned: as long as people are seen to stay still here.">
+          <select value={r.dwell == null ? "" : String(r.dwell)} onChange={e => set("dwell", e.target.value === "" ? null : Number(e.target.value))}>
+            <option value="">Learned</option>
+            {[...new Set([2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, ...(r.dwell == null ? [] : [r.dwell])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{mins(v)}</option>)}
+          </select></Field>
+        <Check label="Stays occupied until they leave" checked={r.until_exit === true} onChange={v => set("until_exit", v)}
+          hint={`${neighbours.length === 1 ? `Its only way out is to ${neighbours[0].name}. ` : neighbours.length ? `It has ${neighbours.length} ways out (${neighbours.map(x => x.name).join(", ")}). ` : ""}Once someone is in, the room stays occupied however still they sit, until they're seen walking out: motion in a room next door just after motion in here, or its door opening. Motion next door while this room has been still is someone else. After they walk out it empties on its usual time.`} />
+        {r.until_exit === true && <Field label="But no longer than" hint="In case they left without being seen (the sensor in here missed them on the way out).">
+          <select value={String(r.exit_max || 240)} onChange={e => set("exit_max", Number(e.target.value))}>
+            {[...new Set([30, 60, 120, 180, 240, 360, 480, 720, r.exit_max || 240])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{mins(v)}</option>)}
+          </select></Field>}
+      </>}
       {!sensors.length && !r.manual_only && <div className="f"><span>Watched through</span>
         <select value={r.via || ""} onChange={e => set("via", e.target.value || null)} className={lights.length && !r.via ? "bad" : ""}>
           <option value="">No neighbouring room</option>
