@@ -10,7 +10,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.35"
+DRIVER_VERSION = "0.3.36"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -33,7 +33,7 @@ S = S or {}
 local floor = math.floor
 local function now() return IO.now() end
 local function log(lvl, ...) IO.log(lvl, ...) end
-local function stamp(t) return os.date("%Y-%m-%d %H:%M", t) end
+local function stamp(t) return os.date("%Y-%m-%d %H:%M", math.floor(tonumber(t) or 0)) end
 
 --------------------------------------------------------------------------------
 -- Settings (settings.json + persist "settings"; CLAUDE.md 5)
@@ -439,6 +439,12 @@ local function publish_occupancy()
   if L.tracker.cur then IO.set_var("LAST_ROOM", room_name(L.tracker.cur)) end
 end
 
+-- a motion sensor's learned hold time: { s = seconds or null, n = motions it's from, need = motions needed }
+local function held_info(id)
+  local h, n = MD.hold(L.model, id)
+  return { s = h or J.null, n = math.floor((n or 0) + 0.5), need = MD.HOLD_SAMPLES }
+end
+
 local function vacancy_timer(room, t)
   local ls = S.settings.learn
   return (MD.timer(L.model, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300))
@@ -479,6 +485,12 @@ local function sink_for(m, w_of, live)
     sensor = function(sensor, room, agree, t)
       if MD.sensor(m, sensor, agree, t) and live then fire("Device Ready"); log(3, "%s is ready", device_name(sensor)) end
     end,
+    hold = function(sensor, sec, t)
+      local before = live and MD.hold(m, sensor)
+      MD.hold_add(m, sensor, sec, t)
+      local after = live and MD.hold(m, sensor)
+      if live and after and after ~= before then log(4, "%s: hold time %d s (learned)", device_name(sensor), after) end
+    end,
     occupied = live and function(room, on, t)
       if on and sh() then SH.enter(L.shadow, stats(), m, shadow_ctx(), room, t) end
       local e = L.room_events and L.room_events[room]
@@ -502,7 +514,8 @@ end
 
 -- a new tracker for the current floorplan (the model is kept)
 local function build_tracker()
-  L.tracker = TR.new(S.fp, sink_for(L.model, function() return 1 end, true), vacancy_timer, levels_now())
+  L.tracker = TR.new(S.fp, sink_for(L.model, function() return 1 end, true), vacancy_timer, levels_now(),
+    function(sensor) return (MD.hold(L.model, sensor)) end)
   for _, d in ipairs(S.fp.devices) do MD.device(L.model, d.id, d.kind, now()) end
 end
 
@@ -611,6 +624,22 @@ local function set_mode(mode, why)
   return true
 end
 
+-- sensors' hold times are about the hardware, not the household: keep the ones learned from more motions than the
+-- new model has (a log shorter than the learning, or Forget all learning)
+local function keep_holds(from, to)
+  for k, d in pairs(from and from.devices or {}) do
+    if d.held then
+      local _, n_old = MD.hold(from, k)
+      local _, n_new = MD.hold(to, k)
+      if n_old > n_new then
+        local x = MD.device(to, k, d.kind, d.since)
+        x.held = {}
+        for b, v in pairs(d.held) do x.held[b] = v end
+      end
+    end
+  end
+end
+
 -- Rebuild the model from the event log, a day's file per step so the controller stays responsive
 function S.relearn(done)
   if L.relearn then return false end
@@ -623,7 +652,9 @@ function S.relearn(done)
   tr = TR.new(S.fp, sink_for(m, w_of, false), function(room, t)
     local ls = S.settings.learn
     return (MD.timer(m, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300))
-  end, {})
+  end, {}, function(sensor)   -- the hold times learned so far (from before the log too), else what this pass learns
+    return (L.model and MD.hold(L.model, sensor)) or (MD.hold(m, sensor))
+  end)
   L.relearn = { i = 0, n = #files, events = 0 }
   local function step()
     local r = L.relearn
@@ -638,6 +669,7 @@ function S.relearn(done)
     m.ready_fired = L.model and L.model.ready_fired or false
     m.shadow = L.model and L.model.shadow or nil   -- the Shadow scores aren't in the log: keep them
     for _, d in ipairs(S.fp.devices) do MD.device(m, d.id, d.kind, (L.model and L.model.devices[tostring(d.id)] or {}).since or t_now) end
+    keep_holds(L.model, m)
     MD.lights_ready(m, t_now)
     L.model, L.model_unreadable, L.relearn = m, nil, nil
     save_model()
@@ -653,9 +685,11 @@ end
 function S.forget(room)
   if room then MD.forget_room(L.model, room)
   else
+    local old = L.model
     L.model = MD.new(now())
     L.model_unreadable = nil
     for _, d in ipairs(S.fp.devices) do MD.device(L.model, d.id, d.kind, now()) end
+    if old then keep_holds(old, L.model) end
   end
   save_model()
   publish_learning(true)
@@ -856,7 +890,8 @@ local function insights()
   for _, d in ipairs(S.fp.devices) do
     local x = m.devices[tostring(d.id)] or {}
     devices[#devices + 1] = { id = d.id, kind = d.kind, name = device_name(d.id), state = x.state or "learning", since = x.since or J.null,
-      starts = x.starts or 0, checks = x.checks or 0, agree = x.agree or 0, ready_at = x.ready_at or J.null }
+      starts = x.starts or 0, checks = x.checks or 0, agree = x.agree or 0, ready_at = x.ready_at or J.null,
+      held = d.kind == "sensor" and held_info(d.id) or J.null, hold = d.kind == "sensor" and d.hold or J.null }
   end
   local recent = J.array({})
   for i = #L.log.recent, 1, -1 do
@@ -1221,6 +1256,7 @@ local function device_list()
   for _, d in ipairs(S.dev.list) do
     out[#out + 1] = { id = d.id, kind = d.kind, name = d.name, room_name = d.room_name or J.null, selected = d.selected == true,
       found = d.found == true, vars = d.vars, vars_by_name = d.vars_by_name == true, door = d.door == true, door_var = d.door_var or J.null }
+    if d.kind == "sensor" then out[#out].held = held_info(d.id) end
   end
   return out
 end

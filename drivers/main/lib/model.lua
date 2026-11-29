@@ -8,7 +8,8 @@
       moves = { [from] = { [to] = n }, ["prev>from"] = { [to] = n } },
       rooms = { [room] = { visits = n, stay = hist, still = hist, off = hist,
                            lights = { ["<id>"] = { on = n, no = n, lvl = { [1..10] = n } } } } } } },
-    devices = { ["<id>"] = { kind, state = learning | ready, since, starts, checks, agree } },
+    devices = { ["<id>"] = { kind, state = learning | ready, since, starts, checks, agree,
+                             held = { [seconds] = n } (motion sensors: how long each motion lasted, for its hold time) } },
     ready_fired = bool,
   }
   Counts fade: each night they are multiplied by 0.5 ^ (days / half-life), so a new routine takes over in weeks.
@@ -25,6 +26,10 @@ M.SENSOR_AGREE = 0.85
 M.SENSOR_DAYS = 2
 M.READY_PROGRESS = 0.8
 M.READY_VISITS = 100
+M.HOLD_SAMPLES = 20     -- motions a sensor must report before its hold time is learned
+M.HOLD_SHARE = 0.1      -- the hold time: the length that this share of its motions were shorter than
+M.HOLD_FADE = 0.98      -- each motion fades the earlier ones (it remembers about the last 50), so the hold follows
+                        -- a sensor whose timeout is changed within a hundred or so motions
 
 function M.new(t) return { v = 1, started = t, faded_at = t, n = 0, bands = {}, devices = {}, ready_fired = false } end
 
@@ -112,6 +117,40 @@ function M.sensor(m, id, agree, t)
   if ok then d.state = "ready"; d.ready_at = t; return true end
   return false
 end
+--- a motion sensor's hold time: how long it keeps showing motion after it last saw someone. A battery sensor
+--- holds for 30 s to a few minutes and won't report again until then; a wired lighting or security sensor clears
+--- within a few seconds. A sensor never reports a motion shorter than its hold, so a low percentile of how long its
+--- motions lasted is the hold. Lengths: whole seconds below 60, 10 s steps to 300, "x" for longer.
+local function hold_key(sec)
+  if sec < 60 then return tostring(math.max(0, math.floor(sec))) end
+  if sec < 300 then return tostring(60 + 10 * math.floor((sec - 60) / 10)) end
+  return "x"
+end
+function M.hold_add(m, id, sec, t)
+  local d = M.device(m, id, "sensor", t)
+  d.held = d.held or {}
+  for kk, v in pairs(d.held) do local n = v * M.HOLD_FADE; d.held[kk] = n >= 0.05 and n or nil end
+  local k = hold_key(sec)
+  d.held[k] = (d.held[k] or 0) + 1
+end
+--- (hold in seconds, motions it's from), or (nil, motions) while there are too few
+function M.hold(m, id)
+  local d = m and m.devices and m.devices[tostring(id)]
+  local h = d and d.held
+  if not h then return nil, 0 end
+  local total = htotal(h)
+  if total < M.HOLD_SAMPLES then return nil, total end
+  local keys = {}
+  for k in pairs(h) do if k ~= "x" then keys[#keys + 1] = tonumber(k) end end
+  table.sort(keys)
+  local acc = 0
+  for _, k in ipairs(keys) do
+    acc = acc + h[tostring(k)]
+    if acc >= M.HOLD_SHARE * total - 1e-9 then return k, total end
+  end
+  return 300, total
+end
+
 --- lights: ready once some band has enough decisions about them. Returns the ids that just became Ready.
 function M.lights_ready(m, t)
   local out = {}

@@ -15,7 +15,8 @@
     openings = [ { id, type = door|sliding|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
     scenes   = [ { agent = <Advanced Lighting agent id>, id = <scene id>, name, room, shared = [ids] } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
-                   light_type = dimmer|switch|colour, programmed (lights: switched by the home's own programming), radius, cone, dir, covers = [ids], covers_auto, invert } ],
+                   light_type = dimmer|switch|colour, programmed (lights: switched by the home's own programming), radius, cone, dir, covers = [ids], covers_auto, invert,
+                   hold (sensors: seconds, or null = learned) } ],
                contact sensors (kind = contact): opening = <opening id> (a door reed) or room (a cupboard, a pantry), invert
   }
   Room, floor and opening ids are strings made by the page and never reused, so programming that names a room
@@ -148,6 +149,9 @@ function F.clean(raw)
         x.covers = room_list(d.covers)
         x.covers_auto = d.covers_auto ~= false   -- worked out from the circle; false once the installer ticks rooms by hand
         x.invert = d.invert == true
+        -- seconds it keeps showing motion after it last saw someone; null = learned (lib/model.lua)
+        local h = tonumber(d.hold)
+        x.hold = (h and h >= 0 and h <= 600) and math.floor(h + 0.5) or J.null
       end
       fp.devices[#fp.devices + 1] = x
       devs[key] = true

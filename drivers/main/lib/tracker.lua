@@ -12,17 +12,22 @@
     sink.occupied(room, on, t)              the room became occupied (true) or vacant (false)
     sink.sensor(sensor, room, agree, t)     a motion start, whether another sensor in that room saw motion in the
                                             last 20 s (for a new sensor's learning)
+    sink.hold(sensor, seconds, t)           a motion sensor cleared after showing motion this long (its hold time)
   timer(room, t) gives how long a room may stay still before it counts as empty.
+  hold(sensor) gives a motion sensor's learned hold time in seconds (nil: not known yet); a sensor's own hold in the
+  floorplan wins. A sensor's clear then counts as motion that long before: a battery sensor that holds for 45 s
+  clears 45 s after it last saw anyone, a wired sensor within a second or two.
 ]]
 local T = {}
 
 T.MOVE_WINDOW = 30     -- s: motion in the next room this soon after the last motion here is a move
 T.LIGHT_WINDOW = 60    -- s: a light turned on this soon after motion in its room was turned on for that visit
 T.AGREE_WINDOW = 20
+T.BUSY_MAX = 600       -- s: a sensor still showing motion counts as someone just there, for at most this long
 
 --- fp: the floorplan (lib/floorplan.lua). levels: { [light id] = level } where the lights are now.
-function T.new(fp, sink, timer, levels)
-  local tr = { sink = sink or {}, timer = timer or function() return 300 end,
+function T.new(fp, sink, timer, levels, hold)
+  local tr = { sink = sink or {}, timer = timer or function() return 300 end, holdf = hold or function() return nil end, hold_set = {}, seen = {}, cleared = {},
     covers = {}, rooms_of = {}, programmed = {}, adj = {}, names = {}, kind = {},
     occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {} }
   -- rooms joined by openings or open plan (lib/floorplan.lua)
@@ -37,7 +42,9 @@ function T.new(fp, sink, timer, levels)
   tr.door_of = {}
   for _, d in ipairs(fp.devices) do
     tr.kind[d.id] = d.kind
-    if d.kind == "sensor" then tr.covers[d.id] = d.covers or {}
+    if d.kind == "sensor" then
+      tr.covers[d.id] = d.covers or {}
+      if type(d.hold) == "number" and d.hold >= 0 then tr.hold_set[d.id] = d.hold end
     elseif d.kind == "contact" then
       -- a door reed: the two rooms its door joins; a contact in a room counts like a motion sensor there
       local o = d.opening and doors[d.opening]
@@ -99,6 +106,21 @@ local function leave(tr, room, t)
   if tr.cur == room then tr.cur = nil end
 end
 
+--- a motion sensor's hold time in seconds (0 for a contact, or while it isn't known)
+function T.hold(tr, sensor)
+  if tr.kind[sensor] ~= "sensor" then return 0 end
+  return tr.hold_set[sensor] or tonumber(tr.holdf(sensor)) or 0
+end
+
+-- is a sensor still showing motion in this room? With t: only one that started at most BUSY_MAX ago (for moves;
+-- a room stays occupied however long its sensor shows motion)
+local function busy(tr, room, t)
+  for s in pairs(tr.active) do
+    if tr.chosen[s] == room and (not t or not tr.started[s] or t - tr.started[s] <= T.BUSY_MAX) then return true end
+  end
+  return false
+end
+
 -- someone is in room (motion just started there)
 local function here(tr, room, t)
   -- in a room watched through this one (or next to it)? Motion here means they've come out of it
@@ -111,7 +133,11 @@ local function here(tr, room, t)
   end
   local cur = tr.cur
   if cur ~= room then
-    if cur and tr.adj[cur] and tr.adj[cur][room] and tr.last[cur] and t - tr.last[cur] <= T.MOVE_WINDOW then
+    -- a move: next door within MOVE_WINDOW of the last motion here, or of its sensor clearing (as before hold times
+    -- were known: the window was always measured from the clear), or while a sensor here still shows motion (a
+    -- battery sensor reports nothing new during its hold, so its first report can be well over MOVE_WINDOW ago)
+    local last = math.max(tr.last[cur or ""] or 0, tr.cleared[cur or ""] or 0)
+    if cur and tr.adj[cur] and tr.adj[cur][room] and ((last > 0 and t - last <= T.MOVE_WINDOW) or busy(tr, cur, t)) then
       call(tr, "move", tr.prev, cur, room, t)
       tr.prev = cur
     else
@@ -141,7 +167,7 @@ function T.motion(tr, t, sensor, on)
     for s, cs in pairs(tr.covers) do
       if s ~= sensor then for _, r in ipairs(cs) do if r == room then
         others = true
-        if tr.active[s] or (tr.started[s] and t - tr.started[s] <= T.AGREE_WINDOW) then agree = true end
+        if tr.active[s] or (tr.started[s] and t - tr.started[s] <= T.AGREE_WINDOW) or (tr.seen[s] and t - tr.seen[s] <= T.AGREE_WINDOW) then agree = true end
       end end end
     end
     tr.started[sensor] = t
@@ -150,8 +176,20 @@ function T.motion(tr, t, sensor, on)
   else
     if not tr.active[sensor] then return end
     tr.active[sensor] = nil
+    -- when it last saw someone: its hold time before the clear (but not before the motion started)
+    local start = tr.started[sensor]
+    local seen = t
+    if start then
+      if tr.kind[sensor] == "sensor" then call(tr, "hold", sensor, t - start, t) end
+      seen = math.max(start, t - T.hold(tr, sensor))
+    end
+    tr.seen[sensor] = seen
     local room = tr.chosen[sensor]
-    if room and tr.occupied[room] then tr.last[room] = t; if tr.visit[room] then tr.visit[room].last = t end end
+    if room then tr.cleared[room] = t end
+    if room and tr.occupied[room] then
+      tr.last[room] = math.max(tr.last[room] or seen, seen)
+      if tr.visit[room] then tr.visit[room].last = math.max(tr.visit[room].last or seen, seen) end
+    end
   end
 end
 
@@ -229,12 +267,6 @@ function T.contact(tr, t, id, open)
   enter(tr, to, t)
   tr.last[to] = t
   if tr.visit[to] then tr.visit[to].last = t end
-end
-
--- is a sensor still showing motion in this room?
-local function busy(tr, room)
-  for s in pairs(tr.active) do if tr.chosen[s] == room then return true end end
-  return false
 end
 
 --- every few seconds: rooms still long enough are empty

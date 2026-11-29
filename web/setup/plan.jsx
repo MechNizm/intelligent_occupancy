@@ -140,7 +140,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       const x = d.kind === "light"
         ? { id: d.id, kind: "light", floor: floor.id, x: round(pt[0]), y: round(pt[1]), light_type: "dimmer", shared: [] }
         : d.kind === "contact" ? { id: d.id, kind: "contact", floor: floor.id, x: round(pt[0]), y: round(pt[1]), opening: null, opening_auto: true, invert: false }
-        : { id: d.id, kind: "sensor", floor: floor.id, x: round(pt[0]), y: round(pt[1]), radius: 4, cone: 360, dir: 0, covers: [], covers_auto: true, invert: false };
+        : { id: d.id, kind: "sensor", floor: floor.id, x: round(pt[0]), y: round(pt[1]), radius: 4, cone: 360, dir: 0, covers: [], covers_auto: true, invert: false, hold: null };
       p.devices.push(settleDevice(p, x));
     });
     setSel({ kind: "device", id: key });

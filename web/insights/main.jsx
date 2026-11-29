@@ -254,14 +254,22 @@ function Devices({ d }) {
     if (x.checks > 0) return `Learning: agrees with the room's other sensor ${pct(x.agree / x.checks)} of ${x.checks} times (needs 85% of 20, over 2 days)`;
     return `Learning: ${x.starts} of 20 motion reports`;
   };
+  // a motion sensor's hold time: how long it keeps showing motion after it last saw someone
+  const hold = x => {
+    if (x.kind !== "sensor") return "";
+    if (x.hold != null) return `${x.hold} s (set)`;
+    const h = x.held || {};
+    if (h.s == null) return `Learning (${h.n || 0} of ${h.need || 20})`;
+    return h.s <= 5 ? `Fast: ${h.s} s` : `${h.s} s`;
+  };
   return <>
-    <Head title="Devices">Each light and sensor on the plan learns on its own, so devices added later can join a home that is already learned.</Head>
+    <Head title="Devices">Each light and sensor on the plan learns on its own, so devices added later can join a home that is already learned. Hold: how long a motion sensor keeps showing motion after it last saw someone (a battery sensor often 30 s or more, a wired one a few seconds), learned from its reports or set on the Setup tab.</Head>
     <div className="card table-card"><table>
-      <thead><tr><th>Device</th><th>Kind</th><th>State</th><th>Since</th><th /></tr></thead>
+      <thead><tr><th>Device</th><th>Kind</th><th>State</th><th>Since</th><th>Hold</th><th /></tr></thead>
       <tbody>{arr(d.devices).map(x => <tr key={x.kind + x.id}>
         <td><b>{x.name}</b></td><td>{x.kind === "light" ? "Light" : "Motion sensor"}</td>
         <td><span className={"chip " + (x.state === "ready" ? "ok" : "warn")}>{x.state === "ready" ? "Ready" : "Learning"}</span></td>
-        <td className="num">{day(x.since)}</td><td className="small-note muted">{detail(x)}</td></tr>)}</tbody>
+        <td className="num">{day(x.since)}</td><td className="num">{hold(x)}</td><td className="small-note muted">{detail(x)}</td></tr>)}</tbody>
     </table></div>
   </>;
 }

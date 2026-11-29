@@ -6,6 +6,14 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Motion sensors' hold times (0.3.36)
+
+- Each motion sensor's **hold time** (how long it keeps showing motion after it last saw someone) is learned from how long its motions last: a low percentile (10%), over about the last 50 motions, once about 26 have been seen (`MD.hold_add` / `MD.hold`, kept in `model.devices[id].held`). A battery sensor learns 30 s or more; a wired lighting or security sensor 1 to 5 s.
+- The tracker counts a clear as motion that hold time before (no earlier than the motion started), so vacancy timers, still gaps, light-off gaps and the sensor agreement check use when it really last saw someone. Rooms with battery sensors no longer stay lit up to a hold longer than rooms with wired ones.
+- Moves: a sensor still showing motion in the room they came from (started within 10 minutes) counts as them just there, so a walk isn't missed while a battery sensor holds. The 30 s move window is still measured from the clear, as before.
+- **Hold time** on the sensor's Setup panel: Learned (shows the value, or how many motions so far), Fast (2 s) or 15 s to 300 s (`device.hold`, null = learned). The Insights tab's Devices page has a Hold column.
+- Forget everything and Relearn from history keep the hold times learned from more motions.
+
 ## The lock is kept (0.3.35)
 
 - The Floorplan page's lock is saved with the button's view (`prefs.unlocked`, and the screen's own copy): it opens locked or unlocked as it was left. Switching At Start applies until the lock is first used.

@@ -623,6 +623,12 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
   </div>;
 }
 
+// the Learned choice of a motion sensor's hold time: what it has learned so far
+function holdLearned(h) {
+  if (!h) return "Learned";
+  if (h.s == null) return `Learned: not known yet (${h.n || 0} of ${h.need || 20} motions)`;
+  return `Learned: ${h.s} s${h.s <= 5 ? " (fast)" : ""}`;
+}
 function Field({ label, children, hint }) { return <label className="f"><span>{label}</span>{children}{hint && <small className="muted">{hint}</small>}</label>; }
 function Check({ label, checked, onChange, hint }) {
   return <label className="check"><input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} /><span>{label}{hint && <small className="muted">{hint}</small>}</span></label>;
@@ -903,6 +909,12 @@ function Inspector(props) {
             onChange={v => set(x => { x.covers_auto = false; x.covers = v ? [...arr(x.covers), r.id] : arr(x.covers).filter(y => y !== r.id); })} />)}</div> : <small className="muted">Draw rooms first.</small>}
           <small className="muted">{d.covers_auto !== false ? "Worked out from the range shown on the plan. It stops at walls: it sees its own room and the rooms open plan to it (edges that touch), not through a wall or a door. Tick rooms by hand if this sensor really sees further, through a doorway that's always open." : "Chosen by hand."}</small>
           {d.covers_auto === false && <button type="button" className="btn small" onClick={() => set(x => { x.covers_auto = true; x.covers = coveredRooms(x, floorRooms); })}>Work it out from the range</button>}</div>
+        <Field label="Hold time" hint="How long the sensor keeps showing motion after it last saw someone. Battery sensors often hold for 30 s or more and report nothing new meanwhile; wired lighting and security sensors clear within a few seconds. The driver counts a clear as motion that long before, so rooms empty after the same time whatever their sensors. Learned from how long its motions last; set it by hand if you know it. Takes effect when you save.">
+          <select value={d.hold == null ? "" : String(d.hold)} onChange={e => set(x => { x.hold = e.target.value === "" ? null : Number(e.target.value); })}>
+            <option value="">{holdLearned(info && info.held)}</option>
+            {[...new Set([2, 15, 30, 45, 60, 90, 120, 180, 240, 300, ...(d.hold == null ? [] : [d.hold])])].sort((a, b) => a - b).map(v =>
+              <option key={v} value={String(v)}>{v <= 5 ? `Fast: ${v} s (wired lighting or security sensor)` : `${v} s`}</option>)}
+          </select></Field>
         <Check label="Reports motion the other way round" checked={d.invert} onChange={v => set(x => { x.invert = v; })} hint="Tick this if the sensor shows motion when nobody is there. Takes effect when you save." />
       </>}
       <button type="button" className="btn danger small" onClick={() => remove(sel)}>Remove from the plan</button>
