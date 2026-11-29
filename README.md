@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Garage door (0.3.38)
+
+- New opening type **Garage door** (`type = "garage"`): 2.4 m wide by default, widths now up to 6 m for every opening. Drawn as the closed panel in the wall plus a dashed outline of the door overhead, into the room **Flip side** picks (`swing`). For tracking it is a door like any other.
+
 ## Sitting still: dwell time, and occupied until they leave (0.3.37)
 
 - Room **Dwell time** (Setup, room panel; `room.dwell` minutes, null = learned): the room stays occupied at least that long after its last motion (`TR.tick`, and the driver's vacancy timer for Shadow).

@@ -24,7 +24,7 @@ const when = t => { if (!t) return "never"; const d = new Date(t * 1000); const 
 const ago = (t, now) => { if (!t) return ""; const s = Math.max(0, Math.round(now - t)); return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
 
 const ROOM_TYPES = [["bedroom", "Bedroom"], ["bathroom", "Bathroom"], ["hall", "Hall or landing"], ["kitchen", "Kitchen"], ["living", "Living area"], ["outside", "Outside"], ["other", "Other"]];
-const OPENING_TYPES = [["door", "Door"], ["sliding", "Sliding door"], ["arch", "Open archway"], ["stairs", "Stairs"]];
+const OPENING_TYPES = [["door", "Door"], ["sliding", "Sliding door"], ["garage", "Garage door"], ["arch", "Open archway"], ["stairs", "Stairs"]];
 const LIGHT_TYPES = [["dimmer", "Dimmer"], ["switch", "Switch (on or off only)"], ["colour", "Colour or tunable white"]];
 const SECTIONS = [["plan", "Floorplan"], ["rooms", "Rooms"], ["devices", "Devices"], ["scenes", "Scenes"], ["control", "Control"], ["checks", "Checks"], ["settings", "Settings"], ["backup", "Backup"]];
 
@@ -862,7 +862,7 @@ function Inspector(props) {
           <option value="">Choose a room…</option>
           {others.map(x => <option key={x.id} value={x.id}>{x.name}{x.floor !== o.floor ? ` (${floorName(x.floor)})` : ""}</option>)}
         </select></Field>
-      <Field label="Width (m)"><input type="number" min="0.4" max="4" step="0.05" value={openingWidth(o)} onChange={e => { const v = Number(e.target.value); if (v >= 0.4 && v <= 4) set(x => { x.width = v; }); }} /></Field>
+      <Field label="Width (m)"><input type="number" min="0.4" max="6" step="0.05" value={openingWidth(o)} onChange={e => { const v = Number(e.target.value); if (v >= 0.4 && v <= 6) set(x => { x.width = v; }); }} /></Field>
       {o.type === "door" && <div className="row">
         <button type="button" className="btn small" onClick={() => set(x => { x.swing = x.swing === -1 ? 1 : -1; })}>Flip swing</button>
         <button type="button" className="btn small" onClick={() => set(x => { x.hinge = x.hinge === -1 ? 1 : -1; })}>Swap hinge</button>
@@ -872,6 +872,10 @@ function Inspector(props) {
         <button type="button" className="btn small" onClick={() => set(x => { x.swing = x.swing === -1 ? 1 : -1; })}>Flip panels</button>
       </div>
       <p className="hint">Swap side: which panel slides (the arrow shows the way it opens). Flip panels: which side of the wall the sliding panel runs.</p></>}
+      {o.type === "garage" && <><div className="row">
+        <button type="button" className="btn small" onClick={() => set(x => { x.swing = x.swing === -1 ? 1 : -1; })}>Flip side</button>
+      </div>
+      <p className="hint">Flip side: which room the door rolls up into (the dashed outline is the door overhead when open). A garage door to the outside needs a room on the other side, such as a driveway; or mark the garage Not connected. A garage roller or door driver placed on it (Devices: Add a door device) works like a door contact.</p></>}
       <p className="hint">{o.type === "stairs" ? "Stairs join rooms on different floors, so the driver can follow someone up or down." : "People can walk through here, so the driver can predict a move between these rooms."}{a ? "" : ""}</p>
       <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete</button>
     </div>;

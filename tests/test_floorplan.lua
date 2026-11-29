@@ -41,6 +41,11 @@ T.eq(bad.devices[1].room, J.null, "light in a dropped room has no room")
 T.ok(not FP.clean({ floors = {} }), "no floors refused")
 local sl = X.plan(); sl.openings[1].type = "sliding"
 T.eq(assert(FP.clean(sl)).openings[1].type, "sliding", "a sliding door is kept")
+sl.openings[1].type = "garage"; sl.openings[1].width = 4.8
+local gd = assert(FP.clean(sl)).openings[1]
+T.eq(gd.type, "garage", "a garage door is kept"); T.eq(gd.width, 4.8, "a double garage door's width")
+T.ok(FP.graph(assert(FP.clean(sl))).hall.kit, "people walk through it, like a door")
+sl.openings[1].width = nil
 sl.openings[1].type = "revolving"
 T.eq(assert(FP.clean(sl)).openings[1].type, "door", "an unknown kind becomes a door")
 local g5 = X.plan(); g5.grid = 0.05

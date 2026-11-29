@@ -13,7 +13,7 @@
                    marks = { name = [x,y], av = [x,y], ctl = [x,y] } (each optional: moved by hand; null = all in their default places) } ],
   Rooms whose edges meet (no gap between them) are one open-plan space and are joined with no door; a gap between
   two rooms' edges is a wall, and needs a door, archway or stairs to join them.
-    openings = [ { id, type = door|sliding|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
+    openings = [ { id, type = door|sliding|garage|arch|stairs, floor, x, y, rooms = [roomA, roomB], width, swing, hinge } ],
     scenes   = [ { agent = <Advanced Lighting agent id>, id = <scene id>, name, room, shared = [ids] } ],
     devices  = [ { id = <Control4 device id>, kind = light|sensor, floor, x, y, room, shared = [ids],
                    light_type = dimmer|switch|colour, programmed (lights: switched by the home's own programming), radius, cone, dir, covers = [ids], covers_auto, invert,
@@ -29,7 +29,7 @@ local F = {}
 
 F.LIMITS = { floors = 8, rooms = 250, points = 64, openings = 600, devices = 600, scenes = 400, name = 40 }
 F.ROOM_TYPES = { bedroom = true, bathroom = true, hall = true, kitchen = true, living = true, outside = true, other = true }
-F.OPENING_TYPES = { door = true, sliding = true, arch = true, stairs = true }
+F.OPENING_TYPES = { door = true, sliding = true, garage = true, arch = true, stairs = true }
 F.LIGHT_TYPES = { dimmer = true, switch = true, colour = true }
 
 function F.empty()
@@ -122,7 +122,7 @@ function F.clean(raw)
       fp.openings[#fp.openings + 1] = { id = id, type = F.OPENING_TYPES[o.type] and o.type or "door", floor = tostring(o.floor),
         x = num(o.x, -10, 400, 0), y = num(o.y, -10, 400, 0), rooms = J.array({ a, b }),
         -- how it is drawn: width (m, 0 = the usual for its type), swing / hinge = 1 or -1 (flipped)
-        width = (tonumber(o.width) or 0) > 0 and num(o.width, 0.4, 4, 0.9) or 0, swing = o.swing == -1 and -1 or 1, hinge = o.hinge == -1 and -1 or 1 }
+        width = (tonumber(o.width) or 0) > 0 and num(o.width, 0.4, 6, 0.9) or 0, swing = o.swing == -1 and -1 or 1, hinge = o.hinge == -1 and -1 or 1 }
       seen[id] = true
     end
   end
