@@ -132,6 +132,7 @@ label.check small{font-size:12px}
 .plain{font-weight:600;color:var(--fg);font-size:14px}
 select.bad{border-color:var(--crit)}
 input[type=range]{width:100%;accent-color:var(--accent)}
+.range-ends{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;margin-top:-2px}
 
 /* tables and other sections */
 .table-card{overflow:auto}

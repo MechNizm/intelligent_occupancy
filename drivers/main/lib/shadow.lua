@@ -57,14 +57,33 @@ local function note(st, item)
   table.insert(st.recent, item)
   if #st.recent > SH.RECENT then table.remove(st.recent, 1) end
 end
+SH.note = note
+--- Auto mode's own counts in the day's stats (lib/auto.lua)
+function SH.count(stats, t, field) local d = day_of(stats, t); d[field] = (d[field] or 0) + 1 end
 
---- The rooms the driver is sure enough about: [{ room, p, n }]. conf (0-1) and min_n from the settings.
-function SH.predict(model, band, prev, from, conf, min_n)
+SH.AHEAD_MAX = 3     -- rooms lit ahead at once, at most
+
+--- a room's Light ahead slider (0-100, from the floorplan's room.ahead) as the chance it needs of being the next
+--- room: 100 lights it ahead at a 10% chance, 0 never (only once someone is in it). nil: the home's setting, conf.
+function SH.threshold(ahead, conf)
+  local a = tonumber(ahead)
+  if not a then return conf end
+  if a <= 0 then return nil end
+  return 1 - 0.9 * math.min(100, a) / 100
+end
+function SH.slider(conf) return math.floor((1 - conf) / 0.9 * 100 + 0.5) end   -- the slider position for a chance
+
+--- The rooms the driver is sure enough about: [{ room, p, n }], most likely first. conf (0-1) and min_n from the
+--- settings; thr(room) -> the chance that room needs (its Light ahead slider), nil for a room never lit ahead.
+--- Without thr: the two likeliest at conf or more.
+function SH.predict(model, band, prev, from, conf, min_n, thr)
   local list, n = MD.next_rooms(model, band, prev, from)
   local out = {}
   if n < min_n then return out end
   for i, x in ipairs(list) do
-    if i <= 2 and x.p >= conf then out[#out + 1] = x end
+    local need
+    if thr then need = thr(x.room) elseif i <= 2 then need = conf end
+    if need and x.p >= need - 1e-9 and #out < SH.AHEAD_MAX then out[#out + 1] = x end
   end
   return out
 end
@@ -77,6 +96,8 @@ function SH.lights(model, band, room, skip)
 end
 
 --- ctx: { band = fn(t), band_id = fn(t), conf, min_n, path_level = fn(t), levels = { [light] = level },
+---        thr = fn(room) -> the chance a room needs to be lit ahead (SH.threshold), occupied = fn(room),
+---        ahead = { [light] = level } lights this driver lit ahead (Auto mode: they count as off at a visit),
 ---        held = fn(room) -> true while automatic control is off in that room (lib/control.lua): nothing would
 ---        be done there, and those visits aren't scored }
 function SH.move(st, stats, model, ctx, prev, from, to, t)
@@ -94,14 +115,28 @@ function SH.move(st, stats, model, ctx, prev, from, to, t)
   end
   st.pending = nil
   -- the next prediction, from the room they are in now
-  local rooms = SH.predict(model, ctx.band(t), from, to, ctx.conf, ctx.min_n)
+  local rooms = SH.predict(model, ctx.band(t), from, to, ctx.conf, ctx.min_n, ctx.thr)
   if #rooms > 0 then
     st.pending = { from = to, rooms = rooms, t = t }
-    local level = ctx.path_level(t)
-    local path = {}
-    if level > 0 and not (ctx.held and ctx.held(rooms[1].room)) then for _, x in ipairs(SH.lights(model, ctx.band(t), rooms[1].room, ctx.skip)) do path[#path + 1] = { light = x.light, level = math.min(level, x.level) } end end
-    note(st, { t = t, kind = "predict", from = to, to = rooms[1].room, p = rooms[1].p, path = path })
+    local path = SH.path(st, model, ctx, rooms, t)
+    local also = {}
+    for i = 2, #rooms do also[#also + 1] = rooms[i].room end
+    note(st, { t = t, kind = "predict", from = to, to = rooms[1].room, p = rooms[1].p, path = path, also = also })
   end
+end
+
+--- the path lights for the rooms predicted: [{ light, level, room }] (the linked lights of each room ahead that
+--- is empty and under control, at the path level for the time of day, no brighter than their usual level)
+function SH.path(st, model, ctx, rooms, t)
+  local level = ctx.path_level(t)
+  local path = {}
+  if level <= 0 then return path end
+  for _, r in ipairs(rooms) do
+    if not (ctx.held and ctx.held(r.room)) and not (ctx.occupied and ctx.occupied(r.room)) then
+      for _, x in ipairs(SH.lights(model, ctx.band(t), r.room, ctx.skip)) do path[#path + 1] = { light = x.light, level = math.min(level, x.level), room = r.room } end
+    end
+  end
+  return path
 end
 
 --- someone came into a room: the lights it would turn on
@@ -116,7 +151,7 @@ function SH.enter(st, stats, model, ctx, room, t)
   local want = {}
   local list = {}
   for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip)) do
-    if (ctx.levels[x.light] or 0) == 0 then want[x.light] = x.level; list[#list + 1] = x end
+    if (ctx.levels[x.light] or 0) == 0 or (ctx.ahead and ctx.ahead[x.light]) then want[x.light] = x.level; list[#list + 1] = x end
   end
   st.would_on[room] = want
   if #list > 0 then note(st, { t = t, kind = "on", room = room, lights = list }) end
@@ -142,7 +177,7 @@ function SH.leave(st, stats, ctx, room, visit, t)
   local d = day_of(stats, t)
   local want = st.would_on[room] or {}
   for l in pairs(want) do
-    if visit.on[l] then d.on_hit = d.on_hit + 1 else d.on_false = d.on_false + 1 end
+    if MD.wanted(visit, l) then d.on_hit = d.on_hit + 1 else d.on_false = d.on_false + 1 end
   end
   for l in pairs(visit.on) do if not want[l] and not visit.before[l] then d.on_miss = d.on_miss + 1 end end
   st.would_on[room] = nil
@@ -173,7 +208,8 @@ end
 function SH.score(stats, t, days)
   days = days or 7
   local cut = os.date("%Y-%m-%d", t - (days - 1) * 86400)
-  local tot = { moves = 0, pred = 0, right = 0, on_hit = 0, on_false = 0, on_miss = 0, vac = 0, early = 0, saved = 0 }
+  local tot = { moves = 0, pred = 0, right = 0, on_hit = 0, on_false = 0, on_miss = 0, vac = 0, early = 0, saved = 0,
+    ahead = 0, ahead_used = 0, ahead_off = 0, auto_on = 0, auto_off = 0 }   -- (the last five: Auto mode)
   local rooms, list = {}, {}
   for k, d in pairs(stats.days or {}) do
     if k >= cut then

@@ -99,7 +99,7 @@ function BandPicker({ d, band, setBand }) {
 function Overview({ d, setD, say, setSheet, names }) {
   async function mode(m, force) {
     try { const r = await api("/api/mode", { method: "PUT", body: { mode: m, force } }); setD(r); setSheet(null);
-      say(m === "Record" ? "Recording." : m === "Shadow" ? "Shadow mode: learning, and scoring what it would do." : "Back to Setup: recording stopped."); }
+      say(m === "Record" ? "Recording." : m === "Shadow" ? "Shadow mode: learning, and scoring what it would do." : m === "Auto" ? "Auto mode: lighting the way." : "Back to Setup: recording stopped."); }
     catch (e) {
       if (e.status === 409 && m !== "Setup" && !force) setSheet(<>
         <h3>The setup checks aren't all passing</h3>
@@ -109,27 +109,38 @@ function Overview({ d, setD, say, setSheet, names }) {
       else say(e.message, true);
     }
   }
+  // Auto switches lights: say so first (and whether the Shadow report thinks it's ready)
+  function pick(m) {
+    if (m !== "Auto") return mode(m);
+    const ready = d.shadow && d.shadow.ready;
+    setSheet(<>
+      <h3>Switch to Auto mode?</h3>
+      <p className="muted">The driver will turn lights on and off by itself: the room people are heading for (each room's Light ahead slider on the Setup tab), the room they're in, and rooms that have emptied. Rooms with automatic control off are left alone.</p>
+      {!ready && <p className="muted">The Shadow report doesn't say it's ready yet, so some rooms may be lit that nobody walks into, or turned off too soon.</p>}
+      <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Not yet</button><button className="btn primary" type="button" onClick={() => mode("Auto")}>Switch to Auto</button></div></>);
+  }
   const occ = arr(d.now.occupied).map(id => names[id] || id);
   const rooms = arr(d.rooms).filter(r => r.visits > 0).sort((a, b) => b.visits - a.visits);
   return <>
-    <Head title="Overview">What the driver has learned so far. It learns by watching: it never switches a light in this version.</Head>
+    <Head title="Overview">What the driver has learned so far. It learns by watching; only in Auto mode does it switch lights itself.</Head>
     <div className="card">
       <h2>Mode</h2>
       <div className="row">
         <div className="seg" role="group" aria-label="Mode">
-          {["Setup", "Record", "Shadow"].map(m => <button key={m} type="button" aria-pressed={d.mode === m} onClick={() => d.mode !== m && mode(m)}>{m}</button>)}
+          {["Setup", "Record", "Shadow", "Auto"].map(m => <button key={m} type="button" aria-pressed={d.mode === m} onClick={() => d.mode !== m && pick(m)}>{m}</button>)}
         </div>
         <span className="muted small-note">{d.mode === "Record" ? `Recording since ${day(d.started_at)}. Every motion and light change is logged and learned from.`
           : d.mode === "Shadow" ? "Learning as in Record, and working out what it would do: see the Shadow report. No lights are switched."
+          : d.mode === "Auto" ? "Lighting the room ahead and the room people are in, and turning off rooms that empty. Still learning, and still scored in the Shadow report."
           : "Nothing is recorded in Setup. Start recording once the Setup tab's checks pass."}</span>
       </div>
-      <p className="muted small-note" style={{ marginTop: 10 }}>{d.progress.ready && d.mode === "Record" ? "Learning is far enough along to try Shadow mode." : "Setup, then Record for a few weeks, then Shadow until its report says the predictions are good enough. Auto mode, which switches lights, comes in the next version."}</p>
+      <p className="muted small-note" style={{ marginTop: 10 }}>{d.progress.ready && d.mode === "Record" ? "Learning is far enough along to try Shadow mode." : "Setup, then Record for a few weeks, then Shadow until its report says the predictions are good enough, then Auto, which switches the lights."}</p>
     </div>
     <div className="grid2">
       <div className="card">
         <h2>Learning progress</h2>
         <div className="big num">{pct(d.progress.home)}</div>
-        <p className="muted small-note">{d.progress.ready ? "Enough is known about the rooms used most to try predictions (Shadow mode, next version)." : `Of the ${Math.round(d.progress.visits)} room visits so far, the share made at times of day the driver knows well. It's ready at 80% and 100 visits.`}</p>
+        <p className="muted small-note">{d.progress.ready ? "Enough is known about the rooms used most to try predictions (Shadow mode)." : `Of the ${Math.round(d.progress.visits)} room visits so far, the share made at times of day the driver knows well. It's ready at 80% and 100 visits.`}</p>
         <div className="bars">{rooms.slice(0, 10).map(r => <div key={r.id} className="bar"><span>{r.name}</span><i><b style={{ width: pct(r.share) }} /></i><em className="num">{pct(r.share)}</em></div>)}</div>
       </div>
       <div className="card">
@@ -162,9 +173,13 @@ function Shadow({ d, names }) {
     if (e.kind === "on") return <>Into {e.room}: would turn on {L}</>;
     if (e.kind === "off") return <>{e.room} empty: would turn off {L}</>;
     if (e.kind === "early") return <>Back in {e.room} {Math.round(e.after)} s after it would have turned it off: too early</>;
+    if (e.kind === "ahead") return <>In {e.from}: lit <b>{e.room}</b> ahead: {L}</>;
+    if (e.kind === "ahead_off") return <>{e.room} lit ahead, but {e.why === "timeout" ? "nobody came" : "they went another way"}: turned off {L}</>;
+    if (e.kind === "auto_on") return <>Into {e.room}: turned on {L}</>;
+    if (e.kind === "auto_off") return <>{e.room} empty: turned off {L}</>;
     return e.kind;
   };
-  const good = ["right", "predict", "on", "off"];
+  const good = ["right", "predict", "on", "off", "ahead", "auto_on", "auto_off"];
   return <>
     <Head title="Shadow report">In Shadow mode the driver decides what it would do at each move and visit, without switching anything, then checks that against what people did. These are the last 7 days.</Head>
     {!sh.active && !t.moves && <div className="card"><h2>Not run yet</h2><p className="muted">Switch Mode to Shadow on the Overview once learning is far enough along. It keeps learning while it scores itself.</p></div>}
@@ -178,6 +193,10 @@ function Shadow({ d, names }) {
       <div className="card tile"><h2>Turned off too early</h2><div className="big num">{t.vac ? pct((t.early || 0) / t.vac) : "–"}</div><p className="muted small-note">{t.early || 0} of {t.vac || 0} empty rooms: someone was back within 2 minutes of it turning the lights off.</p></div>
       <div className="card tile"><h2>Light time saved</h2><div className="big num">{hrs(t.saved || 0)}</div><p className="muted small-note">Lights left on in empty rooms that it would have turned off.</p></div>
     </div>
+    {(d.mode === "Auto" || t.ahead > 0) && <div className="tiles">
+      <div className="card tile"><h2>Rooms lit ahead, walked into</h2><div className="big num">{t.ahead ? pct((t.ahead_used || 0) / t.ahead) : "–"}</div><p className="muted small-note">Auto mode: {t.ahead || 0} rooms lit ahead, {t.ahead_used || 0} walked into, {t.ahead_off || 0} turned off again unused. Move a room's Light ahead slider left if it's lit for nobody too often.</p></div>
+      <div className="card tile"><h2>Switched by Auto</h2><div className="big num">{(t.auto_on || 0) + (t.auto_off || 0)}</div><p className="muted small-note">{t.auto_on || 0} rooms turned on as people came in, {t.auto_off || 0} turned off once empty.</p></div>
+    </div>}
     <div className="grid2">
       <div className="card"><h2>Each day</h2>
         <div className="daybars">{days.map(x => <div key={x.date} className="daybar" title={`${x.moves} moves, ${x.pred} predicted, ${x.right} right`}>
@@ -192,7 +211,7 @@ function Shadow({ d, names }) {
     </div>
     <div className="card table-card"><h2>Latest decisions</h2>
       {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
-        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early" }[e.kind] || e.kind}</span></td>
+        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off" }[e.kind] || e.kind}</span></td>
         <td>{said(e)}</td></tr>)}</tbody></table>
         : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;
@@ -337,8 +356,18 @@ function LearnSettings({ d, setD, say, setSheet, load }) {
         <small className="muted">How bright the room ahead is lit, evenings (and early mornings use the night level).</small></label>
       <label className="f"><span>Path light at night (%)</span>
         <input type="number" min="0" max="100" defaultValue={d.auto.path_night} onBlur={e => Number(e.target.value) !== d.auto.path_night && put({ auto: { path_night: Number(e.target.value) } })} />
-        <small className="muted">Late, night and early. In the daytime bands no path light is used. 0 turns it off.</small></label>
+        <small className="muted">Late, night and early. 0 turns it off.</small></label>
+      <label className="f"><span>Path light in the daytime (%)</span>
+        <input type="number" min="0" max="100" defaultValue={d.auto.path_day ?? 100} onBlur={e => Number(e.target.value) !== d.auto.path_day && put({ auto: { path_day: Number(e.target.value) } })} />
+        <small className="muted">The other bands (morning, afternoon). Never brighter than the room's usual level.</small></label>
+      <label className="f"><span>A room lit ahead waits for them (s)</span>
+        <input type="number" min="30" max="900" defaultValue={d.auto.ahead_s ?? 120} onBlur={e => Number(e.target.value) !== d.auto.ahead_s && put({ auto: { ahead_s: Number(e.target.value) } })} />
+        <small className="muted">Auto mode: if nobody walks in by then, its lights go off again. Sooner if they go another way. Also the Light Ahead Hold property.</small></label>
+      <label className="f"><span>Turn off rooms that empty</span>
+        <select value={d.auto.off_empty === false ? "no" : "yes"} onChange={e => put({ auto: { off_empty: e.target.value === "yes" } })}><option value="yes">Yes</option><option value="no">No</option></select>
+        <small className="muted">Auto mode: once a room has been still for its vacancy time. Also the Turn Off Empty Rooms property.</small></label>
     </div>
+    <p className="muted small-note">How readily each room is lit ahead is its own Light ahead slider, on the room's panel on the Setup tab. Rooms left on the home's setting use Predict only when this sure.</p>
     <div className="card"><h2>Times of day</h2>
       <p className="muted small-note">Everything is learned separately for each band, on weekdays and at weekends. Changing them takes effect from now; Relearn from history applies them to the past too.</p>
       <table className="bands"><thead><tr><th>Name</th><th>Starts at</th></tr></thead><tbody>

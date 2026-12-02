@@ -75,6 +75,15 @@ function M.move(m, key, prev, from, to, w)
   m.n = m.n + 1
 end
 
+--- the level people wanted a light at during a visit, or nil: what a person set, else what this driver set (Auto
+--- mode) when nobody turned it off again during the visit, so lights it switches keep their links
+function M.wanted(visit, l)
+  local lv = visit.on[l]
+  if lv then return lv end
+  if visit.auto and visit.auto[l] and not (visit.declined and visit.declined[l]) then return visit.auto[l] end
+  return nil
+end
+
 function M.leave(m, key, r, visit, w)
   local x = room(m, key, r)
   x.visits = x.visits + w
@@ -84,7 +93,7 @@ function M.leave(m, key, r, visit, w)
       local k = tostring(l)
       local s = x.lights[k] or { on = 0, no = 0, lvl = {} }
       x.lights[k] = s
-      local lv = visit.on[l]
+      local lv = M.wanted(visit, l)
       if lv then
         s.on = s.on + w
         local b = tostring(math.max(1, math.min(10, math.ceil(lv / 10))))

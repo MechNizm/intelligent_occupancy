@@ -651,6 +651,26 @@ function Sw({ on, held, disabled, label, onClick }) {
   return <button type="button" role="switch" aria-checked={!!on} aria-label={label} disabled={disabled} className={"sw" + (on ? " on" : "") + (held ? " held" : "")} onClick={onClick}><i /></button>;
 }
 const ctlText = c => !c ? "–" : c.on ? "Active" : c.why === "home" ? "Held off: the whole home is off" : "Disabled";
+// Light ahead (Auto mode): how readily the room is lit before anyone reaches it. The slider is a chance: at 100 the
+// room is lit when 10% of walks from the room next door come here, at 0 only once someone is in it. Not set: the
+// home's Prediction Confidence. The same mapping as lib/shadow.lua SH.threshold.
+const aheadChance = (a, conf) => a == null ? conf / 100 : a <= 0 ? null : 1 - 0.9 * Math.min(100, a) / 100;
+const aheadSlider = conf => Math.round((1 - conf / 100) / 0.9 * 100);
+function LightAheadField({ r, set, conf }) {
+  const own = r.ahead != null;
+  const v = own ? r.ahead : aheadSlider(conf);
+  const p = aheadChance(own ? r.ahead : null, conf);
+  const text = p == null ? "Only once someone is in the room"
+    : `Lit ahead when ${Math.round(p * 100)}% or more of walks from the room next door come here`;
+  return <div className="f"><span>Light ahead</span>
+    <input type="range" min="0" max="100" step="5" value={v} aria-label="Light ahead" onChange={e => set("ahead", Number(e.target.value))} />
+    <div className="range-ends muted"><span>In the room only</span><span>Whenever they might come here</span></div>
+    <small>{text}{own ? "" : ` (the home's setting, Prediction Confidence ${conf}%)`}.</small>
+    {own && <button type="button" className="btn small" onClick={() => set("ahead", null)}>Use the home's setting</button>}
+    <small className="muted">In Auto mode, the room's lights come on at the path level before anyone reaches it, so they walk into a lit room. Further right, it lights the room on a weaker hunch, and lights more rooms that nobody then walks into. If it guessed wrong, the lights go off again once they've gone another way, or after Light Ahead Hold. At the far left the lights only come on once someone is in.</small>
+  </div>;
+}
+
 function RoomControlField({ r, c, setLive, say, saved }) {
   const [busy, setBusy] = useState(false);
   const own = c ? !(c.on === false && c.why === "room") : true;
@@ -825,6 +845,7 @@ function Inspector(props) {
             {[...new Set([30, 60, 120, 180, 240, 360, 480, 720, r.exit_max || 240])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{mins(v)}</option>)}
           </select></Field>}
       </>}
+      {lights.length > 0 && !r.manual_only && <LightAheadField r={r} set={set} conf={(data && data.settings && data.settings.auto && data.settings.auto.confidence) || 60} />}
       {!sensors.length && !r.manual_only && <div className="f"><span>Watched through</span>
         <select value={r.via || ""} onChange={e => set("via", e.target.value || null)} className={lights.length && !r.via ? "bad" : ""}>
           <option value="">No neighbouring room</option>

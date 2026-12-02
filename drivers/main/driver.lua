@@ -2,15 +2,16 @@
   Intelligent Occupancy - Control4 DriverWorks driver
   Copyright 2026 MechNizm Creative Studios
 
-  Learns how a household moves through the home and lights the way. Phase 3 (this version): the floorplan
-  Setup page, the project's lights and motion sensors shown live on the plan, and Record mode, which logs every
-  motion and light change and learns from it, and Shadow mode, which scores what it would do (Insights tab).
-  Nothing in this version sends a command to a light.
+  Learns how a household moves through the home and lights the way. The floorplan Setup page, the project's
+  lights and motion sensors shown live on the plan, Record mode, which logs every motion and light change and
+  learns from it, Shadow mode, which scores what it would do (Insights tab), and Auto mode (from 0.4.0), which
+  does it: lights the room ahead (each room's Light ahead slider), the room they're in, and turns off rooms it
+  got wrong and rooms that empty (lib/auto.lua). Only Auto mode sends commands to lights on its own.
 
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.3.38"
+DRIVER_VERSION = "0.4.0"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -28,6 +29,7 @@ local SH = require("lib.shadow")
 local SC = require("lib.scenes")
 local AV = require("lib.avrooms")
 local CT = require("lib.control")
+local AU = require("lib.auto")
 
 S = S or {}
 local floor = math.floor
@@ -48,7 +50,9 @@ local function default_settings()
     learn = { fade_days = 30, vacancy_min = 2, vacancy_max = 30, bands = J.array(B.DEFAULT) },
     -- what the driver would do (Shadow mode) and, from phase 4, does: how sure it must be of the next room (%),
     -- how many moves it needs to have seen, and the path levels (% ; the daytime bands get no path light)
-    auto = { confidence = 60, min_n = 10, path_evening = 40, path_night = 10 },
+    -- Auto mode (0.4.0): the daytime path level, how long a room lit ahead waits for them (s), whether rooms that
+    -- empty are turned off. Each room's own Light ahead slider is in the floorplan (room.ahead; null = confidence)
+    auto = { confidence = 60, min_n = 10, path_evening = 40, path_night = 10, path_day = 100, ahead_s = 120, off_empty = true },
     -- automatic control on / off: the whole home, each room, keypad LED colours, the schedule (lib/control.lua)
     control = CT.default(),
     started_at = 0 }
@@ -63,7 +67,8 @@ local function save_settings()
 end
 
 -- Composer properties for the Shadow / Auto settings: property, settings.auto key, range
-local AUTO_PROPS = { { "Prediction Confidence (%)", "confidence", 40, 95 }, { "Path Level (Evening)", "path_evening", 0, 100 }, { "Path Level (Night)", "path_night", 0, 100 } }
+local AUTO_PROPS = { { "Prediction Confidence (%)", "confidence", 40, 95 }, { "Path Level (Evening)", "path_evening", 0, 100 }, { "Path Level (Night)", "path_night", 0, 100 },
+  { "Path Level (Day)", "path_day", 0, 100 }, { "Light Ahead Hold (s)", "ahead_s", 30, 900 } }   -- (the last two: 0.4.0)
 local function pairs_props()
   local i = 0
   return function() i = i + 1; local x = AUTO_PROPS[i]; if x then return x[1], x[2], x[3], x[4] end end
@@ -94,6 +99,8 @@ local function load_settings()
     local v = tonumber(IO.prop(prop) or "")
     if v and v >= lo and v <= hi then s.auto[key] = v end
   end
+  local oe = IO.prop("Turn Off Empty Rooms")
+  if oe == "Yes" or oe == "No" then s.auto.off_empty = oe == "Yes" end
   S.settings = s
 end
 
@@ -333,8 +340,8 @@ end
 --------------------------------------------------------------------------------
 -- Learning (Record mode): recorder -> event log -> tracker -> model (spec "Record mode", "Learning model")
 --------------------------------------------------------------------------------
-local MODES = { Setup = true, Record = true, Shadow = true }   -- the same list as build/driverxml.js (Auto in phase 4)
-local LEARNING = { Record = true, Shadow = true }               -- the modes that record and learn
+local MODES = { Setup = true, Record = true, Shadow = true, Auto = true }   -- the same list as build/driverxml.js
+local LEARNING = { Record = true, Shadow = true, Auto = true }               -- the modes that record and learn
 local EVENTS = { "Mode Changed", "Automation Paused", "Automation Resumed", "Home Occupied", "Home Vacant", "Learning Ready",
   "Override Detected", "New Device Found", "Device Ready",
   "Control Enabled", "Control Disabled", "Room Control Enabled", "Room Control Disabled" }   -- (0.3.18)   -- the same list, in the same order, as build/driverxml.js
@@ -343,7 +350,9 @@ S.L = S.L or {}
 local L = S.L
 
 local function recording() return S.settings and LEARNING[S.settings.mode] == true end
-local function shadowing() return S.settings and S.settings.mode == "Shadow" end
+-- (Auto mode works out what to do as Shadow does, and goes on scoring it)
+local function shadowing() return S.settings and (S.settings.mode == "Shadow" or S.settings.mode == "Auto") end
+local function autoing() return S.settings and S.settings.mode == "Auto" end
 local function band_of(t) return B.key(t, S.settings.learn.bands) end
 local function fire(name) log(3, "Event: %s", name); IO.fire(name) end
 
@@ -456,15 +465,59 @@ local function vacancy_timer(room, t)
 end
 
 -- Shadow mode: what the driver would do (lib/shadow.lua), scored into the model's shadow stats
+-- (any other band, the daytime ones and any added on the Insights page, uses Path Level (Day))
 local PATH_BAND = { night = "path_night", late = "path_night", early = "path_night", evening = "path_evening" }
+-- each room's Light ahead slider (room.ahead, 0-100; null = the home's Prediction Confidence) as the chance it needs
+local function ahead_of(room)
+  for _, r in ipairs(S.fp and S.fp.rooms or {}) do if r.id == room then return r.ahead end end
+  return nil
+end
 local function shadow_ctx()
   local a = S.settings.auto
-  return { band = band_of, conf = (a.confidence or 60) / 100, min_n = a.min_n or 10, levels = L.tracker and L.tracker.levels or {},
+  local conf = (a.confidence or 60) / 100
+  return { band = band_of, conf = conf, min_n = a.min_n or 10, levels = L.tracker and L.tracker.levels or {},
     skip = L.tracker and L.tracker.programmed or {},
+    ahead = L.tracker and L.tracker.auto_lit or {},
+    thr = function(room) return SH.threshold(ahead_of(room), conf) end,
+    occupied = function(room) return L.tracker and L.tracker.occupied[room] == true end,
     held = function(room) return S.control_held and S.control_held(room) or false end,
-    path_level = function(t) local id = band_of(t):match(":(.+)$"); local k = PATH_BAND[id]; return k and (a[k] or 0) or 0 end }
+    path_level = function(t) local id = band_of(t):match(":(.+)$"); local k = PATH_BAND[id] or "path_day"; return a[k] or 0 end }
 end
 local function stats() L.model.shadow = L.model.shadow or { days = {} }; return L.model.shadow end
+
+-- Auto mode: switching a light (lights: RAMP_TO_LEVEL, or ON / OFF for one marked as a switch; scenes: activate /
+-- deactivate), marked as this driver's so the change isn't learned as a person's
+local AUTO_RAMP_ON, AUTO_RAMP_OFF = 1000, 3000   -- ms
+local function light_type(id)
+  for _, d in ipairs(S.fp.devices) do if d.kind == "light" and d.id == id then return d.light_type end end
+end
+function S.auto_send(light, level)
+  if SC.is_key(light) then
+    local agent, id = SC.parse_key(light)
+    return S.run_scene(agent, id, level > 0 and "activate" or "deactivate")
+  end
+  if L.rec then RC.sent(L.rec, light, now()) end
+  if light_type(light) == "switch" then IO.send_to_device(light, level > 0 and "ON" or "OFF", {})
+  else
+    -- SDK CHECK: the light proxy's RAMP_TO_LEVEL { LEVEL, TIME (ms) }
+    IO.send_to_device(light, "RAMP_TO_LEVEL", { LEVEL = math.floor(level + 0.5), TIME = level > 0 and AUTO_RAMP_ON or AUTO_RAMP_OFF })
+  end
+  log(3, "Auto: %s %s", device_name(light), level > 0 and ("to " .. math.floor(level + 0.5) .. "%") or "off")
+  return true
+end
+local function live_level(l)
+  if SC.is_key(l) then return (S.scene_live[l] or {}).on and 100 or 0 end
+  local x = S.dev.live[l]
+  return x and x.level or 0
+end
+local function auto_env()
+  local a = S.settings.auto
+  return { send = S.auto_send, level = live_level, hold_s = a.ahead_s or 120, off_empty = a.off_empty ~= false,
+    occupied = function(room) return L.tracker and L.tracker.occupied[room] == true end,
+    rooms_of = function(l) return L.tracker and L.tracker.rooms_of[l] or {} end,
+    count = function(field, t) SH.count(stats(), t, field) end,
+    note = function(item) if L.shadow then SH.note(L.shadow, item) end end }
+end
 local function publish_prediction()
   local p = L.shadow and L.shadow.pending
   IO.set_var("PREDICTED_ROOM", p and room_name(p.rooms[1].room) or "")
@@ -476,11 +529,21 @@ local function sink_for(m, w_of, live)
   return {
     move = function(prev, from, to, t)
       MD.move(m, band_of(t), prev, from, to, w_of(t))
-      if sh() then SH.move(L.shadow, stats(), m, shadow_ctx(), prev, from, to, t); publish_prediction() end
+      if sh() then
+        local ctx = shadow_ctx()
+        SH.move(L.shadow, stats(), m, ctx, prev, from, to, t)
+        if L.auto and autoing() then AU.move(L.auto, auto_env(), m, ctx, to, L.shadow.pending, t) end
+        publish_prediction()
+      end
     end,
     still = function(room, gap, t) MD.still(m, band_of(t), room, gap, w_of(t)) end,
     leave = function(room, visit, t)
-      if sh() then SH.leave(L.shadow, stats(), shadow_ctx(), room, visit, t); publish_prediction() end
+      if sh() then
+        local ctx = shadow_ctx()
+        SH.leave(L.shadow, stats(), ctx, room, visit, t)
+        if L.auto and autoing() then AU.leave(L.auto, auto_env(), ctx, room, visit, t) end
+        publish_prediction()
+      end
       MD.leave(m, band_of(visit.t0), room, visit, w_of(t))
     end,
     off = function(room, light, gap, t)
@@ -497,7 +560,11 @@ local function sink_for(m, w_of, live)
       if live and after and after ~= before then log(4, "%s: hold time %d s (learned)", device_name(sensor), after) end
     end,
     occupied = live and function(room, on, t)
-      if on and sh() then SH.enter(L.shadow, stats(), m, shadow_ctx(), room, t) end
+      if on and sh() then
+        local ctx = shadow_ctx()
+        SH.enter(L.shadow, stats(), m, ctx, room, t)
+        if L.auto and autoing() then AU.enter(L.auto, auto_env(), m, ctx, room, t) end
+      end
       local e = L.room_events and L.room_events[room]
       if e then
         IO.set_var(e.var, on)
@@ -571,6 +638,7 @@ function S.tag_lights(all)
   local rooms_of = L.tracker and function(l) return L.tracker.rooms_of[l] end or nil
   local programmed = L.tracker and function(l) return L.tracker.programmed[l] == true end or nil
   for _, ev in ipairs(RC.ready(L.rec, now(), all, rooms_of, programmed)) do
+    if L.auto and ev.w ~= "driver" then AU.touched(L.auto, ev.l) end   -- someone else set it: it's theirs now
     LG.add(L.log, ev); TR.event(L.tracker, ev)
     L.model_dirty = true
   end
@@ -583,6 +651,7 @@ local function learn_tick()
   local t = now()
   TR.tick(L.tracker, t)
   if L.shadow and L.shadow.pending then SH.expire(L.shadow, t); if not L.shadow.pending then publish_prediction() end end
+  if L.auto and autoing() then AU.tick(L.auto, auto_env(), t) end
   L.ticks = (L.ticks or 0) + 1
   if L.ticks % 4 == 0 then
     LG.flush(L.log)
@@ -614,7 +683,9 @@ local function set_mode(mode, why)
     L.day = os.date("%Y-%m-%d", now())
   end
   -- Shadow starts with nothing pending; leaving it clears the prediction
-  L.shadow = mode == "Shadow" and SH.new() or nil
+  L.shadow = (mode == "Shadow" or mode == "Auto") and SH.new() or nil
+  -- Auto starts with nothing lit by it; leaving it leaves the lights as they are
+  L.auto = mode == "Auto" and AU.new() or nil
   publish_prediction()
   if why ~= "boot" then save_settings() end
   IO.update_prop("Mode", mode)
@@ -622,6 +693,7 @@ local function set_mode(mode, why)
   IO.update_prop("Recording Since", (S.settings.started_at or 0) > 0 and stamp(S.settings.started_at) or "Not started")
   IO.update_prop("Status", mode == "Record" and "Recording: learning how lights and rooms are used. No lights are switched by the driver."
     or mode == "Shadow" and "Shadow: learning, and scoring what it would do against what people do. No lights are switched by the driver."
+    or mode == "Auto" and "Auto: lighting the way ahead and the rooms people are in, and turning off empty rooms. Still learning."
     or "Setup: draw the home and place lights and sensors on the Setup tab")
   if why ~= "boot" then fire("Mode Changed") end   -- not on every restart
   log(3, "Mode %s -> %s", old, mode)
@@ -785,6 +857,7 @@ function OnDeviceEvent(firingDeviceId, eventId)
   local sent = L.rec.sent[key]
   local who = (sent and t - sent <= RC.DRIVER_S and t >= sent) and "driver" or RC.scene_who(L.rec, t)
   local ev = { t = t, sc = key, a = l.on and 1 or 0, w = who }
+  if L.auto and who ~= "driver" then AU.touched(L.auto, key) end
   LG.add(L.log, ev); TR.event(L.tracker, ev)
   L.model_dirty = true
 end
@@ -797,7 +870,11 @@ function S.plan_changed()
   if S.sweep_room_vars then S.sweep_room_vars() end
   if not L.model then return end
   sync_rooms()
-  if recording() then build_tracker() end
+  if recording() then
+    local lit = L.tracker and L.tracker.auto_lit
+    build_tracker()
+    if lit then for l, v in pairs(lit) do L.tracker.auto_lit[l] = v end end   -- (what Auto lit stays its own)
+  end
   publish_learning(true)
 end
 
@@ -843,7 +920,8 @@ local function shadow_info()
       lights[#lights + 1] = { name = device_name(id), level = type(x) == "table" and x.level or J.null }
     end
     recent[#recent + 1] = { t = e.t, kind = e.kind, room = e.room and room_name(e.room) or J.null, from = e.from and room_name(e.from) or J.null,
-      to = e.to and room_name(e.to) or J.null, said = e.said and room_name(e.said) or J.null, p = e.p or J.null, after = e.after or J.null, lights = lights }
+      to = e.to and room_name(e.to) or J.null, said = e.said and room_name(e.said) or J.null, p = e.p or J.null, after = e.after or J.null, lights = lights,
+      why = e.why or J.null }
   end
   local p = L.shadow and L.shadow.pending
   return { active = shadowing(), totals = sc.totals, rooms = rooms, ready = sc.ready, days = days, recent = recent,
@@ -1546,6 +1624,7 @@ local function api_request(method, path, query, body)
           a[x[2]] = v; IO.update_prop(x[1], tostring(v))
         end
       end
+      if b.auto.off_empty ~= nil then a.off_empty = b.auto.off_empty == true; IO.update_prop("Turn Off Empty Rooms", a.off_empty and "Yes" or "No") end
     end
     if b.bands ~= nil then
       local e, err = B.clean(b.bands)
@@ -1911,7 +1990,11 @@ function OnPropertyChanged(strProperty)
       local ok, err = set_mode(v, "composer")
       if not ok then log(1, "Mode: %s", err); IO.update_prop("Mode", S.settings.mode); IO.update_prop("Status", "Mode not changed: " .. err) end
     end
-  elseif strProperty == "Prediction Confidence (%)" or strProperty == "Path Level (Evening)" or strProperty == "Path Level (Night)" then
+  elseif strProperty == "Turn Off Empty Rooms" then
+    local v = IO.prop("Turn Off Empty Rooms") == "Yes"
+    if v ~= (S.settings.auto.off_empty ~= false) then S.settings.auto.off_empty = v; S.settings_unreadable = nil; save_settings() end
+  elseif strProperty == "Prediction Confidence (%)" or strProperty == "Path Level (Evening)" or strProperty == "Path Level (Night)"
+    or strProperty == "Path Level (Day)" or strProperty == "Light Ahead Hold (s)" then
     for _, x in ipairs(AUTO_PROPS) do
       local v = tonumber(IO.prop(x[1]) or "")
       if x[1] == strProperty and v and v >= x[3] and v <= x[4] and v ~= S.settings.auto[x[2]] then S.settings.auto[x[2]] = v; S.settings_unreadable = nil; save_settings() end
@@ -1957,6 +2040,7 @@ function OnDriverLateInit()
   end
   IO.update_prop("Learning Fade (days)", tostring(S.settings.learn.fade_days))
   for _, x in ipairs(AUTO_PROPS) do IO.update_prop(x[1], tostring(S.settings.auto[x[2]])) end
+  IO.update_prop("Turn Off Empty Rooms", S.settings.auto.off_empty == false and "No" or "Yes")
   S.learn_timer = IO.timer(15000, learn_tick, true)
   -- listeners can miss a change: read everything again every 5 minutes; look for new devices every 30
   S.reread_timer = IO.timer(300000, function() DV.reread(S.dev, now(), inverted()); S.av_reread() end, true)

@@ -29,13 +29,15 @@ T.LIGHT_WINDOW = 60    -- s: a light turned on this soon after motion in its roo
 T.AGREE_WINDOW = 20
 T.EXIT_MAX = 240 * 60  -- s: a room that stays occupied until they leave does so at most this long by default
 T.EXIT_SETTLE = 10     -- s: motion in it this soon after they walked out is them on the way out, not back in
+T.DECLINE_WINDOW = 120   -- s: a light this driver turned on, turned off by a person this soon: not wanted
 T.BUSY_MAX = 600       -- s: a sensor still showing motion counts as someone just there, for at most this long
 
 --- fp: the floorplan (lib/floorplan.lua). levels: { [light id] = level } where the lights are now.
 function T.new(fp, sink, timer, levels, hold)
   local tr = { sink = sink or {}, timer = timer or function() return 300 end, holdf = hold or function() return nil end, hold_set = {}, seen = {}, cleared = {},
     covers = {}, rooms_of = {}, programmed = {}, adj = {}, names = {}, kind = {},
-    occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {} }
+    occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {},
+    auto_lit = {}, auto_at = {} }   -- auto_lit: lights this driver turned on (Auto mode) that nobody has touched since: { [light] = level }
   -- rooms joined by openings or open plan (lib/floorplan.lua)
   tr.adj = require("lib.floorplan").graph(fp)
   tr.via, tr.dwell, tr.until_exit = {}, {}, {}
@@ -99,9 +101,12 @@ end
 local function enter(tr, room, t)
   if tr.occupied[room] then return end
   tr.occupied[room] = true
-  local before = {}
-  for _, l in ipairs(lights_in(tr, room)) do if (tr.levels[l] or 0) > 0 then before[l] = true end end
-  tr.visit[room] = { t0 = t, last = t, on = {}, before = before, lights = lights_in(tr, room) }
+  local before, auto = {}, {}
+  for _, l in ipairs(lights_in(tr, room)) do
+    -- (a light this driver lit ahead of them wasn't on "before": it was on for this visit)
+    if tr.auto_lit[l] then auto[l] = tr.auto_lit[l] elseif (tr.levels[l] or 0) > 0 then before[l] = true end
+  end
+  tr.visit[room] = { t0 = t, last = t, on = {}, before = before, lights = lights_in(tr, room), auto = auto, declined = {} }
   call(tr, "occupied", room, true, t)
 end
 
@@ -230,6 +235,28 @@ T.VIA_MAX = 3600      -- s: and the room counts as occupied at most this long wi
 function T.light(tr, t, light, level, prev, who)
   level, prev = tonumber(level) or 0, tonumber(prev) or tr.levels[light] or 0
   tr.levels[light] = level
+  if who == "driver" then
+    -- this driver switched it (Auto mode): not evidence by itself. A light it turned on during a visit counts as
+    -- wanted at that level unless someone turns it off again during the visit (lib/model.lua M.wanted)
+    tr.auto_lit[light] = level > 0 and level or nil
+    tr.auto_at[light] = t
+    for _, room in ipairs(tr.rooms_of[light] or {}) do
+      local v = tr.visit[room]
+      if v and level > 0 then v.auto = v.auto or {}; v.auto[light] = level; v.before[light] = nil end
+    end
+    return
+  end
+  if tr.auto_lit[light] then
+    tr.auto_lit[light] = nil
+    if who == "person" and level == 0 and t - (tr.auto_at[light] or 0) <= T.DECLINE_WINDOW then
+      -- someone turned off a light this driver had just turned on: not wanted on this visit (later, on the way
+      -- out, it was used)
+      for _, room in ipairs(tr.rooms_of[light] or {}) do
+        local v = tr.visit[room]
+        if v and v.auto and v.auto[light] then v.declined = v.declined or {}; v.declined[light] = true end
+      end
+    end
+  end
   if who ~= "person" or tr.programmed[light] then return end   -- (also old log entries, from before it was marked)
   for _, room in ipairs(tr.rooms_of[light] or {}) do
     local via = tr.via[room]

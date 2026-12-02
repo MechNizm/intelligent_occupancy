@@ -1,8 +1,8 @@
 # Intelligent Occupancy
 
-Version 0.3 (phases 1 to 3 of the plan). Copyright MechNizm Creative Studios.
+Version 0.4 (phases 1 to 4 of the plan). Copyright MechNizm Creative Studios.
 
-Intelligent Occupancy learns how a household moves through the home and, in later versions, lights the way ahead and turns lights off in empty rooms. In this version you draw the home, place every light and motion sensor on it, and then switch to **Record** mode: the driver watches motion and light changes and learns which rooms people move between, which lights they use, and how long rooms stay occupied. Then **Shadow** mode: it goes on learning and works out what it would do, and scores itself against what people actually did. **It never sends a command to a light.**
+Intelligent Occupancy learns how a household moves through the home, then lights the way ahead and turns lights off in empty rooms. You draw the home, place every light and motion sensor on it, and then switch to **Record** mode: the driver watches motion and light changes and learns which rooms people move between, which lights they use, and how long rooms stay occupied. Then **Shadow** mode: it goes on learning and works out what it would do, and scores itself against what people actually did. Then **Auto** mode: it does it. **Only in Auto mode does the driver switch lights by itself.**
 
 ## Getting started
 
@@ -20,6 +20,7 @@ Intelligent Occupancy learns how a household moves through the home and, in late
 7. Press **Save**. The **Checks** page says when the plan is ready for Record mode.
 8. On the **Insights** tab, set Mode to **Record** (or use the Mode property). Leave it recording for two to four weeks of normal living.
 9. When Learning Ready fires (80% learned), set Mode to **Shadow** and watch the **Shadow report** until it says the predictions are good enough for Auto mode.
+10. Set each room's **Light ahead** slider (the room's panel on the Setup tab), then set Mode to **Auto**.
 
 ## The Setup tab
 
@@ -152,12 +153,39 @@ The **Shadow report** on the Insights tab scores the last 7 days:
 
 It is **ready for Auto mode** when the next room is right at least 70% of the time in each main room (the rooms most predicted moves start from), over 20 or more predictions. The report also shows each day, each room, and its latest decisions in plain words.
 
+## Auto mode
+
+Auto mode learns and scores itself as Shadow mode does, and switches the lights:
+
+- **Lighting the way ahead.** At each move into a room, the rooms people are likely to go to next have their linked lights turned on at the path level, so people walk into a lit room. A light already on is left as it is. The path level is Path Level (Day) in the morning and afternoon (100% by default: the room's usual level), Path Level (Evening) in the evening, and Path Level (Night) late, at night and early. It is never brighter than the room's usual level.
+- **In the room.** When someone comes in, the room's linked lights go to their usual level for that time of day (up from the path level, or on from off). A light a person has already set is left alone.
+- **Wrong guesses.** When they go another way, a room lit ahead that is no longer expected from where they are now, and that nobody is in, goes off again. A room lit ahead that nobody reaches within **Light Ahead Hold** (120 s by default) goes off too. A light someone has changed since it was lit ahead is theirs, and is left on.
+- **Empty rooms.** When a room has been still for its vacancy time, its lights go off (**Turn Off Empty Rooms**). A light shared with another room stays on while that room is occupied.
+
+Rooms with automatic control off, Manual only rooms, and lights marked as switched by the home's own programming are never touched. Lights the driver switches are tagged as its own, so they aren't learned as a person's. A light it turned on that people leave on still counts as wanted; one a person turns off within 2 minutes counts as not wanted, so a room it lights wrongly stops being lit in time.
+
+### Light ahead, room by room
+
+Each room has a **Light ahead** slider on its panel on the Setup tab. It sets how sure the driver must be that someone is heading for that room before lighting it:
+
+| Slider | Lights the room ahead when |
+| --- | --- |
+| Far left (0) | Never: only once someone is in the room |
+| 25 | 78% or more of walks from the room next door come here |
+| 50 | 55% or more |
+| 75 | 33% or more |
+| Far right (100) | 10% or more: whenever they might be heading here |
+
+Further right lights more rooms that nobody then walks into (they go off again once people go another way); further left keeps a room dark until someone is in it. A room left on the home's setting uses Prediction Confidence (60%, about 44 on the slider). Up to three rooms are lit ahead at once. Moves are only predicted once 10 or more have been seen from that room at that time of day.
+
+The Shadow report's **Rooms lit ahead, walked into** tile shows how often a room lit ahead was then used: if it is low, move the sliders of the rooms in the Latest decisions list marked **unused** to the left.
+
 ## Programming
 
 | | |
 | --- | --- |
 | Events | Mode Changed, Home Occupied, Home Vacant, Learning Ready, New Device Found, Device Ready, and for each room `<Room> Occupied` and `<Room> Vacant` (Automation Paused, Automation Resumed and Override Detected arrive with Auto mode) |
-| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow mode), `PREDICTION_SCORE` (last 7 days), `AV_ON_ROOMS` (the rooms whose audio or video is on), `CONTROL_ENABLED`, `CONTROL_OFF_ROOMS`, `LAST_CONTROL_ROOM`, and `<Room> Occupied` and `<Room> Automatic Control` for each room |
+| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow and Auto modes), `PREDICTION_SCORE` (last 7 days), `AV_ON_ROOMS` (the rooms whose audio or video is on), `CONTROL_ENABLED`, `CONTROL_OFF_ROOMS`, `LAST_CONTROL_ROOM`, and `<Room> Occupied` and `<Room> Automatic Control` for each room |
 | Conditionals | Mode is, Someone is home, Learning progress, Prediction score |
 | Commands | Set Mode, Forget Room Learning (room name), Forget All Learning (Confirm = FORGET), Relearn From History |
 
@@ -172,8 +200,11 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 | Status | What the driver is doing. |
 | Setup Checks | Ready for Record, or how many problems are left. |
 | Floorplan Saved, Settings Saved | When each was last saved, or why it couldn't be read. |
-| Mode | Setup (nothing recorded), Record or Shadow. |
-| Prediction Confidence (%), Path Level (Evening), Path Level (Night) | How sure it must be to predict, and how bright the path ahead is lit (Shadow now, Auto later). |
+| Mode | Setup (nothing recorded), Record, Shadow or Auto. |
+| Prediction Confidence (%) | How sure it must be to predict; also the Light ahead setting of rooms whose slider is left on the home's setting. |
+| Path Level (Day), Path Level (Evening), Path Level (Night) | How bright rooms ahead are lit at each time of day (0 = not lit ahead then). |
+| Light Ahead Hold (s) | How long a room lit ahead waits for someone before its lights go off again. |
+| Turn Off Empty Rooms | Auto mode: turn off rooms once they have been still for their vacancy time. |
 | Prediction Score | The share of predictions right over the last 7 days. |
 | Learning Fade (days) | Counts lose half their weight in this many days. |
 | Learning Progress, Recording Since, Events Logged Today, Model Saved | How learning is going (updated at most once a minute). |

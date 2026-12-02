@@ -97,7 +97,7 @@ const FOLDER = "intelligent_occupancy";
 const EVENTS = ["Mode Changed", "Automation Paused", "Automation Resumed", "Home Occupied", "Home Vacant", "Learning Ready",
   "Override Detected", "New Device Found", "Device Ready",
   "Control Enabled", "Control Disabled", "Room Control Enabled", "Room Control Disabled"];   // 0.3.18
-const MODES = ["Setup", "Record", "Shadow"];   // Auto arrives in phase 4
+const MODES = ["Setup", "Record", "Shadow", "Auto"];   // Auto from 0.4.0
 
 // keypad Button Link connections for the whole home (each room's are added by the driver, from 1000)
 const buttonLink = (id, name) => `
@@ -147,9 +147,11 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.list("Mode", MODES),
       P.int("Learning Fade (days)", 7, 120, 30),
       P.ro("Learning Progress", "Not started"), P.ro("Recording Since", "Not started"), P.ro("Events Logged Today", "0"), P.ro("Model Saved", ""),
-      P.label("Predictions (Shadow mode now, Auto mode later)"),
+      P.label("Predictions and Auto Mode"),
       P.int("Prediction Confidence (%)", 40, 95, 60),
-      P.int("Path Level (Evening)", 0, 100, 40), P.int("Path Level (Night)", 0, 100, 10),
+      P.int("Path Level (Day)", 0, 100, 100), P.int("Path Level (Evening)", 0, 100, 40), P.int("Path Level (Night)", 0, 100, 10),
+      P.int("Light Ahead Hold (s)", 30, 900, 120),
+      P.list("Turn Off Empty Rooms", ["Yes", "No"]),
       P.ro("Prediction Score", "Shadow mode not run yet"),
       P.label("Automatic Control"),
       P.ro("Control Status", "On in every room"),
