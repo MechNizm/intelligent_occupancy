@@ -3,33 +3,82 @@
   on scoring it.
 
     - Light ahead: at each move, the rooms predicted next (each room's Light ahead slider sets how sure it must be,
-      SH.threshold) get their linked lights at the path level, so they walk into a lit room.
-    - Wrong: when they move on and a room lit ahead is no longer predicted from where they are now, and nobody is
-      in it, it goes off again. A room lit ahead that nobody reaches within the hold time goes off too.
+      SH.threshold) get their linked lights at the path level, so they walk into a lit room. Lights that are only
+      switches are skipped unless Path Lights on Switches allows them.
+    - Unused: when they move on and a room lit ahead is no longer predicted from where they are now, and nobody is
+      in it, it goes off again. A room lit ahead that nobody reaches within the Path Timeout goes off too.
     - In the room: its linked lights go to their usual level (from the path level, or from off).
-    - Empty: when a room has been still for its vacancy time, its lights go off (Turn Off Empty Rooms).
-  Only lights it still has as it set them are turned off as wrong: one a person has touched since is theirs.
-  A light shared with another room is left on while that room is occupied. Rooms whose automatic control is off
-  (lib/control.lua) are left alone.
+    - Empty: when a room has been still for its vacancy time, the lights this driver turned on there (every light,
+      with the room's "Vacancy applies to all lights") dim to half for the Warning Time, then go off. Motion during
+      the warning brings them back and lengthens the room's timer (boost: the driver's vacancy_timer reads it).
+  Rules (spec, Auto mode):
+    - Manual override: a person changing a light in a room puts the room on hold for the Hold Time, or until it is
+      vacant. A light turned off by hand in an occupied room holds the room until it is vacant. On hold the driver
+      neither turns lights on nor off there.
+    - Never off in a room with motion in the last OFF_GUARD seconds.
+    - Night mode rooms (bedrooms unless set): no automatic on in the night bands (night, late), and no vacancy off
+      for lights a person turned on.
+    - After-dark rooms (outside rooms unless set): nothing turned on between sunrise and sunset.
+    - Each room's Automation: full, off_only (no automatic on), on_only (no automatic off), none.
+    - Pause (the whole home): nothing turned on or off. Rooms whose automatic control is off are left alone.
+  A light shared with another room is left on while that room is occupied.
 
   st = { ahead = { [room] = { t, from, lights = { [light] = true } } },
-         lit = { [light] = { room, level, t, why = "ahead" | "visit" } } }
+         lit = { [light] = { room, level, t, why = "ahead" | "visit" } }   -- as it set them, untouched since
+         mine = { [light] = true }        -- it turned them on, and nobody has turned them off since
+         hold = { [room] = { t, until_t (nil: until vacant), why = "changed" | "dark" } },
+         warn = { [room] = { t, levels = { [light] = level before the dim } } },
+         boost = { [room] = n } }         -- times someone came back during a warning since the room last went off
   env (from the driver):
-    send(light, level)        switch a light (0 = off); marks it as this driver's (lib/recorder.lua)
-    level(light) -> level     where it is now
+    send(light, level)          switch a light (0 = off); marks it as this driver's (lib/recorder.lua)
+    level(light) -> level       where it is now
     occupied(room) -> bool
     rooms_of(light) -> { room ids }
-    hold_s                    how long a room lit ahead waits for them
-    off_empty                 turn off rooms that empty
-    count(field, t)           day stats: ahead (rooms lit ahead), ahead_used (walked into), ahead_off (turned off
-                              unused), auto_on, auto_off
-    note(item)                recent decisions (the Shadow report's list)
+    room(room) -> { automation, vacancy_all, night, after_dark }   the room's settings (defaults already applied)
+    paused() -> bool
+    night_band(t) -> bool       the night bands (night, late)
+    dark(t) -> bool             between sunset and sunrise
+    motion_age(room, t) -> seconds since motion there (nil: none seen)
+    skip_path(light) -> bool    not used as a path light (a switch, unless allowed)
+    is_switch(light) -> bool    on or off only (it can't dim for the warning)
+    path_s, hold_s, warn_s, off_empty   the Path Timeout, Hold Time and Warning Time (s); Turn Off Empty Rooms
+    override(room)              a person took over a room (the Override Detected event)
+    count(field, t)             day stats: ahead, ahead_used, ahead_off, auto_on, auto_off, warned, came_back, holds
+    note(item)                  recent decisions (the Shadow report's list)
 ]]
 local SH = require("lib.shadow")
 
 local A = {}
+A.OFF_GUARD = 60      -- s: never turn lights off in a room with motion this recently
+A.BOOST_MAX = 3
 
-function A.new() return { ahead = {}, lit = {} } end
+function A.new() return { ahead = {}, lit = {}, mine = {}, hold = {}, warn = {}, boost = {} } end
+
+local function policy(env, room) return env.room(room) or { automation = "full" } end
+
+--- is the room on hold (a person took over)? Ends at its time.
+function A.held(st, room, t)
+  local h = st.hold[room]
+  if h and h.until_t and t >= h.until_t then st.hold[room] = nil; h = nil end
+  return h ~= nil
+end
+
+local function may_on(st, env, ctx, room, t)
+  if env.paused() or (ctx.held and ctx.held(room)) or A.held(st, room, t) then return false end
+  local p = policy(env, room)
+  if p.automation ~= "full" and p.automation ~= "on_only" then return false end
+  if p.after_dark and not env.dark(t) then return false end
+  return true
+end
+
+local function may_off(st, env, ctx, room, t)
+  if env.paused() or (ctx.held and ctx.held(room)) or A.held(st, room, t) then return false end
+  local p = policy(env, room)
+  if p.automation ~= "full" and p.automation ~= "off_only" then return false end
+  local age = env.motion_age(room, t)
+  if age and age < A.OFF_GUARD then return false end
+  return true
+end
 
 -- is the light also in another room someone is in?
 local function busy_elsewhere(env, light, room)
@@ -40,18 +89,23 @@ end
 local function turn_on(st, env, room, light, level, why, t)
   env.send(light, level)
   st.lit[light] = { room = room, level = level, t = t, why = why }
+  st.mine[light] = true
+end
+local function turn_off(st, env, light)
+  env.send(light, 0)
+  st.lit[light] = nil; st.mine[light] = nil
 end
 
-local function off_ahead(st, env, room, t, why)
+local function off_ahead(st, env, ctx, room, t, why)
   local a = st.ahead[room]
   if not a then return end
+  local age = env.motion_age(room, t)
+  if env.paused() or (age and age < A.OFF_GUARD) then return end
   st.ahead[room] = nil
   local off = {}
   for l in pairs(a.lights) do
     local x = st.lit[l]
-    if x and x.why == "ahead" and x.room == room and not busy_elsewhere(env, l, room) then
-      env.send(l, 0); st.lit[l] = nil; off[#off + 1] = l
-    end
+    if x and x.why == "ahead" and x.room == room and not busy_elsewhere(env, l, room) then turn_off(st, env, l); off[#off + 1] = l end
   end
   env.count("ahead_off", t)
   if #off > 0 then env.note({ t = t, kind = "ahead_off", room = room, why = why, lights = off }) end
@@ -63,14 +117,16 @@ function A.move(st, env, model, ctx, to, pending, t)
   local want = {}
   if #rooms > 0 then
     for _, x in ipairs(SH.path(nil, model, ctx, rooms, t)) do
-      want[x.room] = want[x.room] or {}
-      want[x.room][x.light] = x.level
+      if not env.skip_path(x.light) and may_on(st, env, ctx, x.room, t) then
+        want[x.room] = want[x.room] or {}
+        want[x.room][x.light] = x.level
+      end
     end
   end
   -- rooms lit ahead that aren't expected any more from here, and nobody is in: it got them wrong
   -- (not the room they've just walked into: that's a visit now)
   for room in pairs(st.ahead) do
-    if room ~= to and not want[room] and not env.occupied(room) then off_ahead(st, env, room, t, "wrong") end
+    if room ~= to and not want[room] and not env.occupied(room) then off_ahead(st, env, ctx, room, t, "wrong") end
   end
   for room, lights in pairs(want) do
     if room ~= to then
@@ -91,10 +147,21 @@ function A.move(st, env, model, ctx, to, pending, t)
   end
 end
 
---- someone came into a room: its linked lights to their usual level (unless a person set them already)
+--- someone came into a room: back from a warning, or its linked lights to their usual level
 function A.enter(st, env, model, ctx, room, t)
   if st.ahead[room] then st.ahead[room] = nil; env.count("ahead_used", t) end
-  if ctx.held and ctx.held(room) then return end
+  local w = st.warn[room]
+  if w then
+    -- motion during the warning: back as they were, and the room waits longer next time
+    st.warn[room] = nil
+    st.boost[room] = math.min(A.BOOST_MAX, (st.boost[room] or 0) + 1)
+    for l, lv in pairs(w.levels) do env.send(l, lv) end
+    env.count("came_back", t)
+    env.note({ t = t, kind = "came_back", room = room })
+  end
+  if not may_on(st, env, ctx, room, t) then return end
+  local p = policy(env, room)
+  if p.night and env.night_band(t) then return end   -- night mode: no automatic on at night (path lights only)
   local on = {}
   for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip)) do
     local cur = env.level(x.light) or 0
@@ -106,25 +173,91 @@ function A.enter(st, env, model, ctx, room, t)
   if #on > 0 then env.count("auto_on", t); env.note({ t = t, kind = "auto_on", room = room, lights = on }) end
 end
 
---- the room has been still for its vacancy time: its lights off
-function A.leave(st, env, ctx, room, visit, t)
-  st.ahead[room] = nil
-  if not env.off_empty or (ctx.held and ctx.held(room)) then return end
-  local off = {}
-  for _, l in ipairs(visit.lights or {}) do
-    if (env.level(l) or 0) > 0 and not busy_elsewhere(env, l, room) then env.send(l, 0); st.lit[l] = nil; off[#off + 1] = l end
+-- the lights a vacancy turns off: those it turned on, or all with Vacancy applies to all lights (not, in a night
+-- mode room, ones a person turned on)
+local function vacancy_lights(st, env, room, lights)
+  local p = policy(env, room)
+  local out = {}
+  for _, l in ipairs(lights or {}) do
+    if (env.level(l) or 0) > 0 and not busy_elsewhere(env, l, room) and (st.mine[l] or (p.vacancy_all and not p.night)) then out[#out + 1] = l end
   end
+  return out
+end
+
+local function finish_off(st, env, room, lights, t)
+  local off = {}
+  for _, l in ipairs(lights) do if (env.level(l) or 0) > 0 and not busy_elsewhere(env, l, room) then turn_off(st, env, l); off[#off + 1] = l end end
+  st.boost[room] = nil
   if #off > 0 then env.count("auto_off", t); env.note({ t = t, kind = "auto_off", room = room, lights = off }) end
 end
 
---- every few seconds: rooms lit ahead that nobody reached in time
-function A.tick(st, env, t)
+--- the room has been still for its vacancy time: the hold ends; its lights dim for the warning, then go off
+function A.leave(st, env, ctx, room, visit, t)
+  st.ahead[room] = nil
+  st.hold[room] = nil   -- a hold lasts until the room is vacant
+  if not env.off_empty or not may_off(st, env, ctx, room, t) then return end
+  local list = vacancy_lights(st, env, room, visit.lights)
+  if #list == 0 then return end
+  if (env.warn_s or 0) <= 0 then return finish_off(st, env, room, list, t) end
+  local levels = {}
+  for _, l in ipairs(list) do
+    local lv = env.level(l) or 0
+    levels[l] = lv
+    -- (a switch can't dim: it stays on through the warning)
+    if not env.is_switch(l) then env.send(l, math.max(1, math.floor(lv / 2 + 0.5))) end
+  end
+  st.warn[room] = { t = t, levels = levels }
+  env.count("warned", t)
+  env.note({ t = t, kind = "warn", room = room, lights = list })
+end
+
+--- every few seconds: holds that ended, rooms lit ahead that nobody reached, warnings that ran out
+function A.tick(st, env, ctx, t)
+  for room in pairs(st.hold) do A.held(st, room, t) end
   for room, a in pairs(st.ahead) do
-    if t - a.t > (env.hold_s or 120) and not env.occupied(room) then off_ahead(st, env, room, t, "timeout") end
+    if t - a.t > (env.path_s or 45) and not env.occupied(room) then off_ahead(st, env, ctx, room, t, "timeout") end
+  end
+  for room, w in pairs(st.warn) do
+    if t - w.t >= (env.warn_s or 0) then
+      st.warn[room] = nil
+      if not env.occupied(room) and may_off(st, env, ctx, room, t) then
+        local list = {}
+        for l in pairs(w.levels) do list[#list + 1] = l end
+        finish_off(st, env, room, list, t)
+      end
+    end
   end
 end
 
---- a person (or a scene, or programming) changed a light: it's theirs now
-function A.touched(st, light) st.lit[light] = nil end
+--- someone (or a scene, or programming) changed a light. A person's change puts its rooms on hold.
+--- who: the recorder's tag (person, quiet, scene, programmed)
+function A.touched(st, env, light, level, who, t)
+  st.lit[light] = nil
+  if (level or 0) == 0 then st.mine[light] = nil end
+  if who ~= "person" or not env then return end
+  for _, room in ipairs(env.rooms_of(light) or {}) do
+    if policy(env, room).automation ~= "none" then
+      local occ = env.occupied(room)
+      local h = st.hold[room]
+      -- off by hand in an occupied room: held (dark) until vacant; otherwise for the Hold Time, or until vacant
+      if (level or 0) == 0 and occ then st.hold[room] = { t = t, why = "dark" }
+      elseif not (h and h.until_t == nil) then st.hold[room] = { t = t, until_t = t + (env.hold_s or 1800), why = "changed" } end
+      st.warn[room] = nil
+      st.ahead[room] = nil
+      if not h then env.count("holds", t); env.note({ t = t, kind = "hold", room = room, why = st.hold[room].why }); env.override(room) end
+    end
+  end
+end
+
+--- a room's settings with the defaults: night mode for bedrooms, after dark for outside rooms
+function A.room_policy(r)
+  if not r then return { automation = "full" } end
+  local auto = ({ full = true, off_only = true, on_only = true, none = true })[r.automation] and r.automation or "full"
+  local night = r.night
+  if type(night) ~= "boolean" then night = r.type == "bedroom" end
+  local dark = r.after_dark
+  if type(dark) ~= "boolean" then dark = r.type == "outside" end
+  return { automation = auto, vacancy_all = r.vacancy_all == true, night = night, after_dark = dark }
+end
 
 return A

@@ -97,6 +97,12 @@ function F.clean(raw)
           -- walking out, for at most exit_max minutes (lib/tracker.lua)
           dwell = (tonumber(r.dwell) and tonumber(r.dwell) >= 1 and tonumber(r.dwell) <= 240) and math.floor(tonumber(r.dwell) + 0.5) or J.null,
           until_exit = r.until_exit == true,
+          -- Auto mode (0.4.1): automation full | off_only | on_only | none; vacancy_all: a vacancy turns off every
+          -- light, not only those the driver turned on; night (bedrooms unless set) and after_dark (outside rooms
+          -- unless set): true / false, null = by the room's type (lib/auto.lua AU.room_policy)
+          automation = ({ full = true, off_only = true, on_only = true, none = true })[r.automation] and r.automation or "full",
+          vacancy_all = r.vacancy_all == true,
+          night = J.null, after_dark = J.null,   -- (set below: false must survive)
           -- Light ahead (Auto mode, lib/shadow.lua SH.threshold): 0 only once someone is in it, up to 100 lit ahead
           -- whenever they might be heading here; null = the home's Prediction Confidence
           ahead = (tonumber(r.ahead) and tonumber(r.ahead) >= 0 and tonumber(r.ahead) <= 100) and math.floor(tonumber(r.ahead) + 0.5) or J.null,
@@ -104,6 +110,9 @@ function F.clean(raw)
           -- the Control4 room whose audio and video it shows (lib/avrooms.lua): a device id, 0 = none, null = same name
           c4room = (tonumber(r.c4room) and tonumber(r.c4room) >= 0 and tonumber(r.c4room) < 1e9) and math.floor(tonumber(r.c4room)) or J.null,
           marks = J.null }
+        local room = fp.rooms[#fp.rooms]
+        if type(r.night) == "boolean" then room.night = r.night end
+        if type(r.after_dark) == "boolean" then room.after_dark = r.after_dark end
         -- where the room's name, AV icons and control badge are drawn, when moved by hand (metres; missing = the default place)
         local m = type(r.marks) == "table" and r.marks or {}
         local marks, any = {}, false

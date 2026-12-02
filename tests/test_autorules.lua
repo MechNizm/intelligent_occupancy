@@ -1,0 +1,144 @@
+-- Auto mode's room rules (lib/auto.lua) with a stand-in driver: night mode, after dark, each room's Automation,
+-- the 60 s guard, switches, holds; and sunrise / sunset (lib/sun.lua)
+local T = require("t")
+local AU = require("lib.auto")
+local MD = require("lib.model")
+local SUN = require("lib.sun")
+
+-- a model: in band "b", the bedroom's light 1 (dimmer, 60%) and the garden's light 2 are used on every visit;
+-- from the hall people go to the bedroom or the garden
+local m = MD.new(0)
+for _ = 1, 10 do
+  MD.leave(m, "b", "bed", { t0 = 0, last = 10, on = { [1] = 60 }, before = {}, lights = { 1 } }, 1)
+  MD.leave(m, "b", "garden", { t0 = 0, last = 10, on = { [2] = 100 }, before = {}, lights = { 2 } }, 1)
+  MD.leave(m, "b", "study", { t0 = 0, last = 10, on = { [3] = 100 }, before = {}, lights = { 3 } }, 1)
+end
+
+local function setup(rooms, o)
+  o = o or {}
+  local E = { sent = {}, levels = {}, occ = {}, ages = {}, night = o.night or false, dark = o.dark ~= false, paused = false, switches = o.switches or {} }
+  local env = {
+    send = function(l, lv) E.sent[#E.sent + 1] = { l = l, lv = lv }; E.levels[l] = lv end,
+    level = function(l) return E.levels[l] or 0 end,
+    occupied = function(r) return E.occ[r] == true end,
+    rooms_of = function(l) return ({ [1] = { "bed" }, [2] = { "garden" }, [3] = { "study" } })[l] end,
+    room = function(r) return AU.room_policy(rooms[r]) end,
+    paused = function() return E.paused end,
+    night_band = function() return E.night end,
+    dark = function() return E.dark end,
+    motion_age = function(r) return E.ages[r] end,
+    skip_path = function(l) return E.switches[l] == true end,
+    is_switch = function(l) return E.switches[l] == true end,
+    path_s = 45, hold_s = 1800, warn_s = o.warn_s or 0, off_empty = true,
+    override = function(r) E.over = r end, count = function() end, note = function() end,
+  }
+  local ctx = { band = function() return "b" end, path_level = function() return 40 end, levels = E.levels,
+    occupied = function(r) return E.occ[r] == true end }
+  return AU.new(), env, ctx, E
+end
+local function last(E, l) local x for _, s in ipairs(E.sent) do if s.l == l then x = s end end return x and x.lv end
+local pending = { from = "hall", rooms = { { room = "bed", p = 0.5 }, { room = "garden", p = 0.4 }, { room = "study", p = 0.1 } } }
+
+-- defaults: bedrooms are night mode rooms, outside rooms only after dark
+local P = AU.room_policy({ type = "bedroom" })
+T.eq(P.night, true, "a bedroom is a night mode room"); T.eq(P.after_dark, false, "not after dark only")
+T.eq(AU.room_policy({ type = "outside" }).after_dark, true, "an outside room is after dark only")
+T.eq(AU.room_policy({ type = "bedroom", night = false }).night, false, "unless set")
+T.eq(AU.room_policy({ automation = "bogus" }).automation, "full", "Automation defaults to Full")
+
+local rooms = { bed = { type = "bedroom" }, garden = { type = "outside" }, study = { type = "other" } }
+
+-- night mode at night: lit ahead at the path level, but no automatic on once they're in
+local st, env, ctx, E = setup(rooms, { night = true })
+AU.move(st, env, m, ctx, "hall", pending, 100)
+T.eq(last(E, 1), 40, "bedroom lit ahead at the path level")
+E.occ.bed = true
+AU.enter(st, env, m, ctx, "bed", 110)
+T.eq(last(E, 1), 40, "night: not raised to its usual level")
+-- in the daytime it would be
+st, env, ctx, E = setup(rooms, { night = false })
+E.occ.bed = true
+AU.enter(st, env, m, ctx, "bed", 110)
+T.eq(last(E, 1), 60, "day: on at its usual level")
+
+-- night mode: a light a person turned on isn't turned off at a vacancy, even with Vacancy applies to all lights
+st, env, ctx, E = setup({ bed = { type = "bedroom", vacancy_all = true }, study = { vacancy_all = true } })
+E.levels[1], E.levels[3] = 50, 50   -- (people turned them on)
+E.ages.bed, E.ages.study = 300, 300
+AU.leave(st, env, ctx, "bed", { lights = { 1 } }, 400)
+AU.leave(st, env, ctx, "study", { lights = { 3 } }, 400)
+T.eq(last(E, 1), nil, "bedroom: the person's light is left on")
+T.eq(last(E, 3), 0, "study (not night mode): Vacancy applies to all lights turns it off")
+
+-- after dark only: the garden isn't lit in daylight
+st, env, ctx, E = setup(rooms, { dark = false })
+AU.move(st, env, m, ctx, "hall", pending, 100)
+T.eq(last(E, 2), nil, "garden not lit ahead in daylight")
+st, env, ctx, E = setup(rooms, { dark = true })
+AU.move(st, env, m, ctx, "hall", pending, 100)
+T.eq(last(E, 2), 40, "garden lit ahead after dark")
+
+-- each room's Automation
+for _, case in ipairs({ { "full", true, true }, { "off_only", false, true }, { "on_only", true, false }, { "none", false, false } }) do
+  st, env, ctx, E = setup({ study = { automation = case[1] } })
+  E.occ.study = true
+  AU.enter(st, env, m, ctx, "study", 100)
+  T.eq(last(E, 3) == 100, case[2], case[1] .. ": turned on")
+  E.levels[3] = 100; st.mine[3] = true; E.occ.study = false; E.ages.study = 300
+  AU.leave(st, env, ctx, "study", { lights = { 3 } }, 400)
+  T.eq(last(E, 3) == 0, case[3], case[1] .. ": turned off")
+end
+
+-- never off with motion in the last 60 s
+st, env, ctx, E = setup(rooms)
+E.levels[3] = 100; st.mine[3] = true; E.ages.study = 30
+AU.leave(st, env, ctx, "study", { lights = { 3 } }, 400)
+T.eq(last(E, 3), nil, "motion 30 s ago: left on")
+
+-- switches: not path lights unless allowed, and they stay on (can't dim) through the warning
+st, env, ctx, E = setup(rooms, { switches = { [3] = true }, warn_s = 20 })
+AU.move(st, env, m, ctx, "hall", pending, 100)
+T.eq(last(E, 3), nil, "a switch isn't lit ahead")
+E.levels[3] = 100; st.mine[3] = true; E.ages.study = 300
+AU.leave(st, env, ctx, "study", { lights = { 3 } }, 400)
+T.eq(last(E, 3), nil, "no dim for a switch")
+AU.tick(st, env, ctx, 421)
+T.eq(last(E, 3), 0, "off after the warning")
+
+-- holds: a person's change holds the room for the Hold Time; then it runs again
+st, env, ctx, E = setup(rooms)
+E.occ.study = true
+AU.touched(st, env, 3, 70, "person", 100)
+T.eq(E.over, "study", "Override Detected for the study")
+T.eq(st.hold.study.why, "changed", "held after a change")
+AU.enter(st, env, m, ctx, "study", 200)
+T.eq(last(E, 3), nil, "on hold: nothing turned on")
+T.eq(AU.held(st, "study", 100 + 1801), false, "the hold ends after 30 minutes")
+AU.touched(st, env, 3, 0, "person", 3000)
+T.eq(st.hold.study.why, "dark", "off by hand in an occupied room: held dark")
+T.eq(AU.held(st, "study", 3000 + 99999), true, "until the room is vacant, however long")
+AU.leave(st, env, ctx, "study", { lights = { 3 } }, 99999)
+T.eq(st.hold.study, nil, "vacant: the hold is over")
+AU.touched(st, env, 3, 50, "scene", 100000)
+T.eq(st.hold.study, nil, "a scene's change is no hold")
+
+-- pause: nothing on or off
+st, env, ctx, E = setup(rooms)
+E.paused = true
+AU.move(st, env, m, ctx, "hall", pending, 100)
+E.occ.study = true
+AU.enter(st, env, m, ctx, "study", 100)
+T.eq(#E.sent, 0, "paused: nothing sent")
+
+-- sunrise and sunset: London on midsummer's day, about 03:43 and 20:21 UTC; Sydney in December
+local r, s = SUN.times(os.time({ year = 2026, month = 6, day = 21, hour = 12 }), 51.5, -0.13)
+local function hm(x) local d = os.date("!*t", x); return d.hour * 60 + d.min end
+T.ok(math.abs(hm(r) - (3 * 60 + 43)) <= 3, "London sunrise " .. os.date("!%H:%M", r))
+T.ok(math.abs(hm(s) - (20 * 60 + 21)) <= 3, "London sunset " .. os.date("!%H:%M", s))
+T.eq(SUN.dark(r + 3600, 51.5, -0.13), false, "an hour after sunrise: light")
+T.eq(SUN.dark(s + 3600, 51.5, -0.13), true, "an hour after sunset: dark")
+T.eq(SUN.dark(r - 600, 51.5, -0.13), true, "just before sunrise: dark")
+local sr = SUN.times(os.time({ year = 2026, month = 12, day = 2, hour = 0 }), -33.87, 151.21)
+T.ok(math.abs(hm(sr) - (18 * 60 + 37)) <= 4, "Sydney sunrise (UTC) " .. os.date("!%H:%M", sr))
+T.eq(SUN.times(os.time({ year = 2026, month = 6, day = 21, hour = 12 }), 78.2, 15.6), "day", "Svalbard in June: no sunset")
+return T.n

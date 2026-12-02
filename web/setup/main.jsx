@@ -667,8 +667,27 @@ function LightAheadField({ r, set, conf }) {
     <div className="range-ends muted"><span>In the room only</span><span>Whenever they might come here</span></div>
     <small>{text}{own ? "" : ` (the home's setting, Prediction Confidence ${conf}%)`}.</small>
     {own && <button type="button" className="btn small" onClick={() => set("ahead", null)}>Use the home's setting</button>}
-    <small className="muted">In Auto mode, the room's lights come on at the path level before anyone reaches it, so they walk into a lit room. Further right, it lights the room on a weaker hunch, and lights more rooms that nobody then walks into. If it guessed wrong, the lights go off again once they've gone another way, or after Light Ahead Hold. At the far left the lights only come on once someone is in.</small>
+    <small className="muted">In Auto mode, the room's lights come on at the path level before anyone reaches it, so they walk into a lit room. Further right, it lights the room on a weaker hunch, and lights more rooms that nobody then walks into. If it guessed wrong, the lights go off again once they've gone another way, or after the Path Timeout. At the far left the lights only come on once someone is in.</small>
   </div>;
+}
+
+// Auto mode, room by room: what it may do here, and the night mode and after-dark rules (lib/auto.lua)
+const AUTOMATION = [["full", "Full: on and off"], ["off_only", "Off only: turns lights off, never on"], ["on_only", "On only: turns lights on, never off"], ["none", "None"]];
+function AutoRoomFields({ r, set }) {
+  const byType = (v, dflt) => v == null ? "" : v ? "yes" : "no";
+  const pick = v => v === "" ? null : v === "yes";
+  return <>
+    <Field label="Automation" hint="What Auto mode may do in this room. Off only suits a room where people like to choose their own lights but forget them.">
+      <select value={r.automation || "full"} onChange={e => set("automation", e.target.value)}>{AUTOMATION.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+    <Check label="Vacancy applies to all lights" checked={r.vacancy_all === true} onChange={v => set("vacancy_all", v)}
+      hint="When the room empties, turn off every light in it, not only the ones the driver turned on." />
+    <Field label="Night mode" hint="At night (the Night and Late bands) the lights aren't turned on automatically: only the dim path light ahead. Lights a person turned on are never turned off at a vacancy. Bedrooms are night mode rooms unless set.">
+      <select value={byType(r.night)} onChange={e => set("night", pick(e.target.value))}>
+        <option value="">{r.type === "bedroom" ? "On (a bedroom)" : "Off (not a bedroom)"}</option><option value="yes">On</option><option value="no">Off</option></select></Field>
+    <Field label="Only after dark" hint="Nothing is turned on here between sunrise and sunset (the Latitude and Longitude properties; without them, the evening to early-morning bands). Outside rooms are after dark only unless set.">
+      <select value={byType(r.after_dark)} onChange={e => set("after_dark", pick(e.target.value))}>
+        <option value="">{r.type === "outside" ? "Yes (outside)" : "No (indoors)"}</option><option value="yes">Yes</option><option value="no">No</option></select></Field>
+  </>;
 }
 
 function RoomControlField({ r, c, setLive, say, saved }) {
@@ -845,7 +864,10 @@ function Inspector(props) {
             {[...new Set([30, 60, 120, 180, 240, 360, 480, 720, r.exit_max || 240])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{mins(v)}</option>)}
           </select></Field>}
       </>}
-      {lights.length > 0 && !r.manual_only && <LightAheadField r={r} set={set} conf={(data && data.settings && data.settings.auto && data.settings.auto.confidence) || 60} />}
+      {lights.length > 0 && !r.manual_only && <>
+        <LightAheadField r={r} set={set} conf={(data && data.settings && data.settings.auto && data.settings.auto.confidence) || 60} />
+        <AutoRoomFields r={r} set={set} />
+      </>}
       {!sensors.length && !r.manual_only && <div className="f"><span>Watched through</span>
         <select value={r.via || ""} onChange={e => set("via", e.target.value || null)} className={lights.length && !r.via ? "bad" : ""}>
           <option value="">No neighbouring room</option>

@@ -149,9 +149,15 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.ro("Learning Progress", "Not started"), P.ro("Recording Since", "Not started"), P.ro("Events Logged Today", "0"), P.ro("Model Saved", ""),
       P.label("Predictions and Auto Mode"),
       P.int("Prediction Confidence (%)", 40, 95, 60),
-      P.int("Path Level (Day)", 0, 100, 100), P.int("Path Level (Evening)", 0, 100, 40), P.int("Path Level (Night)", 0, 100, 10),
-      P.int("Light Ahead Hold (s)", 30, 900, 120),
+      P.int("Path Level (Day)", 0, 100, 0), P.int("Path Level (Evening)", 0, 100, 40), P.int("Path Level (Night)", 0, 100, 10),
+      P.int("Path Timeout (s)", 15, 900, 45),
+      P.list("Path Lights on Switches", ["No", "Yes"]),
+      P.int("Ramp Time (s)", 0, 10, 2),
       P.list("Turn Off Empty Rooms", ["Yes", "No"]),
+      P.int("Warning Time (s)", 0, 120, 20),
+      P.int("Hold Time (min)", 1, 240, 30),
+      P.ro("Automation", "Running"),
+      P.str("Latitude", ""), P.str("Longitude", ""),
       P.ro("Prediction Score", "Shadow mode not run yet"),
       P.label("Automatic Control"),
       P.ro("Control Status", "On in every room"),
@@ -165,6 +171,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
     ],
     actions: [{ label: "Look for devices again", name: "REFRESH_DEVICES" }, { label: "Write the setup checks to the Lua log", name: "CHECK_SETUP" },
       { label: "Relearn from history", name: "RELEARN_FROM_HISTORY" },
+      { label: "Pause automation", name: "PAUSE_AUTOMATION" }, { label: "Resume automation", name: "RESUME_AUTOMATION" },
       { label: "Enable automatic control (whole home)", name: "ENABLE_CONTROL" }, { label: "Disable automatic control (whole home)", name: "DISABLE_CONTROL" }],
     commands: [
       { name: "SET_MODE", desc: "Set the mode to PARAM{Mode}", params: [{ name: "Mode", type: "LIST", items: MODES }] },
@@ -177,6 +184,10 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       { name: "ENABLE_ROOM_CONTROL", desc: "Enable automatic control in PARAM{Room}", params: [{ name: "Room", type: "DYNAMIC_LIST" }] },
       { name: "DISABLE_ROOM_CONTROL", desc: "Disable automatic control in PARAM{Room}", params: [{ name: "Room", type: "DYNAMIC_LIST" }] },
       { name: "TOGGLE_ROOM_CONTROL", desc: "Toggle automatic control in PARAM{Room}", params: [{ name: "Room", type: "DYNAMIC_LIST" }] },
+      // 0.4.1: the whole-home pause (Minutes empty or 0: until resumed)
+      { name: "PAUSE_AUTOMATION", desc: "Pause automation for PARAM{Minutes} minutes (empty or 0: until resumed)", params: [{ name: "Minutes", type: "STRING" }] },
+      { name: "RESUME_AUTOMATION", desc: "Resume automation", params: [] },
+      { name: "TOGGLE_PAUSE", desc: "Pause automation (for PARAM{Minutes} minutes) or resume it", params: [{ name: "Minutes", type: "STRING" }] },
     ],
     conditionals: [
       { name: "MODE_IS", type: "LIST", text: "Mode is", items: MODES },
@@ -184,6 +195,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       { name: "LEARNING_PROGRESS", type: "NUMBER", text: "Learning progress (%)", min: 0, max: 100 },
       { name: "PREDICTION_SCORE", type: "NUMBER", text: "Prediction score, last 7 days (%)", min: 0, max: 100 },   // added in 0.3.0
       { name: "CONTROL_ENABLED", type: "BOOL", text: "Automatic control is on (whole home)" },   // added in 0.3.18: keep new ones at the end
+      { name: "AUTOMATION_PAUSED", type: "BOOL", text: "Automation is paused" },   // 0.4.1
     ],
     events: EVENTS,
   }));

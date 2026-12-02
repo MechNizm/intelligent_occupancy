@@ -6,9 +6,18 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Auto mode as the spec has it: holds, pause, the warning, room rules (0.4.1)
+
+- Defaults now follow the spec: no daytime path light (Path Level (Day) 0), **Path Timeout** 45 s (was Light Ahead Hold, 120 s), **Ramp Time** 2 s, switches aren't path lights (**Path Lights on Switches**). A vacancy turns off **only the lights the driver turned on** (`st.mine`), unless the room has **Vacancy applies to all lights** (`room.vacancy_all`).
+- **Warning** before a vacancy off: dim to half for **Warning Time** (20 s), then off; motion during it restores them and lengthens the room's timer (`st.boost`, read by `vacancy_timer`; reset once a room goes off cleanly). A switch stays on through the warning.
+- **Hold**: a person changing a light puts its rooms on hold for **Hold Time** (30 min) or until vacant; off by hand in an occupied room holds it dark until vacant. Override Detected; `HELD_ROOMS` variable.
+- **Pause** for the whole home, timed or until resumed (`settings.auto.paused_until`, kept across restarts): Insights Overview, Composer actions, PAUSE_AUTOMATION / RESUME_AUTOMATION / TOGGLE_PAUSE, the Automation Paused / Resumed events, `AUTOMATION_PAUSED` variable and conditional, the Automation property.
+- Room rules (`AU.room_policy`; Setup tab room panel): **Automation** Full / Off only / On only / None; **Night mode** (bedrooms unless set: no automatic on in the Night and Late bands, no vacancy off for a person's lights); **Only after dark** (outside rooms unless set: from `lib/sun.lua` with the Latitude and Longitude properties, else the evening to early bands).
+- Safety: never off with motion in the last 60 s; at most one command per light every 2 s (the last one waiting goes); an unreadable model makes Auto record only, with no lights switched, until it's replaced.
+
 ## Auto mode: lighting the way ahead (0.4.0)
 
-- New mode **Auto** (`lib/auto.lua`): Shadow mode's decisions, done, while Shadow keeps scoring. At each move the rooms predicted next get their linked lights at the path level (lit ahead); a room lit ahead goes off again once they've gone another way and it isn't expected from where they are now (and nobody is in it), or when nobody reaches it within **Light Ahead Hold** (120 s). Into a room: its linked lights to their usual level. A room still for its vacancy time: its lights off (**Turn Off Empty Rooms**). Lights a person has changed since are theirs; lights shared with an occupied room stay on; rooms with control off are left alone.
+- New mode **Auto** (`lib/auto.lua`): Shadow mode's decisions, done, while Shadow keeps scoring. At each move the rooms predicted next get their linked lights at the path level (lit ahead); a room lit ahead goes off again once they've gone another way and it isn't expected from where they are now (and nobody is in it), or when nobody reaches it within the Path Timeout (0.4.1). Into a room: its linked lights to their usual level. A room still for its vacancy time: its lights off (**Turn Off Empty Rooms**). Lights a person has changed since are theirs; lights shared with an occupied room stay on; rooms with control off are left alone.
 - Each room's **Light ahead** slider (Setup tab, room panel; `room.ahead` 0-100, null = the home's Prediction Confidence): the chance it needs of being the next room, `1 - 0.9 × slider / 100` (100: 10%, 50: 55%), 0 = only once someone is in it (`SH.threshold`). Up to three rooms are lit ahead at once (`SH.AHEAD_MAX`). Shadow mode uses the sliders too.
 - Commands: `RAMP_TO_LEVEL { LEVEL, TIME }` (1 s on, 3 s off), ON / OFF for a light marked as a switch, ACTIVATE / DEACTIVATE_SCENE for scenes; each marked with `RC.sent`, so it's tagged as the driver's.
 - Learning with Auto: the tracker keeps the lights it lit (`tr.auto_lit`, `visit.auto`); a light it turned on counts as wanted at that level unless a person turned it off within 2 minutes (`visit.declined`, `MD.wanted`), so links don't fade just because people no longer touch the switch.
@@ -197,7 +206,8 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 | `drivers/main/lib/recorder.lua`, `evlog.lua` | Who changed a light; the daily event log |
 | `drivers/main/lib/tracker.lua`, `model.lua`, `bands.lua` | From events to visits and moves; the learned counts; time bands |
 | `drivers/main/lib/shadow.lua` | Shadow mode: predictions, would-be actions and their scores |
-| `drivers/main/lib/auto.lua` | Auto mode: lighting ahead, rooms people are in, wrong guesses and empty rooms |
+| `drivers/main/lib/auto.lua` | Auto mode: lighting ahead, rooms people are in, wrong guesses and empty rooms, holds, the room rules |
+| `drivers/main/lib/sun.lua` | Sunrise and sunset from latitude and longitude |
 | `drivers/main/lib/scenes.lua` | Advanced Lighting scenes: keys, the agent's events, finding agents and scene lists |
 | `build/driverxml.js` | driver.xml: properties, actions, events (append only) |
 | `build/make_icons.py` | Draws the icons in `build/assets` (committed; the build doesn't need Python) |
@@ -208,7 +218,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 
 ## Not done yet
 
-- Auto mode's Pause, Hold, Learn like and Replace (Auto itself is in 0.4.0).
+- Auto mode: new devices joining while the rest of the home stays in Auto (Learning sensors only keeping a room occupied; Replace and Learn like). Pause from a touchscreen (only the Insights tab, Composer and programming now).
 - Confirm on a controller: the light proxy's RAMP_TO_LEVEL { LEVEL, TIME } from `C4:SendToDevice` (Auto mode).
 - The Live page, and a separate button driver.
 - Confirm on a controller: which variables door_autolock.c4z and the garage driver share, and their values; the contact sensor's STATE (1 = closed is assumed); C4:AddEvent renaming an existing event in place; the Advanced Lighting agent's driver file name (found by `advanced_lighting` in it); whether it answers any request for its scene list (`GET_SCENES` and similar are tried).

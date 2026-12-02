@@ -157,12 +157,26 @@ It is **ready for Auto mode** when the next room is right at least 70% of the ti
 
 Auto mode learns and scores itself as Shadow mode does, and switches the lights:
 
-- **Lighting the way ahead.** At each move into a room, the rooms people are likely to go to next have their linked lights turned on at the path level, so people walk into a lit room. A light already on is left as it is. The path level is Path Level (Day) in the morning and afternoon (100% by default: the room's usual level), Path Level (Evening) in the evening, and Path Level (Night) late, at night and early. It is never brighter than the room's usual level.
-- **In the room.** When someone comes in, the room's linked lights go to their usual level for that time of day (up from the path level, or on from off). A light a person has already set is left alone.
-- **Wrong guesses.** When they go another way, a room lit ahead that is no longer expected from where they are now, and that nobody is in, goes off again. A room lit ahead that nobody reaches within **Light Ahead Hold** (120 s by default) goes off too. A light someone has changed since it was lit ahead is theirs, and is left on.
-- **Empty rooms.** When a room has been still for its vacancy time, its lights go off (**Turn Off Empty Rooms**). A light shared with another room stays on while that room is occupied.
+- **Lighting the way ahead.** At each move into a room, the rooms people are likely to go to next have their linked lights turned on at the path level, so people walk into a lit room. A light already on is left as it is. The path level is Path Level (Evening) in the evening, Path Level (Night) late, at night and early, and Path Level (Day) in the morning and afternoon (0 by default: no path light in daylight). It is never brighter than the room's usual level. Lights that are only switches (on or off) aren't used as path lights unless **Path Lights on Switches** is Yes.
+- **In the room.** When someone comes in, the room's linked lights go to their usual level for that time of day (up from the path level, or on from off), over the **Ramp Time** (2 s).
+- **Wrong guesses.** When they go another way, a room lit ahead that is no longer expected from where they are now, and that nobody is in, goes off again. A room lit ahead that nobody reaches within the **Path Timeout** (45 s) goes off too.
+- **Empty rooms.** When a room has been still for its vacancy time (**Turn Off Empty Rooms**), the lights the driver turned on there dim to half for the **Warning Time** (20 s), then go off. Motion during the warning brings them back, and the room waits longer before it counts as empty next time. Only the lights the driver turned on are turned off, unless the room has **Vacancy applies to all lights**. A light shared with another room stays on while that room is occupied.
 
-Rooms with automatic control off, Manual only rooms, and lights marked as switched by the home's own programming are never touched. Lights the driver switches are tagged as its own, so they aren't learned as a person's. A light it turned on that people leave on still counts as wanted; one a person turns off within 2 minutes counts as not wanted, so a room it lights wrongly stops being lit in time.
+**Changing a light by hand** puts its room **on hold** for the **Hold Time** (30 minutes), or until the room is empty: the driver neither turns lights on nor off there, and fires Override Detected. A light turned off by hand in an occupied room keeps the room on hold until it is empty, so the driver never fights someone who wants the dark. The `HELD_ROOMS` variable lists the rooms on hold.
+
+**Rules it always keeps:**
+
+- Never turns lights off in a room with motion in the last 60 seconds.
+- **Night mode** rooms (bedrooms, unless set on the room's panel): at night (the Night and Late bands) only the dim path light, no automatic on; and lights a person turned on are never turned off at a vacancy.
+- **Only after dark** rooms (outside rooms, unless set): nothing is turned on between sunrise and sunset, worked out from the **Latitude** and **Longitude** properties (without them, the evening to early-morning bands count as dark).
+- Each room's **Automation**: Full, Off only (turns lights off, never on), On only (turns lights on, never off) or None.
+- At most one command per light every 2 seconds, so a flickering sensor can't flicker the lights.
+- If the learned model can't be read at start-up, Auto mode only records and touches no lights, and Status says so, until Relearn from history or Forget all learning gives it a model again.
+- Rooms with automatic control off, Manual only rooms, and lights marked as switched by the home's own programming are never touched.
+
+**Pause** stops all switching for the whole home (for a party or a cleaner), for a time or until resumed, while learning goes on. Pause it from the Overview on the Insights tab, the Pause automation and Resume automation actions in Composer, or the Pause Automation, Resume Automation and Toggle Pause commands in programming. It fires Automation Paused and Automation Resumed, and a timed pause resumes by itself. The Automation property and the `AUTOMATION_PAUSED` variable show it.
+
+Lights the driver switches are tagged as its own, so they aren't learned as a person's. A light it turned on that people leave on still counts as wanted; one a person turns off within 2 minutes counts as not wanted, so a room it lights wrongly stops being lit in time.
 
 ### Light ahead, room by room
 
@@ -176,7 +190,7 @@ Each room has a **Light ahead** slider on its panel on the Setup tab. It sets ho
 | 75 | 33% or more |
 | Far right (100) | 10% or more: whenever they might be heading here |
 
-Further right lights more rooms that nobody then walks into (they go off again once people go another way); further left keeps a room dark until someone is in it. A room left on the home's setting uses Prediction Confidence (60%, about 44 on the slider). Up to three rooms are lit ahead at once. Moves are only predicted once 10 or more have been seen from that room at that time of day.
+Further right lights more rooms that nobody then walks into (they go off again once people go another way); further left keeps a room dark until someone is in it. A room left on the home's setting uses Prediction Confidence (60%, about 44 on the slider). The room's panel also has its **Automation**, **Vacancy applies to all lights**, **Night mode** and **Only after dark** settings. Up to three rooms are lit ahead at once. Moves are only predicted once 10 or more have been seen from that room at that time of day.
 
 The Shadow report's **Rooms lit ahead, walked into** tile shows how often a room lit ahead was then used: if it is low, move the sliders of the rooms in the Latest decisions list marked **unused** to the left.
 
@@ -184,10 +198,10 @@ The Shadow report's **Rooms lit ahead, walked into** tile shows how often a room
 
 | | |
 | --- | --- |
-| Events | Mode Changed, Home Occupied, Home Vacant, Learning Ready, New Device Found, Device Ready, and for each room `<Room> Occupied` and `<Room> Vacant` (Automation Paused, Automation Resumed and Override Detected arrive with Auto mode) |
-| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow and Auto modes), `PREDICTION_SCORE` (last 7 days), `AV_ON_ROOMS` (the rooms whose audio or video is on), `CONTROL_ENABLED`, `CONTROL_OFF_ROOMS`, `LAST_CONTROL_ROOM`, and `<Room> Occupied` and `<Room> Automatic Control` for each room |
-| Conditionals | Mode is, Someone is home, Learning progress, Prediction score |
-| Commands | Set Mode, Forget Room Learning (room name), Forget All Learning (Confirm = FORGET), Relearn From History |
+| Events | Mode Changed, Automation Paused, Automation Resumed, Home Occupied, Home Vacant, Learning Ready, Override Detected (a room put on hold), New Device Found, Device Ready, and for each room `<Room> Occupied` and `<Room> Vacant` |
+| Variables | `MODE`, `HOME_OCCUPIED`, `OCCUPIED_ROOMS`, `LAST_ROOM`, `LEARNING_PROGRESS`, `NEW_DEVICES`, `PREDICTED_ROOM` (Shadow and Auto modes), `PREDICTION_SCORE` (last 7 days), `AV_ON_ROOMS` (the rooms whose audio or video is on), `CONTROL_ENABLED`, `CONTROL_OFF_ROOMS`, `LAST_CONTROL_ROOM`, `AUTOMATION_PAUSED`, `HELD_ROOMS`, and `<Room> Occupied` and `<Room> Automatic Control` for each room |
+| Conditionals | Mode is, Someone is home, Learning progress, Prediction score, Automatic control is on, Automation is paused |
+| Commands | Set Mode, Pause Automation (Minutes; empty = until resumed), Resume Automation, Toggle Pause, Forget Room Learning (room name), Forget All Learning (Confirm = FORGET), Relearn From History |
 
 Room events keep their ids when a room is renamed. Deleting a room deletes its events, and the programming that uses them.
 
@@ -202,9 +216,14 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 | Floorplan Saved, Settings Saved | When each was last saved, or why it couldn't be read. |
 | Mode | Setup (nothing recorded), Record, Shadow or Auto. |
 | Prediction Confidence (%) | How sure it must be to predict; also the Light ahead setting of rooms whose slider is left on the home's setting. |
-| Path Level (Day), Path Level (Evening), Path Level (Night) | How bright rooms ahead are lit at each time of day (0 = not lit ahead then). |
-| Light Ahead Hold (s) | How long a room lit ahead waits for someone before its lights go off again. |
-| Turn Off Empty Rooms | Auto mode: turn off rooms once they have been still for their vacancy time. |
+| Path Level (Day), Path Level (Evening), Path Level (Night) | How bright rooms ahead are lit at each time of day (0 = not lit ahead then; daytime is 0 by default). |
+| Path Timeout (s) | How long a room lit ahead waits for someone before its lights go off again (45). |
+| Path Lights on Switches | Whether lights that are only on or off are lit ahead too (No). |
+| Ramp Time (s) | How long the driver's changes take (2). |
+| Turn Off Empty Rooms, Warning Time (s) | Auto mode: turn off the lights it turned on once a room empties, after dimming them for this long (20; 0 = straight off). |
+| Hold Time (min) | How long a room stays on hold after a light is changed by hand (30), or until it is empty. |
+| Automation | Running, or paused (and until when). |
+| Latitude, Longitude | The home's location, for sunrise and sunset (Only after dark rooms). |
 | Prediction Score | The share of predictions right over the last 7 days. |
 | Learning Fade (days) | Counts lose half their weight in this many days. |
 | Learning Progress, Recording Since, Events Logged Today, Model Saved | How learning is going (updated at most once a minute). |

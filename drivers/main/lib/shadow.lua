@@ -133,7 +133,9 @@ function SH.path(st, model, ctx, rooms, t)
   if level <= 0 then return path end
   for _, r in ipairs(rooms) do
     if not (ctx.held and ctx.held(r.room)) and not (ctx.occupied and ctx.occupied(r.room)) then
-      for _, x in ipairs(SH.lights(model, ctx.band(t), r.room, ctx.skip)) do path[#path + 1] = { light = x.light, level = math.min(level, x.level), room = r.room } end
+      for _, x in ipairs(SH.lights(model, ctx.band(t), r.room, ctx.skip)) do
+        if not (ctx.skip_path and ctx.skip_path(x.light)) then path[#path + 1] = { light = x.light, level = math.min(level, x.level), room = r.room } end
+      end
     end
   end
   return path
