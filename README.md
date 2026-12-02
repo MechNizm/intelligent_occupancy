@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Copy backup to the clipboard (0.4.2)
+
+- Setup tab, Backup: **Copy backup to the clipboard**, for when Composer's tab won't download a file. The floor pictures are left out unless **With the floor pictures** is ticked (`pictures_left_out` in the copy). If the browser refuses the clipboard, a box shows the text to copy by hand. Restore from a file takes the pasted copy back (saved as .json).
+
 ## Auto mode as the spec has it: holds, pause, the warning, room rules (0.4.1)
 
 - Defaults now follow the spec: no daytime path light (Path Level (Day) 0), **Path Timeout** 45 s (was Light Ahead Hold, 120 s), **Ramp Time** 2 s, switches aren't path lights (**Path Lights on Switches**). A vacancy turns off **only the lights the driver turned on** (`st.mine`), unless the room has **Vacancy applies to all lights** (`room.vacancy_all`).
