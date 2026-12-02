@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Learning report in the Lua Output (0.4.3)
+
+- Composer's tab browser blocks both Download a backup and the clipboard. New Composer action **Write the learning report to the Lua log** (`LEARNING_REPORT`, `S.report()`): one line of JSON per room (its sensors, Watched through, dwell, control, visits and progress, visits by time band), per sensor and contact (rooms covered, learning state, hold, motions in the last 7 days, state now), per light, the devices found but not placed, and the log's size. Printed between two marker lines, to copy from Composer's Lua Output.
+
 ## Copy backup to the clipboard (0.4.2)
 
 - Setup tab, Backup: **Copy backup to the clipboard**, for when Composer's tab won't download a file. The floor pictures are left out unless **With the floor pictures** is ticked (`pictures_left_out` in the copy). If the browser refuses the clipboard, a box shows the text to copy by hand. Restore from a file takes the pasted copy back (saved as .json).

@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.4.2"
+DRIVER_VERSION = "0.4.3"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1948,7 +1948,78 @@ end
 --------------------------------------------------------------------------------
 -- Commands
 --------------------------------------------------------------------------------
+-- The learning report (Composer action): what's needed to see why a room learns slowly, written to the Lua log one
+-- line of JSON at a time, so it can be copied from Composer's Lua Output when its tab browser won't download or copy.
+-- Rooms: their settings, sensors and visits by time band; sensors: their rooms, learning state and how many motions
+-- each reported in the last 7 days; lights: their rooms. No pictures, no event log.
+function S.report()
+  local t, m = now(), L.model
+  local out = {}
+  local function line(x) out[#out + 1] = J.encode(x) end
+  line({ report = "intelligent-occupancy", version = DRIVER_VERSION, at = stamp(t), mode = S.settings.mode,
+    recording_since = (S.settings.started_at or 0) > 0 and stamp(S.settings.started_at) or J.null,
+    model_unreadable = L.model_unreadable == true, fade_days = S.settings.learn.fade_days, bands = S.settings.learn.bands })
+  -- motions per sensor (and openings per contact) over the last 7 days of the log
+  local counts, days = {}, 0
+  local cut = "events-" .. os.date("%Y-%m-%d", t - 6 * 86400) .. ".jsonl"
+  for _, f in ipairs(LG.files()) do
+    if f >= cut then
+      days = days + 1
+      for _, ev in ipairs(LG.read(f)) do
+        local id = ev.s or ev.c
+        if id and (ev.m == 1 or ev.o == 1) then counts[tostring(id)] = (counts[tostring(id)] or 0) + 1 end
+      end
+    end
+  end
+  local pr = MD.progress(m)
+  for _, r in ipairs(S.fp.rooms) do
+    local sensors = {}
+    for _, d in ipairs(S.fp.devices) do
+      if d.kind == "sensor" then for _, c in ipairs(d.covers or {}) do if c == r.id then sensors[#sensors + 1] = d.id end end end
+      if d.kind == "contact" and d.room == r.id then sensors[#sensors + 1] = d.id end
+    end
+    local bands = {}
+    for key, b in pairs(m.bands) do local x = b.rooms[r.id]; if x and x.visits >= 0.05 then bands[key] = math.floor(x.visits * 10 + 0.5) / 10 end end
+    local p = pr.rooms[r.id] or { visits = 0, share = 0 }
+    line({ room = r.id, name = r.name, type = r.type, floor = r.floor, sensors = J.array(sensors),
+      watched_through = r.via or J.null, manual_only = r.manual_only == true, dwell = r.dwell or J.null,
+      until_exit = r.until_exit == true, control = CT.room_on(S.settings.control, r.id) and true or false,
+      occupied = L.tracker and L.tracker.occupied[r.id] == true or false,
+      visits = math.floor(p.visits * 10 + 0.5) / 10, progress = math.floor(p.share * 100 + 0.5), visits_by_band = bands })
+  end
+  for _, d in ipairs(S.fp.devices) do
+    local x = m.devices[tostring(d.id)] or {}
+    if d.kind == "sensor" or d.kind == "contact" then
+      local live = S.dev.live[d.id] or {}
+      line({ sensor = d.id, name = device_name(d.id), kind = d.kind, covers = J.array(d.covers or {}), room = d.room or J.null,
+        opening = d.opening or J.null, invert = d.invert == true, state = x.state or "learning", starts = x.starts or 0,
+        checks = x.checks or 0, agree = x.agree or 0, hold = (MD.hold(m, d.id)) or J.null,
+        motions_7d = counts[tostring(d.id)] or 0, raw = live.raw or J.null,
+        now = d.kind == "sensor" and (live.motion == nil and J.null or (live.motion and "motion" or "clear")) or (live.open == nil and J.null or (live.open and "open" or "closed")),
+        found = S.dev.by_id[d.id] ~= nil })
+    elseif d.kind == "light" then
+      line({ light = d.id, name = device_name(d.id), room = d.room or J.null, shared = J.array(d.shared or {}),
+        type = d.light_type or J.null, programmed = d.programmed == true, state = x.state or "learning",
+        found = S.dev.by_id[d.id] ~= nil })
+    end
+  end
+  -- found in the project but not on the plan: their motions and changes aren't learned from
+  local placed, unplaced = {}, {}
+  for _, d in ipairs(S.fp.devices) do placed[d.kind .. ":" .. d.id] = true end
+  for _, d in ipairs(S.dev.list) do if not placed[d.kind .. ":" .. d.id] then unplaced[#unplaced + 1] = { id = d.id, kind = d.kind, name = d.name or J.null, c4_room = d.room_name or J.null } end end
+  line({ not_placed = J.array(unplaced) })
+  line({ log_days = days, log_files = #LG.files(), events_learned = m.n, ["end"] = true })
+  return out
+end
+
 local ACTIONS = {}
+ACTIONS.LEARNING_REPORT = function()
+  local lines = S.report()
+  print("---- Intelligent Occupancy learning report: copy from here ----")
+  for _, l in ipairs(lines) do print(l) end
+  print("---- end of the report ----")
+  log(1, "Learning report: %d lines written to the Lua Output", #lines)
+end
 ACTIONS.REFRESH_DEVICES = function() S.discover() end
 ACTIONS.ENABLE_CONTROL = function() S.control_set(true, "home", "composer") end
 ACTIONS.DISABLE_CONTROL = function() S.control_set(false, "home", "composer") end
