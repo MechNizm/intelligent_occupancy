@@ -2,7 +2,7 @@
 
 Copyright 2026 MechNizm Creative Studios.
 
-A Control4 DriverWorks driver that learns how a household moves through the home, then lights the way ahead and turns lights off in empty rooms. The spec is the Claude Doc "Intelligent Occupancy: Driver Spec".
+A Control4 DriverWorks driver that learns how a household moves through the home, then lights the way ahead and turns lights off in empty rooms. The spec is the Claude Doc "Intelligent Occupancy: Driver Spec", with a copy in `docs/spec.md`.
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
@@ -215,6 +215,7 @@ Then open http://localhost:8765/ (add `?view=1` for the touchscreen view, or ope
 | `web/setup/` | The Setup page (React): `plan.jsx` is the canvas, `geom.js` the geometry, `autorooms.js` finds rooms and doorways in a picture |
 | `tests/` | Lua tests (`test_*.lua`, run in Node through fengari), `c4mock.lua`, the simulator |
 | `docs/driver.md` | The driver's Documentation tab |
+| `docs/spec.md` | A copy of the spec (the Claude Doc is the live copy) |
 
 ## Not done yet
 
