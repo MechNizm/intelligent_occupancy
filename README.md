@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Visits under the progress bars (0.4.4)
+
+- Insights, Overview, Learning progress: under each room's bar, its visits and the time of day closest to being known ("42 visits · next: Weekday evening, 8.7 of 10"), from the rooms' per-band visits already in `/api/insights`. A time of day is known for a room at 10 visits (`MD.SAMPLES`).
+
 ## Learning report in the Lua Output (0.4.3)
 
 - Composer's tab browser blocks both Download a backup and the clipboard. New Composer action **Write the learning report to the Lua log** (`LEARNING_REPORT`, `S.report()`): one line of JSON per room (its sensors, Watched through, dwell, control, visits and progress, visits by time band), per sensor and contact (rooms covered, learning state, hold, motions in the last 7 days, state now), per light, the devices found but not placed, and the log's size. Printed between two marker lines, to copy from Composer's Lua Output.
