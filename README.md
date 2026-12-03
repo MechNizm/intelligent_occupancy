@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Full build of every branch (0.4.6)
+
+- No new features: a fresh build of the three drivers with everything from 0.4.2 to 0.4.5 (all branches merged into main), under a new version so Composer updates cleanly over any 0.4.2 already installed.
+
 ## Shadow scores rooms with control off too (0.4.5)
 
 - Shadow mode (on its own, or running alongside Auto) now scores rooms whose automatic control is off, for the whole home or the room, as it does every other room: predictions into them, path lights, lights on at a visit, offs when they empty. So the report keeps showing how well those rooms are learned while the driver leaves them alone.
