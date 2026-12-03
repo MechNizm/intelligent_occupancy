@@ -63,7 +63,7 @@ Doors run by other drivers, such as a garage roller or front door Experience but
 
 ## Automatic control on and off
 
-Automatic control can be turned on and off for the whole home and for each room. A room that is off is left alone: the driver goes on learning there, but Shadow mode doesn't score what it would have done, and Auto mode (when it comes) won't touch it. A room is controlled only while both the whole home and the room itself are on.
+Automatic control can be turned on and off for the whole home and for each room. A room that is off is left alone: Auto mode won't touch it. The driver goes on learning there, and Shadow mode goes on scoring what it would have done, so you can see how well the room is learned before turning control back on. Those decisions are marked "control off: not done" in the Shadow report. A room is controlled only while both the whole home and the room itself are on.
 
 - **On the floorplan:** a green tick in the room's corner where control is active; red, with the room hatched, where it's disabled; amber where the room is on but the whole home is off. A motion sensor whose rooms are all off is drawn light grey, with no fill and no pulse. **Control** on the plan's toolbar hides them.
 - **On the Setup tab:** the **Control** page has the whole-home switch, a switch for each room and the schedule; each room's panel on the Floorplan has an **Automatic control** switch too. These take effect at once (no Save needed).

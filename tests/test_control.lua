@@ -130,15 +130,31 @@ T.eq(mock.vars["CONTROL_ENABLED"], "1", "a change by hand isn't undone by the sc
 local _, ci = mock.api("GET", "/api/control")
 T.eq(ci.next[1].id, "c", "next: 06:30")
 
--- Shadow mode leaves a disabled room alone
+-- Shadow mode still scores a disabled room (from 0.4.2), and marks its decisions
 local SH = require("lib.shadow")
 local stt, stats = SH.new(), { days = {} }
-local ctx = { band = function() return "weekday:morning" end, levels = {}, held = function(rm) return rm == "kit" end }
+local ctx = { band = function() return "weekday:morning" end, levels = { [202] = 100 }, held = function(rm) return rm == "kit" end }
 SH.enter(stt, stats, { bands = {} }, ctx, "kit", mock.clock)
-T.eq(stt.held.kit, true, "held: nothing it would do")
 SH.leave(stt, stats, ctx, "kit", { on = { [202] = true }, before = {}, lights = { 202 } }, mock.clock + 600)
 local day = stats.days[os.date("%Y-%m-%d", mock.clock + 600)]
-T.ok(day == nil or (day.on_miss == 0 and day.vac == 0), "and not scored")
+T.ok(day and day.on_miss == 1 and day.vac == 1, "control off: scored all the same")
+local last = stt.recent[#stt.recent]
+T.ok(last and last.kind == "off" and last.ctl_off == true, "and the decision is marked control off")
+-- Auto mode still leaves it alone
+local AU = require("lib.auto")
+local sent = {}
+local env = { send = function(l, v) sent[#sent + 1] = l end, level = function() return 0 end, occupied = function() return false end,
+  rooms_of = function() return {} end, room = function() return { automation = "full" } end, paused = function() return false end,
+  night_band = function() return false end, dark = function() return true end, motion_age = function() return nil end,
+  skip_path = function() return false end, is_switch = function() return false end, path_s = 300, hold_s = 1800, warn_s = 30,
+  off_empty = true, override = function() end, count = function() end, note = function() end }
+local model = { bands = {} }
+local MD = require("lib.model")
+local links = MD.links
+MD.links = function() return { { light = 202, linked = true, level = 80 } } end
+AU.enter(AU.new(), env, model, ctx, "kit", mock.clock)
+T.eq(#sent, 0, "Auto: nothing turned on in a room with control off")
+MD.links = links
 
 -- the companion button registers, gets its page and icon, and hears when it changes
 mock.sent_devices = {}

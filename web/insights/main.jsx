@@ -238,7 +238,7 @@ function Shadow({ d, names }) {
     <div className="card table-card"><h2>Latest decisions</h2>
       {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
         <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold" }[e.kind] || e.kind}</span></td>
-        <td>{said(e)}</td></tr>)}</tbody></table>
+        <td>{said(e)}{e.ctl_off ? <span className="muted"> (control off: not done)</span> : null}</td></tr>)}</tbody></table>
         : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;
 }

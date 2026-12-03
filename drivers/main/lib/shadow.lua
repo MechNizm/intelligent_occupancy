@@ -25,7 +25,7 @@ SH.PREDICT_FOR = 3 * 3600   -- a prediction lasts while they stay in the room (i
 SH.KEEP_DAYS = 14
 SH.RECENT = 60
 
-function SH.new() return { pending = nil, would_on = {}, left = {}, offs = {}, recent = {}, held = {} } end
+function SH.new() return { pending = nil, would_on = {}, left = {}, offs = {}, recent = {} } end
 
 
 local function day_of(stats, t)
@@ -58,6 +58,8 @@ local function note(st, item)
   if #st.recent > SH.RECENT then table.remove(st.recent, 1) end
 end
 SH.note = note
+-- automatic control is off in the room (scored all the same; the report marks it)
+local function off_here(ctx, room) return (ctx.held and ctx.held(room)) and true or nil end
 --- Auto mode's own counts in the day's stats (lib/auto.lua)
 function SH.count(stats, t, field) local d = day_of(stats, t); d[field] = (d[field] or 0) + 1 end
 
@@ -98,8 +100,9 @@ end
 --- ctx: { band = fn(t), band_id = fn(t), conf, min_n, path_level = fn(t), levels = { [light] = level },
 ---        thr = fn(room) -> the chance a room needs to be lit ahead (SH.threshold), occupied = fn(room),
 ---        ahead = { [light] = level } lights this driver lit ahead (Auto mode: they count as off at a visit),
----        held = fn(room) -> true while automatic control is off in that room (lib/control.lua): nothing would
----        be done there, and those visits aren't scored }
+---        held = fn(room) -> true while automatic control is off in that room (lib/control.lua). Shadow mode
+---        ignores it and scores those rooms too (from 0.4.2), so learning can still be judged there; Auto mode
+---        reads it and leaves those rooms alone }
 function SH.move(st, stats, model, ctx, prev, from, to, t)
   local d = day_of(stats, t)
   d.moves = d.moves + 1
@@ -121,18 +124,19 @@ function SH.move(st, stats, model, ctx, prev, from, to, t)
     local path = SH.path(st, model, ctx, rooms, t)
     local also = {}
     for i = 2, #rooms do also[#also + 1] = rooms[i].room end
-    note(st, { t = t, kind = "predict", from = to, to = rooms[1].room, p = rooms[1].p, path = path, also = also })
+    note(st, { t = t, kind = "predict", from = to, to = rooms[1].room, p = rooms[1].p, path = path, also = also,
+      ctl_off = off_here(ctx, rooms[1].room) })
   end
 end
 
 --- the path lights for the rooms predicted: [{ light, level, room }] (the linked lights of each room ahead that
---- is empty and under control, at the path level for the time of day, no brighter than their usual level)
+--- is empty (control on or off: Auto mode checks that itself), at the path level for the time of day, no brighter than their usual level)
 function SH.path(st, model, ctx, rooms, t)
   local level = ctx.path_level(t)
   local path = {}
   if level <= 0 then return path end
   for _, r in ipairs(rooms) do
-    if not (ctx.held and ctx.held(r.room)) and not (ctx.occupied and ctx.occupied(r.room)) then
+    if not (ctx.occupied and ctx.occupied(r.room)) then
       for _, x in ipairs(SH.lights(model, ctx.band(t), r.room, ctx.skip)) do
         if not (ctx.skip_path and ctx.skip_path(x.light)) then path[#path + 1] = { light = x.light, level = math.min(level, x.level), room = r.room } end
       end
@@ -143,20 +147,13 @@ end
 
 --- someone came into a room: the lights it would turn on
 function SH.enter(st, stats, model, ctx, room, t)
-  st.held = st.held or {}
-  if ctx.held and ctx.held(room) then
-    -- control is off here: it would do nothing, and the visit isn't scored
-    st.held[room] = true; st.would_on[room] = nil; st.left[room] = nil; st.offs[room] = nil
-    return
-  end
-  st.held[room] = nil
   local want = {}
   local list = {}
   for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip)) do
     if (ctx.levels[x.light] or 0) == 0 or (ctx.ahead and ctx.ahead[x.light]) then want[x.light] = x.level; list[#list + 1] = x end
   end
   st.would_on[room] = want
-  if #list > 0 then note(st, { t = t, kind = "on", room = room, lights = list }) end
+  if #list > 0 then note(st, { t = t, kind = "on", room = room, lights = list, ctl_off = off_here(ctx, room) }) end
   -- back in a room it would have turned off moments ago: too early (and nothing saved); later, the time saved
   local left = st.left[room]
   if left and t - left <= SH.EARLY_S then
@@ -170,12 +167,6 @@ end
 
 --- the visit is over (the room was still for its vacancy time): score the lights, and the would-be off
 function SH.leave(st, stats, ctx, room, visit, t)
-  if (st.held and st.held[room]) or (ctx.held and ctx.held(room)) then
-    if st.held then st.held[room] = nil end
-    st.would_on[room] = nil
-    if st.pending and st.pending.from == room then st.pending = nil end
-    return
-  end
   local d = day_of(stats, t)
   local want = st.would_on[room] or {}
   for l in pairs(want) do
@@ -193,7 +184,7 @@ function SH.leave(st, stats, ctx, room, visit, t)
     local set = {}
     for _, l in ipairs(off) do set[l] = true end
     st.offs[room] = { t = t, lights = set }
-    note(st, { t = t, kind = "off", room = room, lights = off })
+    note(st, { t = t, kind = "off", room = room, lights = off, ctl_off = off_here(ctx, room) })
   end
 end
 

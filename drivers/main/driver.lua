@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.4.1"
+DRIVER_VERSION = "0.4.2"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1038,7 +1038,7 @@ local function shadow_info()
     end
     recent[#recent + 1] = { t = e.t, kind = e.kind, room = e.room and room_name(e.room) or J.null, from = e.from and room_name(e.from) or J.null,
       to = e.to and room_name(e.to) or J.null, said = e.said and room_name(e.said) or J.null, p = e.p or J.null, after = e.after or J.null, lights = lights,
-      why = e.why or J.null }
+      why = e.why or J.null, ctl_off = e.ctl_off == true }
   end
   local p = L.shadow and L.shadow.pending
   return { active = shadowing(), totals = sc.totals, rooms = rooms, ready = sc.ready, days = days, recent = recent,

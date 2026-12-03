@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Shadow scores rooms with control off too (0.4.2)
+
+- Shadow mode (on its own, or running alongside Auto) now scores rooms whose automatic control is off, for the whole home or the room, as it does every other room: predictions into them, path lights, lights on at a visit, offs when they empty. So the report keeps showing how well those rooms are learned while the driver leaves them alone.
+- Its decisions there are marked **(control off: not done)** in the Shadow report's list (`ctl_off`). Auto mode still never touches those rooms (`may_on` / `may_off` read `ctx.held`).
+
 ## Auto mode as the spec has it: holds, pause, the warning, room rules (0.4.1)
 
 - Defaults now follow the spec: no daytime path light (Path Level (Day) 0), **Path Timeout** 45 s (was Light Ahead Hold, 120 s), **Ramp Time** 2 s, switches aren't path lights (**Path Lights on Switches**). A vacancy turns off **only the lights the driver turned on** (`st.mine`), unless the room has **Vacancy applies to all lights** (`room.vacancy_all`).
@@ -117,7 +122,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 
 ## Automatic control on and off, keypads, schedule, Control button (0.3.18)
 
-- Whole home and per room (`lib/control.lua`, saved in `settings.control`). A room is controlled while the home and the room are both on. Shadow mode skips (and doesn't score) rooms that are off (`ctx.held`).
+- Whole home and per room (`lib/control.lua`, saved in `settings.control`). A room is controlled while the home and the room are both on. Auto mode leaves rooms that are off alone (`ctx.held`); Shadow mode still scores them (from 0.4.2).
 - Keypads: Button Link connections as in Control4's Security Light driver (`DO_CLICK`, `REQUEST_BUTTON_COLORS`, `BUTTON_COLORS` with NOTIFY, `MATCH_LED_STATE`). Whole home on 500 to 502 in driver.xml; each room's three added with `C4:AddDynamicBinding` from 1000 (slots kept by room id in persist `ctl_rooms`, renamed with `C4:RenameBinding`, removed with the room). LED colours from four COLOR_SELECTOR properties.
 - Programming: ENABLE / DISABLE / TOGGLE_CONTROL, ENABLE / DISABLE / TOGGLE_ROOM_CONTROL (Room: DYNAMIC_LIST, `GetCommandParamList`), four events appended, variables, the CONTROL_ENABLED conditional.
 - Floorplan: `ctl:<room>` in `/api/live`; a badge per room, hatched when off. Setup tab: Control page (switches, schedule, keypads), a switch on each room's panel.
