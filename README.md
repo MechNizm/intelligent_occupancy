@@ -6,10 +6,22 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
-## Shadow scores rooms with control off too (0.4.2)
+## Shadow scores rooms with control off too (0.4.5)
 
 - Shadow mode (on its own, or running alongside Auto) now scores rooms whose automatic control is off, for the whole home or the room, as it does every other room: predictions into them, path lights, lights on at a visit, offs when they empty. So the report keeps showing how well those rooms are learned while the driver leaves them alone.
 - Its decisions there are marked **(control off: not done)** in the Shadow report's list (`ctl_off`). Auto mode still never touches those rooms (`may_on` / `may_off` read `ctx.held`).
+
+## Visits under the progress bars (0.4.4)
+
+- Insights, Overview, Learning progress: under each room's bar, its visits and the time of day closest to being known ("42 visits · next: Weekday evening, 8.7 of 10"), from the rooms' per-band visits already in `/api/insights`. A time of day is known for a room at 10 visits (`MD.SAMPLES`).
+
+## Learning report in the Lua Output (0.4.3)
+
+- Composer's tab browser blocks both Download a backup and the clipboard. New Composer action **Write the learning report to the Lua log** (`LEARNING_REPORT`, `S.report()`): one line of JSON per room (its sensors, Watched through, dwell, control, visits and progress, visits by time band), per sensor and contact (rooms covered, learning state, hold, motions in the last 7 days, state now), per light, the devices found but not placed, and the log's size. Printed between two marker lines, to copy from Composer's Lua Output.
+
+## Copy backup to the clipboard (0.4.2)
+
+- Setup tab, Backup: **Copy backup to the clipboard**, for when Composer's tab won't download a file. The floor pictures are left out unless **With the floor pictures** is ticked (`pictures_left_out` in the copy). If the browser refuses the clipboard, a box shows the text to copy by hand. Restore from a file takes the pasted copy back (saved as .json).
 
 ## Auto mode as the spec has it: holds, pause, the warning, room rules (0.4.1)
 
@@ -122,7 +134,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 
 ## Automatic control on and off, keypads, schedule, Control button (0.3.18)
 
-- Whole home and per room (`lib/control.lua`, saved in `settings.control`). A room is controlled while the home and the room are both on. Auto mode leaves rooms that are off alone (`ctx.held`); Shadow mode still scores them (from 0.4.2).
+- Whole home and per room (`lib/control.lua`, saved in `settings.control`). A room is controlled while the home and the room are both on. Auto mode leaves rooms that are off alone (`ctx.held`); Shadow mode still scores them (from 0.4.5).
 - Keypads: Button Link connections as in Control4's Security Light driver (`DO_CLICK`, `REQUEST_BUTTON_COLORS`, `BUTTON_COLORS` with NOTIFY, `MATCH_LED_STATE`). Whole home on 500 to 502 in driver.xml; each room's three added with `C4:AddDynamicBinding` from 1000 (slots kept by room id in persist `ctl_rooms`, renamed with `C4:RenameBinding`, removed with the room). LED colours from four COLOR_SELECTOR properties.
 - Programming: ENABLE / DISABLE / TOGGLE_CONTROL, ENABLE / DISABLE / TOGGLE_ROOM_CONTROL (Room: DYNAMIC_LIST, `GetCommandParamList`), four events appended, variables, the CONTROL_ENABLED conditional.
 - Floorplan: `ctl:<room>` in `/api/live`; a badge per room, hatched when off. Setup tab: Control page (switches, schedule, keypads), a switch on each room's panel.

@@ -130,7 +130,7 @@ T.eq(mock.vars["CONTROL_ENABLED"], "1", "a change by hand isn't undone by the sc
 local _, ci = mock.api("GET", "/api/control")
 T.eq(ci.next[1].id, "c", "next: 06:30")
 
--- Shadow mode still scores a disabled room (from 0.4.2), and marks its decisions
+-- Shadow mode still scores a disabled room (from 0.4.5), and marks its decisions
 local SH = require("lib.shadow")
 local stt, stats = SH.new(), { days = {} }
 local ctx = { band = function() return "weekday:morning" end, levels = { [202] = 100 }, held = function(rm) return rm == "kit" end }

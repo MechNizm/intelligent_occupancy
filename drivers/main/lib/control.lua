@@ -3,7 +3,7 @@
   the companion Navigator button driver, and a schedule.
 
   A room is under automatic control when the whole home is enabled AND the room is enabled. Learning goes on
-  either way, and so does Shadow mode's scoring (from 0.4.2: the report marks those rooms); Auto mode leaves a
+  either way, and so does Shadow mode's scoring (from 0.4.5: the report marks those rooms); Auto mode leaves a
   disabled room alone.
 
   Settings (settings.control, saved with the settings):

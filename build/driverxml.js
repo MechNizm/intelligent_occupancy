@@ -170,6 +170,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.ro("Driver Version", meta.versionLabel),
     ],
     actions: [{ label: "Look for devices again", name: "REFRESH_DEVICES" }, { label: "Write the setup checks to the Lua log", name: "CHECK_SETUP" },
+      { label: "Write the learning report to the Lua log", name: "LEARNING_REPORT" },
       { label: "Relearn from history", name: "RELEARN_FROM_HISTORY" },
       { label: "Pause automation", name: "PAUSE_AUTOMATION" }, { label: "Resume automation", name: "RESUME_AUTOMATION" },
       { label: "Enable automatic control (whole home)", name: "ENABLE_CONTROL" }, { label: "Disable automatic control (whole home)", name: "DISABLE_CONTROL" }],

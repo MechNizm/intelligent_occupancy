@@ -101,7 +101,7 @@ end
 ---        thr = fn(room) -> the chance a room needs to be lit ahead (SH.threshold), occupied = fn(room),
 ---        ahead = { [light] = level } lights this driver lit ahead (Auto mode: they count as off at a visit),
 ---        held = fn(room) -> true while automatic control is off in that room (lib/control.lua). Shadow mode
----        ignores it and scores those rooms too (from 0.4.2), so learning can still be judged there; Auto mode
+---        ignores it and scores those rooms too (from 0.4.5), so learning can still be judged there; Auto mode
 ---        reads it and leaves those rooms alone }
 function SH.move(st, stats, model, ctx, prev, from, to, t)
   local d = day_of(stats, t)

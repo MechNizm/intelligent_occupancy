@@ -250,7 +250,7 @@ function App() {
         <p className="muted">The floorplan goes back to how it was before the last save{dirty ? ", and the changes you haven't saved are lost" : ""}. You can only go back one save.</p>
         <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button><button className="btn danger" type="button" onClick={revert}>Go back</button></div>
       </>}
-      {sheet.kind === "restore" && sheet.node}
+      {(sheet.kind === "restore" || sheet.kind === "copy") && sheet.node}
       {sheet.kind === "measure" && <MeasureSheet {...sheet} fp={fp} edit={edit} close={() => setSheet(null)} say={say} />}
       {sheet.kind === "delete-floor" && sheet.node}
     </Sheet>}
@@ -1488,8 +1488,21 @@ function SettingsSection({ data, setData, say }) {
       <Field label="Debug level" hint="Also the Debug Level property in Composer. Info or Debug writes more to the Lua log.">
         <select value={s.debug} onChange={e => put({ debug: e.target.value })}>{["Error", "Info", "Debug"].map(x => <option key={x}>{x}</option>)}</select></Field>
     </div>
-    <div className="card"><h2>Learning</h2><p className="muted">The mode, the times of day and how learning fades are on the Insights tab. Path levels and the other Auto mode settings come with Auto mode.</p></div>
+    <div className="card"><h2>Learning</h2><p className="muted">The mode, the times of day, how learning fades and the Auto mode settings are on the Insights tab. Each room's own Auto settings are on its panel on the Floorplan.</p></div>
   </div>;
+}
+
+// put text on the clipboard: the Clipboard API, else the older copy command; false when neither works
+async function copyText(text) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (e) {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand && document.execCommand("copy");
+    ta.remove();
+    return !!ok;
+  } catch (e) { return false; }
 }
 
 function BackupSection({ data, loaded, say, setSheet, revert, dirty }) {
@@ -1499,6 +1512,27 @@ function BackupSection({ data, loaded, say, setSheet, revert, dirty }) {
     setBusy(true);
     try { const b = await api("/api/backup"); const d = new Date(); download(`intelligent-occupancy-${d.toISOString().slice(0, 10)}.json`, JSON.stringify(b)); say("Backup downloaded."); }
     catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  // the backup as text on the clipboard, for when Composer's tab won't download a file: paste it into a text file
+  // (or a message). Without the floor pictures it is much smaller.
+  const [pictures, setPictures] = useState(false);
+  async function copy() {
+    setBusy(true);
+    let text;
+    try {
+      const b = await api("/api/backup");
+      if (!pictures) { b.images = {}; b.pictures_left_out = true; }
+      text = JSON.stringify(b);
+    } catch (e) { say(e.message, true); setBusy(false); return; }
+    setBusy(false);
+    const size = text.length > 1e6 ? `${(text.length / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(text.length / 1000))} KB`;
+    if (await copyText(text)) { say(`Backup copied to the clipboard (${size}). Paste it into a text file, or into a message.`); return; }
+    // the clipboard refused: show it to copy by hand
+    setSheet({ kind: "copy", node: <>
+      <h3>Copy the backup</h3>
+      <p className="muted">This browser didn't let the page use the clipboard. Click in the box, press Ctrl+A, then Ctrl+C ({size}).</p>
+      <textarea readOnly value={text} rows={10} style={{ width: "100%", fontFamily: "monospace", fontSize: 11 }} onFocus={e => e.target.select()} autoFocus />
+      <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Close</button></div></> });
   }
   function pick(e) {
     const f = e.target.files && e.target.files[0];
@@ -1522,11 +1556,16 @@ function BackupSection({ data, loaded, say, setSheet, revert, dirty }) {
     r.readAsText(f);
   }
   return <div className="pad stack">
-    <Head title="Backup">A backup holds the floorplan, its background pictures and the settings. Keep one after any big change.</Head>
+    <Head title="Backup">A backup holds the floorplan, its background pictures, the settings, what was learned and the event log. Keep one after any big change.</Head>
     <div className="card"><h2>Back up and restore</h2>
       <div className="row"><button type="button" className="btn primary" onClick={take} disabled={busy}>Download a backup</button>
         <button type="button" className="btn" onClick={() => file.current.click()} disabled={busy}>Restore from a file…</button>
-        <input ref={file} type="file" accept="application/json,.json" hidden onChange={pick} /></div></div>
+        <input ref={file} type="file" accept="application/json,.json" hidden onChange={pick} /></div>
+      <div className="row" style={{ marginTop: 10 }}>
+        <button type="button" className="btn" onClick={copy} disabled={busy}>Copy backup to the clipboard</button>
+        <Check label="With the floor pictures" checked={pictures} onChange={setPictures} />
+      </div>
+      <p className="muted small-note">For when Download a backup saves nothing (some Composer versions block downloads from a tab). Paste it into a text file saved as .json to keep it, or into a message to send it. It holds the floorplan, the settings, what was learned and the event log; Restore from a file takes it back.</p></div>
     <div className="card"><h2>Undo the last save</h2>
       <p className="muted">The driver keeps the floorplan as it was before the last save.</p>
       <button type="button" className="btn" disabled={!data.saved.has_prev || busy} onClick={revert}>Go back to the earlier save</button></div>

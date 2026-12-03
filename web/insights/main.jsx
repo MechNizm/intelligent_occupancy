@@ -118,6 +118,21 @@ function AutoNow({ d, setD, say }) {
   </div>;
 }
 
+// under a room's progress bar: its visits, and the time of day closest to being known (SAMPLES visits, lib/model.lua)
+const SAMPLES = 10;
+function visitsNote(r, bands) {
+  const n = Math.round(r.visits);
+  let next = null;
+  for (const [key, t] of Object.entries(r.timers || {})) {
+    const v = t.visits || 0;
+    if (v >= 0.05 && v < SAMPLES && (!next || v > next.v)) next = { key, v };
+  }
+  const label = next && (arr(bands).find(b => b.key === next.key) || {}).label;
+  const vis = `${n} visit${n === 1 ? "" : "s"}`;
+  if (!next) return vis;
+  return `${vis} · next: ${label || next.key}, ${Math.round(next.v * 10) / 10} of ${SAMPLES}`;
+}
+
 function Overview({ d, setD, say, setSheet, names }) {
   async function mode(m, force) {
     try { const r = await api("/api/mode", { method: "PUT", body: { mode: m, force } }); setD(r); setSheet(null);
@@ -163,8 +178,9 @@ function Overview({ d, setD, say, setSheet, names }) {
       <div className="card">
         <h2>Learning progress</h2>
         <div className="big num">{pct(d.progress.home)}</div>
-        <p className="muted small-note">{d.progress.ready ? "Enough is known about the rooms used most to try predictions (Shadow mode)." : `Of the ${Math.round(d.progress.visits)} room visits so far, the share made at times of day the driver knows well. It's ready at 80% and 100 visits.`}</p>
-        <div className="bars">{rooms.slice(0, 10).map(r => <div key={r.id} className="bar"><span>{r.name}</span><i><b style={{ width: pct(r.share) }} /></i><em className="num">{pct(r.share)}</em></div>)}</div>
+        <p className="muted small-note">{d.progress.ready ? "Enough is known about the rooms used most to try predictions (Shadow mode)." : `Of the ${Math.round(d.progress.visits)} room visits so far, the share made at times of day the driver knows well. It's ready at 80% and 100 visits.`} A time of day counts as known for a room once it has had {SAMPLES} visits there; under each bar, the one closest.</p>
+        <div className="bars">{rooms.slice(0, 10).map(r => <div key={r.id} className="bar"><span>{r.name}</span><i><b style={{ width: pct(r.share) }} /></i><em className="num">{pct(r.share)}</em>
+          <small className="muted bar-note">{visitsNote(r, d.bands)}</small></div>)}</div>
       </div>
       <div className="card">
         <h2>Right now</h2>
