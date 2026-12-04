@@ -238,7 +238,7 @@ Actions: **Look for devices again**, **Write the setup checks to the Lua log**, 
 
 ## Look
 
-The pages use a frosted-glass look over a softly lit background (Night glass), dark by default with a light/dark switch on every page. Adding `look=flat` to a page's address shows the plain look instead, if a screen struggles with the blur.
+The pages use a frosted-glass look over a softly lit background (Night glass), dark by default with a light/dark switch on every page. Adding `look=flat` to a page's address shows the plain look instead, if a screen struggles with the blur. On touchscreens and in the app the pages have no blur at all (their web views draw it with coloured streaks): the panels get a more solid tint instead. Composer's tabs keep the frosting.
 
 ## The Feedback tab
 

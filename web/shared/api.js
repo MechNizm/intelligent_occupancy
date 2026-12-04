@@ -33,6 +33,9 @@ function storedTheme() { try { return localStorage.getItem(THEME_KEY); } catch (
 export function applyTheme() {
   // Night glass is the pages' look (web/shared/glass.css); ?look=flat on the address turns it off
   if (params.get("look") !== "flat") document.documentElement.setAttribute("data-look", "night");
+  // Touchscreens and the app (anything but a Composer tab, which has its apitoken): no frosting. Their web views
+  // draw backdrop-filter blur with coloured streaks, so panels get a more solid tint instead (glass.css)
+  if (!params.get("apitoken") && params.get("blur") !== "1") document.documentElement.setAttribute("data-noblur", "");
   const s = storedTheme() || params.get("theme");
   document.documentElement.setAttribute("data-theme", s === "light" || s === "dark" ? s : DEFAULT_THEME);
 }

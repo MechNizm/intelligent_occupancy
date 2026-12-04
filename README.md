@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## No frosting on touchscreens (0.5.1)
+
+- Touchscreen web views drew the frosted panels' `backdrop-filter` blur with coloured streaks. Pages opened anywhere but a Composer tab (no `apitoken` on the address) now get `html[data-noblur]`: every backdrop blur off, and the glass panels a more solid tint (`glass.css`). `?blur=1` turns the blur back on for a test.
+
 ## Feedback on Auto mode; Floorplan tab (0.5.0)
 
 - New **Feedback** tab and companion driver **Intelligent Occupancy Feedback** (`dist/intelligent_occupancy_feedback.c4z`, the button driver.lua as `VIEW_KIND = "feedback"`): Auto mode's recent actions to score, with notes, the driver's own guesses (`hint`), misses reported by hand, and a 7-day summary with advice where the same problem repeats in a room.

@@ -81,3 +81,11 @@ html[data-look][data-theme="light"] .table-card th,html[data-look][data-theme="l
 html[data-look][data-theme="light"] .bar i{background:rgba(20,40,60,.08)}
 html[data-look][data-theme="light"] .toast{background:#13212a;color:#fff}
 html[data-look][data-theme="light"] .sheet{background:rgba(30,50,70,.25)}
+
+/* touchscreens and the app (html[data-noblur], set by applyTheme): no backdrop blur, which their web views draw with
+   coloured streaks. The panels get a more solid tint instead, so text stays as readable over the glow. */
+html[data-noblur] *,html[data-noblur] *::before,html[data-noblur] *::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html[data-look][data-noblur]{--glass:rgba(20,24,31,.62);--glass2:rgba(255,255,255,.09)}
+html[data-look][data-noblur][data-theme="light"]{--glass:rgba(255,255,255,.74);--glass2:rgba(255,255,255,.85)}
+html[data-look][data-noblur] .sheet{background:rgba(0,0,0,.6)}
+html[data-look][data-noblur][data-theme="light"] .sheet{background:rgba(20,30,40,.4)}
