@@ -229,6 +229,8 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 | Prediction Score | The share of predictions right over the last 7 days. |
 | Learning Fade (days) | Counts lose half their weight in this many days. |
 | Learning Progress, Recording Since, Events Logged Today, Model Saved | How learning is going (updated at most once a minute). |
+| Feedback | Auto mode's actions in the last 7 days, how many are scored and how many right, and when the list was last saved (or why it couldn't be read). |
+| Touchscreen Feedback | Whether the Feedback page may be scored from touchscreens and the app (Allowed). Composer's Feedback tab always can. |
 | Debug Level | How much goes into the Lua log. |
 | Driver Version | This driver's version. |
 
@@ -237,6 +239,18 @@ Actions: **Look for devices again**, **Write the setup checks to the Lua log**, 
 ## Look
 
 The pages use a frosted-glass look over a softly lit background (Night glass), dark by default with a light/dark switch on every page. Adding `look=flat` to a page's address shows the plain look instead, if a screen struggles with the blur.
+
+## The Feedback tab
+
+The **Feedback** tab lists what Auto mode has done lately, newest first: rooms lit ahead, lights on as someone came in, rooms dimmed and turned off once empty, lights put back when someone moved during the warning, and rooms left alone after a change by hand. The last 120 are kept. Score each one: **Right**, or what was wrong (**Too early**, **Too late**, **Wrong room**, **Not needed**, **Too bright**, **Too dim** and so on, depending on the action), with a note if you like. Where what happened next says how an action went, the driver adds its own guess ("Looks like: wrong room, they went somewhere else"); **Agree** scores it so. **Report a miss** records something Auto mode didn't do.
+
+The summary on the right covers the last 7 days: the share right, how many are still to score, the most common problems, and **Worth trying** when the same problem comes up twice or more in a room. Scores don't change what the driver does by themselves: they show which settings or sensors to look at. They are saved as the settings are, and go into the backup.
+
+The **Intelligent Occupancy Feedback** driver puts the same page on a button on touchscreens and in the app. Its icon has a red dot while actions from the last day are still to score. **Touchscreen Feedback** decides whether it may score.
+
+## The Floorplan tab
+
+The **Floorplan** tab shows the plan locked, as the Floorplan button does, for trying it out in Composer. From here everything is allowed: unlock it to switch lights, turn a room's audio and video off, or turn a room's automatic control on or off.
 
 ## The Floorplan button
 
@@ -252,6 +266,6 @@ The floorplan and settings are each saved twice: in the project and as a file on
 
 ## Not done yet
 
-- Auto mode (phase 4): switching the lights, path lighting, vacancy shut-off, hold, Pause.
-- The Live page, and a separate button driver.
+- Feedback scores are for people to act on: the driver doesn't yet change its own settings from them.
+- The Live page.
 - The driver's own web server for a plain browser (port 14741).

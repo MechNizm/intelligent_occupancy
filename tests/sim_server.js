@@ -3,6 +3,8 @@
 //   ?view=1   the read-only Navigator view; /insights.html the Insights tab; /control.html the companion button's page
 //   LEARN=1   starts in Record mode with three weeks of weekday mornings learned (SHADOW=1: then two weeks in Shadow mode)
 //   /?view=plan the Floorplan button's page (lights and room AV by touch, through a simulated button 710)
+//   /feedback.html the Feedback tab (?view=feedback: as the Feedback button's page); FEEDBACK=1 starts in Auto mode
+//   with a sample list of its actions to score
 //   /sim/av?id=601&video=61 turns a room's TV on (&audio=70 plays music; neither turns it off)
 //   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
 // People "walk" through the sample home every few seconds, so sensors and lights change.
@@ -49,7 +51,30 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   X.mornings(mock, 15)
   ${process.env.SHADOW ? 'mock.api("PUT", "/api/mode", { mode = "Shadow" })\n  X.mornings(mock, 10)' : ""}
   mock.clock = os.time()` : ""}
+  ${process.env.FEEDBACK ? `
+  -- Auto mode, with a sample of what it did this evening (some scored, some with the driver's own guess)
+  S.settings.mode = "Auto"
+  local FB = require("lib.feedback")
+  local t0 = os.time() - 3 * 3600
+  local function add(dt, kind, room, from, why, lights, levels)
+    return FB.add(S.fb, { t = t0 + dt, kind = kind, room = room, from = from, why = why, lights = lights }, { levels = levels, band = "Weekday evening" }, t0 + dt)
+  end
+  add(0, "auto_on", "hall", nil, nil, { 201 }, { [201] = 80 })
+  local k = add(20, "ahead", "kit", "hall", nil, { 202 }, { [202] = 40 })
+  FB.score(S.fb, k.id, "good", nil, "touchscreen", t0 + 400)
+  add(900, "ahead", "liv", "kit", nil, { 203 }, { [203] = 30 })
+  add(940, "ahead_off", "liv", nil, "wrong", { 203 }, nil)
+  add(1800, "warn", "kit", nil, nil, { 202 }, { [202] = 100 })
+  add(1812, "came_back", "kit", nil, nil, {}, nil)
+  local o = add(4000, "auto_off", "land", nil, nil, { 204 }, nil)
+  FB.score(S.fb, o.id, "too_early", "Was reading on the landing", "composer", t0 + 4100)
+  local o2 = add(6000, "auto_off", "land", nil, nil, { 204 }, nil)
+  FB.score(S.fb, o2.id, "too_early", nil, "touchscreen", t0 + 6100)
+  add(9000, "auto_on", "land", nil, nil, { 204 }, { [204] = 40 })
+  add(9100, "hold", "land", nil, "changed", {}, nil)
+  add(10200, "ahead", "kit", "hall", nil, { 202 }, { [202] = 40 })` : ""}
   require("lib.c4io").now = function() return os.time() end
+  ${process.env.FEEDBACK ? 'ExecuteCommand("IO_REGISTER_VIEW", { DEVICE_ID = "720", KIND = "feedback" })' : ""}
   -- a Floorplan button (device 710) that may switch lights and turn rooms off; the simulated lights and rooms obey
   ExecuteCommand("IO_REGISTER_VIEW", { DEVICE_ID = "710", KIND = "plan", LIGHTS = "1", ROOMOFF = "1", CONTROL = "1", UNLOCKED = "0" })
   local send = C4.SendToDevice
@@ -63,12 +88,13 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
 const page = name => fs.readFileSync(path.join(root, `dist/pages/${name}.html`), "utf8");
 // the page talks to the driver through window.IOBridge (bridge.js, transport 1): POST /sim/api here
 // (?view=plan: as the Floorplan button's touchscreen page, through button 710)
-const shim = `<script>window.IOBridge=async function(m,p,b){const r=await fetch(/view=plan/.test(location.search)?"/sim/nav":"/sim/api",{method:"POST",body:JSON.stringify({m:m,p:p,b:b||""})});if(!r.ok)throw new Error("sim "+r.status);return r.text();};</script>`;
+const shim = `<script>window.IOBridge=async function(m,p,b){const r=await fetch(/view=(plan|feedback)/.test(location.search)?"/sim/nav":"/sim/api",{method:"POST",body:JSON.stringify({m:m,p:p,b:b||""})});if(!r.ok)throw new Error("sim "+r.status);return r.text();};</script>`;
 
 http.createServer((req, res) => {
-  if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html") || req.url.startsWith("/insights.html") || req.url.startsWith("/control.html")) {
+  if (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/setup.html") || req.url.startsWith("/insights.html") || req.url.startsWith("/control.html") || req.url.startsWith("/feedback.html")) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(page(req.url.startsWith("/insights.html") ? "insights" : req.url.startsWith("/control.html") ? "control" : "setup").replace("<head>", "<head>" + shim));
+    const name = req.url.startsWith("/insights.html") ? "insights" : req.url.startsWith("/control.html") ? "control" : req.url.startsWith("/feedback.html") ? "feedback" : "setup";
+    res.end(page(name).replace("<head>", "<head>" + shim));
     return;
   }
   if (req.url.startsWith("/sim/scene")) {   // a keypad running a scene: /sim/scene?id=7 (&off=1)
@@ -94,7 +120,7 @@ http.createServer((req, res) => {
       const q = JSON.parse(body);
       lua.lua_pushstring(L, to_luastring(q.b)); lua.lua_setglobal(L, to_luastring("SIM_BODY"));
       const out = req.url === "/sim/nav"
-        ? run(`S.nav_from = 710; local r = S.nav_request(${JSON.stringify(q.m)}, ${JSON.stringify(q.p)}, SIM_BODY); S.nav_from = nil; return r`)
+        ? run(`S.nav_from = ${/feedback/.test(req.headers.referer || "") ? 720 : 710}; local r = S.nav_request(${JSON.stringify(q.m)}, ${JSON.stringify(q.p)}, SIM_BODY); S.nav_from = nil; return r`)
         : run(`return UIRequest("IO_API", { METHOD = ${JSON.stringify(q.m)}, PATH = ${JSON.stringify(q.p)}, BODY = SIM_BODY })`);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(out);

@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const esbuild = require("esbuild");
-const { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER, planDriver, PLAN_FOLDER } = require("./driverxml");
+const { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER, planDriver, PLAN_FOLDER, feedbackDriver, FEEDBACK_FOLDER, FEEDBACK_STATES } = require("./driverxml");
 
 const root = path.resolve(__dirname, "..");
 const dist = path.join(root, "dist");
@@ -103,6 +103,16 @@ function zipDir(dir, out) {
   write(path.join(d, "www/control.html"), control);
   write(path.join(dist, "pages/control.html"), control);
   write(path.join(dist, "pages/insights.html"), insights);
+  // the Feedback page (the Feedback tab, and the Feedback button's page)
+  const feedback = await buildPage("feedback", "Intelligent Occupancy: Feedback");
+  write(path.join(d, "www/feedback.html"), feedback);
+  write(path.join(dist, "pages/feedback.html"), feedback);
+  // the Floorplan tab: opens the Setup page as the locked plan, passing on what Composer puts on the tab's address
+  // (?apihost=&driverid=&apitoken=), so the view can't go on the tab's address itself
+  write(path.join(d, "www/floorplan.html"), `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>Intelligent Occupancy: Floorplan</title>
+<style>html,body{margin:0;height:100%;background:#6c757d}</style></head><body><script>
+var q=location.search.slice(1);location.replace("setup.html?view=plan"+(q?"&"+q:"")+location.hash);
+</script></body></html>`);
   write(path.join(d, "www/documentation.html"), docHtml("Intelligent Occupancy", fs.readFileSync(path.join(root, "docs/driver.md"), "utf8")));
   const icons = path.join(__dirname, "assets", "icons");
   copy(path.join(icons, "device_sm.png"), path.join(d, "www/icons/device_sm.png"));
@@ -144,6 +154,22 @@ function zipDir(dir, out) {
   for (const st of ["plan", "offline"]) for (const n of [70, 90, 300, 512, 1024]) copy(path.join(picons, `${st}_${n}.png`), path.join(pd, `www/icons/device/${st}_${n}.png`));
   zipDir(pd, path.join(dist, PLAN_FOLDER + ".c4z"));
   console.log(`${PLAN_FOLDER}.c4z  ${(fs.statSync(path.join(dist, PLAN_FOLDER + ".c4z")).size / 1024).toFixed(0)} KB`);
+  // the companion Feedback button: the same button driver.lua, as the "feedback" kind
+  const fd = path.join(dist, FEEDBACK_FOLDER);
+  const flua = cstamped.replace(/^VIEW_KIND = ".*"$/m, 'VIEW_KIND = "feedback"')
+    .replace("Intelligent Occupancy Control - Control4 DriverWorks driver (companion Navigator button)", "Intelligent Occupancy Feedback - Control4 DriverWorks driver (companion Navigator button)");
+  if (!/^VIEW_KIND = "feedback"$/m.test(flua)) throw new Error("button driver.lua has no VIEW_KIND line");
+  write(path.join(fd, "driver.lua"), flua);
+  const fxml = feedbackDriver(meta);
+  if (/[^\x00-\x7f]/.test(fxml)) throw new Error("feedback driver.xml must be ASCII");
+  write(path.join(fd, "driver.xml"), fxml);
+  write(path.join(fd, "www/documentation.html"), docHtml("Intelligent Occupancy Feedback", fs.readFileSync(path.join(root, "docs/feedback.md"), "utf8")));
+  const ficons = path.join(icons, "feedback");
+  copy(path.join(ficons, "device_sm.png"), path.join(fd, "www/icons/device_sm.png"));
+  copy(path.join(ficons, "device_lg.png"), path.join(fd, "www/icons/device_lg.png"));
+  for (const st of FEEDBACK_STATES) for (const n of [70, 90, 300, 512, 1024]) copy(path.join(ficons, `${st}_${n}.png`), path.join(fd, `www/icons/device/${st}_${n}.png`));
+  zipDir(fd, path.join(dist, FEEDBACK_FOLDER + ".c4z"));
+  console.log(`${FEEDBACK_FOLDER}.c4z  ${(fs.statSync(path.join(dist, FEEDBACK_FOLDER + ".c4z")).size / 1024).toFixed(0)} KB`);
   console.log(`${FOLDER}.c4z  ${(fs.statSync(path.join(dist, FOLDER + ".c4z")).size / 1024).toFixed(0)} KB  (v${pkg.version}, driver.xml version ${VERSION_NUM})`);
   console.log(`page setup.html  ${(Buffer.byteLength(setup) / 1024).toFixed(0)} KB, insights.html ${(Buffer.byteLength(insights) / 1024).toFixed(0)} KB`);
 })().catch(e => { console.error(e); process.exit(1); });

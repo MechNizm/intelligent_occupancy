@@ -15,7 +15,9 @@ import "./setup.css";
 
 applyTheme();
 // Opened from the Navigator button (touchscreens, the app): the plan with live lights and sensors, nothing to edit
-const PLAN = params.get("view") === "plan";   // the Intelligent Occupancy Floorplan button: locked plan, lights and room AV by touch
+// the Intelligent Occupancy Floorplan button: locked plan, lights and room AV by touch. The main driver's Floorplan
+// tab in Composer opens it too (floorplan.html passes Composer's ?apihost=... on to setup.html?view=plan)
+const PLAN = params.get("view") === "plan";
 const VIEW = params.get("view") === "1" || PLAN || bridgeMode === "navigator";
 const clone = o => JSON.parse(JSON.stringify(o));
 const arr = x => (Array.isArray(x) ? x : []);

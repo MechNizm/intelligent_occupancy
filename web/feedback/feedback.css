@@ -1,0 +1,58 @@
+/* The Feedback page: Composer's tab, and the Feedback button on touchscreens (about 960x528) and phones */
+.fb{min-height:100vh;display:flex;flex-direction:column}
+.fb .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 16px 0;padding:10px 16px}
+.fb .brand{padding:0;font-size:18px}
+.fb .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fb-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(230px,30vw,320px);gap:12px;padding:12px 16px 16px}
+.fb-list{display:flex;flex-direction:column;gap:10px;min-width:0;overflow:auto;max-height:calc(100vh / var(--zoom,1) - 90px);padding-right:2px}
+.fb-tools{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding-bottom:2px}
+.fb-tools .seg button{min-height:38px}
+.fb-empty{display:flex;flex-direction:column;gap:4px;padding:28px 20px;text-align:center;border:1px dashed var(--line);border-radius:18px}
+.fb-item{display:flex;gap:12px;padding:12px 14px;border-radius:18px;border:1px solid var(--line);background:var(--panel)}
+.fb-item.good{border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.fb-item.bad{border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}
+.fb-ic{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.fb-ic.ahead,.fb-ic.on{background:color-mix(in srgb,var(--lamp) 18%,transparent);color:var(--lamp)}
+.fb-ic.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.fb-ic.miss{background:color-mix(in srgb,var(--crit) 16%,transparent);color:var(--crit)}
+.fb-main{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.fb-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.fb-head b{font-size:16px}
+.fb-head .muted{font-size:13px;white-space:nowrap}
+.fb-sub{font-size:13px;margin-top:-4px}
+.fb-lights{font-size:13px;color:var(--fg);opacity:.85}
+.fb-hint{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:6px 6px 6px 12px;border-radius:12px;font-size:13.5px;
+  background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font-size:13.5px;font-weight:600;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--warn);border-color:var(--warn);color:#14181d}
+.chip.good[aria-pressed="true"]{background:var(--ok);border-color:var(--ok)}
+.chip.on{background:var(--panel2);cursor:default}
+.chip.ghost{background:transparent;border-style:dashed;color:var(--muted)}
+.chip:disabled{opacity:.5;cursor:not-allowed}
+.fb-note{font-size:13.5px;font-style:italic;color:var(--muted)}
+.fb-done{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.fb-noteform{display:flex;gap:6px;flex-wrap:wrap}
+.fb-noteform input{flex:1 1 220px;min-width:0}
+.fb-side{display:flex;flex-direction:column;gap:12px;min-width:0;overflow:auto;max-height:calc(100vh / var(--zoom,1) - 90px)}
+.fb-big{display:flex;flex-direction:column;margin:0 0 10px}
+.fb-big .num{font-size:clamp(30px,7vh,44px);font-weight:600;letter-spacing:-.02em;line-height:1.1}
+.fb-sum .kv dd{font-size:16px}
+.fb-counts{list-style:none;margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;font-size:13px}
+.fb-counts li{display:flex;justify-content:space-between;gap:8px}
+.fb-advice ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.4}
+.fb-miss{max-width:520px;display:flex;flex-direction:column;gap:12px}
+.fb-miss h3,.fb-miss p{margin:0}
+html[data-look] .fb-item{background:var(--glass);border-color:var(--edge);-webkit-backdrop-filter:blur(var(--blur)) saturate(140%);backdrop-filter:blur(var(--blur)) saturate(140%);border-radius:20px}
+html[data-look] .fb-item.good{border-color:color-mix(in srgb,var(--ok) 45%,var(--edge))}
+html[data-look] .fb-item.bad{border-color:color-mix(in srgb,var(--warn) 50%,var(--edge))}
+html[data-look] .chip{background:var(--glass2);border-color:var(--edge)}
+html[data-look] .chip[aria-pressed="true"]{background:var(--warn);border-color:transparent;color:#14181d}
+html[data-look] .chip.good[aria-pressed="true"]{background:var(--ok);border-color:transparent;color:#0f1a14}
+/* phones and portrait: the summary under the list, the whole page scrolls */
+@media (max-width:720px){
+  .fb-body{grid-template-columns:1fr}
+  .fb-list,.fb-side{max-height:none;overflow:visible}
+  .fb-side{order:-1}
+  .fb-advice{display:none}
+}

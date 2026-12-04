@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.4.9"
+DRIVER_VERSION = "0.5.0"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -31,6 +31,7 @@ local AV = require("lib.avrooms")
 local CT = require("lib.control")
 local AU = require("lib.auto")
 local SUN = require("lib.sun")
+local FB = require("lib.feedback")
 
 S = S or {}
 local floor = math.floor
@@ -377,6 +378,40 @@ local function save_model()
   return ok
 end
 
+-- Feedback on Auto mode (lib/feedback.lua): saved as the settings are (persist + feedback.json). New actions are
+-- saved at most once a minute; a person's score straight away. A copy that can't be read is never saved over
+-- until a person scores something.
+local function save_feedback()
+  if not S.fb or S.fb_unreadable then return false end
+  local t = now()
+  FB.prune(S.fb, t)
+  local ok = St.save("feedback", S.fb, t)
+  S.fb_dirty, S.fb_saved = false, t
+  local sm = FB.summary(S.fb, t, 7)
+  IO.update_prop("Feedback", string.format("%d actions in 7 days, %d scored%s; saved %s%s", sm.actions, sm.scored,
+    sm.right and string.format(" (%d%% right)", math.floor(sm.right * 100 + 0.5)) or "", stamp(t), ok and "" or " (project only: file write failed)"))
+  return ok
+end
+S.save_feedback = save_feedback
+local function load_feedback()
+  local data, info = St.load("feedback")
+  S.fb = FB.clean(data)
+  S.fb_unreadable = nil
+  if S.fb then
+    S.fb_saved = info.saved_at
+    IO.update_prop("Feedback", string.format("%d actions kept; saved %s", #S.fb.items, stamp(info.saved_at)))
+  else
+    S.fb = FB.new()
+    if data or info.unreadable then
+      S.fb_unreadable = true
+      log(1, "The feedback on Auto mode couldn't be read: starting a new list, without saving over the old copies until something is scored")
+      IO.update_prop("Feedback", "Couldn't read the saved feedback (copies kept until something is scored)")
+    else
+      IO.update_prop("Feedback", "Nothing yet: actions are listed once the driver is in Auto mode")
+    end
+  end
+end
+
 local function load_model()
   local data, info = St.load("model")
   L.model_unreadable = nil
@@ -585,7 +620,25 @@ local function auto_env()
     dark = S.dark, motion_age = motion_age, skip_path = S.skip_path, is_switch = is_switch,
     override = function(room) log(3, "Auto: %s taken over by hand: on hold", room_name(room)); fire("Override Detected") end,
     count = function(field, t) SH.count(stats(), t, field) end,
-    note = function(item) if L.shadow then SH.note(L.shadow, item) end end }
+    note = function(item)
+      if L.shadow then SH.note(L.shadow, item) end
+      S.feedback_note(item)
+    end }
+end
+--- Auto mode did something: kept for the Feedback page, with the levels it set and the time band
+function S.feedback_note(item)
+  if not S.fb or not autoing() then return end
+  local levels = {}
+  local st = L.auto or {}
+  for _, l in ipairs(item.lights or {}) do
+    local x = st.lit and st.lit[l]
+    local w = st.warn and item.room and st.warn[item.room]
+    if item.kind == "warn" and w and w.levels[l] then levels[l] = w.levels[l]
+    elseif x and (item.kind == "ahead" or item.kind == "auto_on") then levels[l] = math.floor(x.level + 0.5) end
+  end
+  FB.add(S.fb, item, { levels = levels, band = B.label(band_of(item.t or now()), S.settings.learn.bands) }, now())
+  S.fb_dirty = true
+  if S.push_views then S.push_views(false) end
 end
 
 -- the whole-home pause (settings.auto.paused_until: 0 running, -1 until resumed, else until then). Learning goes on.
@@ -775,6 +828,7 @@ local function learn_tick()
     L.day = day
   end
   if L.model_dirty and (not L.model_saved or t - L.model_saved >= 600) then save_model() end
+  if S.fb_dirty and (not S.fb_saved or t - S.fb_saved >= 60) then save_feedback() end
 end
 
 function S.publish_status()
@@ -1205,6 +1259,7 @@ end
 -- what the companion button shows: enabled / disabled / partial (some rooms off), for the home or one room
 local function view_icon(v)
   if v.kind == "plan" then return "plan" end
+  if v.kind == "feedback" then return (S.fb and FB.unscored(S.fb, now()) > 0) and "feedback_new" or "feedback" end
   local cfg = ctl()
   if v.room and v.room ~= "" and plan_room(v.room) then return CT.room_on(cfg, v.room) and "enabled" or "disabled" end
   if cfg.enabled == false then return "disabled" end
@@ -1224,7 +1279,7 @@ end
 -- for a Control button's keypad connections (0.4.7): why its room is off ("room" / "home" / ""), and the LED
 -- colours ("enabled,disabled,home_off,off"), so its LEDs match the main driver's own
 local function view_why(v)
-  if v.kind == "plan" or not (v.room and v.room ~= "" and plan_room(v.room)) then return "" end
+  if v.kind ~= "control" or not (v.room and v.room ~= "" and plan_room(v.room)) then return "" end
   local _, why = CT.room_on(ctl(), v.room)
   return why or ""
 end
@@ -1241,13 +1296,20 @@ local function push_views(info)
     local icon, why, leds = view_icon(v), view_why(v), view_leds()
     if info then
       IO.send_to_device(id, "IO_VIEW_INFO", view_info(v))
-    elseif icon ~= v.icon or (v.kind ~= "plan" and (why ~= v.why or leds ~= v.leds)) then
+    elseif icon ~= v.icon or (v.kind == "control" and (why ~= v.why or leds ~= v.leds)) then
       IO.send_to_device(id, "IO_VIEW_STATE", { ICON = icon, WHY = why, LEDS = leds })
     end
     v.icon, v.why, v.leds = icon, why, leds
   end
 end
+S.push_views = push_views
 function S.control_url(v)
+  if v and v.kind == "feedback" then
+    -- the Feedback button: Auto mode's recent actions, to score
+    local q = "view=feedback&v=" .. tostring(v.id or "")
+    if v.theme and v.theme ~= "" then q = q .. "&theme=" .. v.theme end
+    return "controller://driver/intelligent_occupancy/feedback.html?" .. q
+  end
   if v and v.kind == "plan" then
     -- the floorplan button: the plan, locked (nothing on it can be edited), opening on its floor
     local q = "view=plan&v=" .. tostring(v.id or "")
@@ -1452,7 +1514,7 @@ function S.register_view(id, room, theme, t)
   id = tonumber(id)
   if not id then return end
   t = t or {}
-  local kind = t.KIND == "plan" and "plan" or "control"
+  local kind = (t.KIND == "plan" or t.KIND == "feedback") and t.KIND or "control"
   S.ctl_views[id] = { id = id, room = room, theme = theme, kind = kind, floor = t.FLOOR,
     lights = kind == "plan" and t.LIGHTS == "1", roomoff = kind == "plan" and t.ROOMOFF == "1", control = kind == "plan" and t.CONTROL == "1",
     unlocked = t.UNLOCKED == "1" }
@@ -1533,7 +1595,7 @@ local function backup()
   local logs = {}
   for _, f in ipairs(LG.files()) do logs[f] = IO.fs.read(f) or "" end
   return { kind = "intelligent-occupancy-backup", format = 1, version = DRIVER_VERSION, saved_at = now(),
-    settings = S.settings, floorplan = S.fp, images = images, model = L.model, logs = logs }
+    settings = S.settings, floorplan = S.fp, images = images, model = L.model, logs = logs, feedback = S.fb }
 end
 
 local function restore(b)
@@ -1553,6 +1615,9 @@ local function restore(b)
   end
   -- learning: the backup's model and event log (a backup from before Record mode has neither)
   if type(b.model) == "table" and b.model.v == 1 then L.model, L.model_unreadable = b.model, nil; L.model.devices = L.model.devices or {}; save_model() end
+  -- the feedback on Auto mode (a backup from before 0.5.0 has none: the list here is kept)
+  local fb = FB.clean(b.feedback)
+  if fb then S.fb, S.fb_unreadable = fb, nil; save_feedback() end
   if type(b.logs) == "table" then
     for f, text in pairs(b.logs) do
       if type(f) == "string" and f:match("^events%-%d%d%d%d%-%d%d%-%d%d%.jsonl$") and type(text) == "string" then
@@ -1567,6 +1632,67 @@ local function restore(b)
   return 200, state()
 end
 
+-- the Feedback page: Auto mode's recent actions (newest first), with names, what each can be scored as, and a summary
+local function feedback_info()
+  local t = now()
+  local d = S.fb
+  local items = J.array({})
+  for i = #d.items, 1, -1 do
+    local it = d.items[i]
+    local lights = J.array({})
+    for _, l in ipairs(it.lights or {}) do lights[#lights + 1] = { id = l, name = device_name(l), level = it.levels and it.levels[tostring(l)] or J.null } end
+    items[#items + 1] = { id = it.id, t = it.t, kind = it.kind, room = it.room or J.null, room_name = it.room and room_name(it.room) or J.null,
+      from_name = it.from and room_name(it.from) or J.null, why = it.why or J.null, band = it.band or J.null, lights = lights,
+      hint = it.hint or J.null, hint_why = it.hint_why or J.null, score = it.score or J.null, note = it.note or J.null,
+      scored_at = it.scored_at or J.null, by = it.by or J.null }
+  end
+  local scores = {}
+  for k, list in pairs(FB.SCORES) do
+    local l = J.array({})
+    for _, x in ipairs(list) do l[#l + 1] = { id = x[1], label = x[2] } end
+    scores[k] = l
+  end
+  local rooms = J.array({})
+  for _, r in ipairs(S.fp.rooms) do rooms[#rooms + 1] = { id = r.id, name = r.name } end
+  local sm = FB.summary(d, t, 7)
+  for _, a in ipairs(sm.advice) do a.room_name = room_name(a.room) end
+  return { key = d.rev, version = DRIVER_VERSION, now = t, mode = S.settings.mode, auto = autoing() == true, paused = S.paused(),
+    items = items, scores = scores, rooms = rooms, summary = sm, unreadable = S.fb_unreadable == true,
+    touch = { allowed = IO.prop("Touchscreen Feedback") ~= "Not allowed" }, theme = S.settings.ui.theme }
+end
+--- GET /api/feedback, PUT /api/feedback { id, score, note }, POST /api/feedback/missed { room, what, note };
+--- by: "composer" or "touchscreen". nil when it's another path.
+local function feedback_api(method, path, query, body, by)
+  if path ~= "/api/feedback" and path ~= "/api/feedback/missed" then return nil end
+  if method == "GET" and path == "/api/feedback" then
+    if query.key and tonumber(query.key) == S.fb.rev then return 200, { same = true, key = S.fb.rev } end
+    return 200, feedback_info()
+  end
+  if by == "touchscreen" and IO.prop("Touchscreen Feedback") == "Not allowed" then
+    return 403, { error = "Scoring from touchscreens is switched off in the driver's Touchscreen Feedback property." }
+  end
+  local b = J.decode(body or "")
+  if type(b) ~= "table" then return 400, { error = "Unreadable" } end
+  local it, err
+  if method == "PUT" and path == "/api/feedback" then
+    local score = b.score
+    if score == J.null or score == false then score = "" end
+    it, err = FB.score(S.fb, b.id, score ~= nil and tostring(score) or nil, b.note, by, now())
+  elseif method == "POST" and path == "/api/feedback/missed" then
+    local room = tostring(b.room or "")
+    local known = room == ""
+    for _, r in ipairs(S.fp.rooms) do if r.id == room then known = true end end
+    if not known then return 404, { error = "No such room" } end
+    it, err = FB.missed(S.fb, room ~= "" and room or nil, tostring(b.what or ""), b.note, by, now())
+  else return 405, { error = "Not allowed" } end
+  if not it then return 400, { error = err } end
+  log(3, "Feedback (%s): %s %s in %s: %s", by, it.kind, os.date("%H:%M", it.t), it.room and room_name(it.room) or "the home", tostring(it.score or "not scored"))
+  S.fb_unreadable = nil   -- a person's score: the list is theirs now, save it
+  save_feedback()
+  push_views(false)
+  return 200, feedback_info()
+end
+
 local function api_request(method, path, query, body)
   local function decoded()
     local b = J.decode(body or "")
@@ -1574,6 +1700,13 @@ local function api_request(method, path, query, body)
     return b
   end
   if method == "GET" and path == "/api/state" then return 200, state() end
+  local fs_, fd_ = feedback_api(method, path, query, body, query._nav and "touchscreen" or "composer")
+  if fs_ then return fs_, fd_ end
+  -- the Floorplan tab in Composer: the locked plan as the Floorplan button shows it, with everything allowed
+  if path == "/api/view" or path == "/api/view/prefs" or path == "/api/light" or path == "/api/room/control" or path == "/api/room/off" then
+    local vs, vd = S.view_api(method, path, body, nil, true)
+    if vs then return vs, vd end
+  end
   if method == "GET" and path == "/api/live" then
     if query.key and tonumber(query.key) == S.dev.key then return 200, { same = true, key = S.dev.key } end
     return 200, { key = S.dev.key, live = live_list(), checks = S.checks }
@@ -1870,14 +2003,16 @@ function S.clean_show(t)
   end
   return show
 end
-local function view_api(method, path, body, from)
+local function view_api(method, path, body, from, composer)
   local v = from and S.ctl_views[from] or nil
   local plan = v and v.kind == "plan" and v or nil
   local key = tostring(from or "main")
+  -- Composer's Floorplan tab: as a Floorplan button allowed everything (Composer isn't a touchscreen)
+  if composer then plan, key = { kind = "plan", lights = true, roomoff = true, control = true, unlocked = false, composer = true }, "composer" end
   S.settings.ui.views = S.settings.ui.views or {}
   if method == "GET" and path == "/api/view" then
     return 200, { kind = plan and "plan" or "view", lights = plan and plan.lights == true or false, roomoff = plan and plan.roomoff == true or false,
-      control = plan and plan.control == true and IO.prop("Touchscreen Control") ~= "Not allowed" or false,
+      control = plan and plan.control == true and (plan.composer or IO.prop("Touchscreen Control") ~= "Not allowed") or false,
       unlocked = plan and plan.unlocked == true or false, prefs = S.settings.ui.views[key] or J.null, button = from or J.null }
   end
   if method == "PUT" and path == "/api/view/prefs" then
@@ -1909,13 +2044,13 @@ local function view_api(method, path, body, from)
   end
   if method == "POST" and path == "/api/room/control" then
     if not (plan and plan.control) then return 403, { error = "Turning rooms' automatic control on and off isn't allowed from this button (its Room Control property)." } end
-    if IO.prop("Touchscreen Control") == "Not allowed" then return 403, { error = "Turning automatic control on and off from touchscreens is switched off (the Intelligent Occupancy driver's Touchscreen Control property)." } end
+    if not plan.composer and IO.prop("Touchscreen Control") == "Not allowed" then return 403, { error = "Turning automatic control on and off from touchscreens is switched off (the Intelligent Occupancy driver's Touchscreen Control property)." } end
     local b = J.decode(body or "") or {}
     local room = tostring(b.room or "")
     local known = false
     for _, r in ipairs(S.fp.rooms) do if r.id == room then known = true end end
     if not known then return 404, { error = "No such room" } end
-    S.control_toggle({ room }, "touchscreen")
+    S.control_toggle({ room }, plan.composer and "page" or "touchscreen")
     local on, why = CT.room_on(S.settings.control, room)
     return 200, { on = on, why = why or J.null }
   end
@@ -1932,9 +2067,13 @@ local function view_api(method, path, body, from)
   return nil
 end
 
+S.view_api = view_api
+
 local function nav_api(method, path, query, body)
   local vs, vd = view_api(method, path, body, S.nav_from)
   if vs then return vs, vd end
+  local fs_, fd_ = feedback_api(method, path, query, body, "touchscreen")
+  if fs_ then return fs_, fd_ end
   if method == "PUT" and path == "/api/control" then
     -- turning control on and off from a touchscreen: the Touchscreen Control property, and its PIN if set
     if IO.prop("Touchscreen Control") == "Not allowed" then return 403, { error = "Turning automatic control on and off from touchscreens is switched off in the driver's Touchscreen Control property." } end
@@ -2260,6 +2399,7 @@ function OnDriverLateInit()
   apply_debug()
   load_floorplan()
   load_model()
+  load_feedback()
   L.log, L.rec = LG.new(), RC.new()
   pcall(LG.resume, L.log, now())   -- the Insights page's latest events and today's count, back after a restart
   for _, v in ipairs(VARS) do IO.add_var(v[1], v[2] == "BOOL" and "0" or "", v[2]) end
@@ -2298,6 +2438,7 @@ function OnDriverDestroyed()
   if L.rec then pcall(S.tag_lights, true) end
   if L.log then pcall(LG.flush, L.log) end
   if L.model_dirty then pcall(save_model) end
+  if S.fb_dirty then pcall(save_feedback) end
   for _, d in ipairs((S.dev and S.dev.list) or {}) do for _, vid in pairs(d.vars or {}) do IO.unlisten(d.id, vid) end end
   for id, ids in pairs((S.av and S.av.watching) or {}) do for _, vid in pairs(ids) do IO.unlisten(id, vid) end end
 end

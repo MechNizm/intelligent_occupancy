@@ -134,7 +134,9 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
       <classes><class><classname>UIBUTTON</classname></class></classes>
     </connection>${buttonLink(500, "Whole home: Enable automatic control")}${buttonLink(501, "Whole home: Disable automatic control")}${buttonLink(502, "Whole home: Toggle automatic control")}`,
-    tabs: [{ file: "setup.html", name: "Setup" }, { file: "insights.html", name: "Insights" }],
+    // Feedback (0.5.0): Auto mode's recent actions to score. Floorplan: the locked plan, as the Floorplan button shows it
+    tabs: [{ file: "setup.html", name: "Setup" }, { file: "insights.html", name: "Insights" }, { file: "feedback.html", name: "Feedback" },
+      { file: "floorplan.html", name: "Floorplan" }],
     properties: [
       P.label("Lights and Sensors"),
       P.devices("Lights", ["light_v2.c4i", "light.c4i"], true),
@@ -165,6 +167,9 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.color("Whole Home Off LED Color", "200,120,0"), P.color("Button Off LED Color", "0,0,0"),
       P.list("Touchscreen Control", ["Allowed", "Not allowed"]),
       P.str("Touchscreen PIN", ""),
+      P.label("Feedback on Auto Mode"),
+      P.ro("Feedback", "Nothing yet"),
+      P.list("Touchscreen Feedback", ["Allowed", "Not allowed"]),
       P.label("Driver"),
       P.list("Debug Level", ["Error", "Info", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),
@@ -280,4 +285,41 @@ ${["plan", "offline"].map(st => `        <state id="${st}">\n${icons(st)}\n     
   }));
 }
 
-module.exports = { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER, planDriver, PLAN_FOLDER };
+// The companion Feedback button: Auto mode's recent actions to score, on touchscreens and in the app (0.5.0)
+const FEEDBACK_FOLDER = "intelligent_occupancy_feedback";
+const FEEDBACK_STATES = ["feedback", "feedback_new", "offline"];
+function feedbackDriver(meta) {
+  const icons = st => [70, 90, 300, 512, 1024].map(n => `          <Icon height="${n}" width="${n}">controller://driver/${FEEDBACK_FOLDER}/icons/device/${st}_${n}.png</Icon>`).join("\n");
+  return deviceXml(uniqueNames({
+    ...meta, name: "Intelligent Occupancy Feedback", model: "Intelligent Occupancy Feedback", manufacturer: "MechNizm Creative Studios",
+    capabilities: `
+    <web_view_url proxybindingid="5001">controller://driver/${FOLDER}/feedback.html?view=feedback</web_view_url>
+    <mobile_web_view_enabled>true</mobile_web_view_enabled>
+    <navigator_display_option proxybindingid="5001">
+      <display_icons>
+${icons("feedback")}
+${FEEDBACK_STATES.map(st => `        <state id="${st}">\n${icons(st)}\n        </state>`).join("\n")}
+      </display_icons>
+    </navigator_display_option>
+  `,
+    connections: `
+    <connection>
+      <id>5001</id><facing>6</facing><connectionname>UIBUTTON</connectionname><type>2</type>
+      <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
+      <classes><class><classname>UIBUTTON</classname></class></classes>
+    </connection>`,
+    tabs: [],
+    properties: [
+      P.devices("Main Driver", ["intelligent_occupancy.c4z"], false),
+      P.list("Theme", ["Driver default", "Dark", "Light"]),
+      P.ro("Status", "Looking for the Intelligent Occupancy driver"),
+      P.ro("Page Requests", "None yet"),
+      P.list("Debug Level", ["Off", "Debug"]),
+      P.ro("Driver Version", meta.versionLabel),
+    ],
+    actions: [{ label: "Register with the main driver again", name: "REGISTER" }],
+    commands: [], conditionals: [], events: [],
+  }));
+}
+
+module.exports = { mainDriver, FOLDER, controlDriver, CONTROL_FOLDER, planDriver, PLAN_FOLDER, feedbackDriver, FEEDBACK_FOLDER, FEEDBACK_STATES };

@@ -275,6 +275,8 @@ Three React pages share one floorplan renderer, so what the installer draws is e
 | Setup (`setup.html`) | Composer tab, laptop browser | Dealer | Floorplan editor, device panel, checks, settings sidebar, backup and restore |
 | Live (`live.html`) | Navigator button, Composer tab | Homeowner, dealer | Floorplan with motion pulses, lights glowing at their level, occupied rooms shaded, the predicted next room outlined, mode and pause pills, hold timers |
 | Insights (`insights.html`) | Composer tab, Live page tab | Dealer, curious homeowner | Learning progress per room, common routes per time band, learned light links with confidence, vacancy timers, Shadow mode score, a recent events list |
+| Feedback (`feedback.html`) | Composer tab, the Intelligent Occupancy Feedback button | Homeowner, dealer | Auto mode's last 120 actions to score (right, too early, too late, wrong room, not needed, too bright, too dim...), with notes, the driver's own guesses, misses reported by hand, and a 7-day summary with what to try (0.5.0) |
+| Floorplan (`floorplan.html`) | Composer tab | Dealer | The Floorplan button's locked plan (`setup.html?view=plan`), with switching allowed, for testing (0.5.0) |
 
 **Insights in detail**
 

@@ -6,6 +6,15 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Feedback on Auto mode; Floorplan tab (0.5.0)
+
+- New **Feedback** tab and companion driver **Intelligent Occupancy Feedback** (`dist/intelligent_occupancy_feedback.c4z`, the button driver.lua as `VIEW_KIND = "feedback"`): Auto mode's recent actions to score, with notes, the driver's own guesses (`hint`), misses reported by hand, and a 7-day summary with advice where the same problem repeats in a room.
+- `lib/feedback.lua` keeps the last 120 actions (only in Auto mode), saved as `feedback` (persist + feedback.json): new actions at most once a minute, scores straight away; an unreadable copy isn't saved over until something is scored. In the backup.
+- API: `GET /api/feedback` (`?key=` for `{same:true}`), `PUT /api/feedback { id, score, note }`, `POST /api/feedback/missed { room, what, note }`. Touchscreens score unless **Touchscreen Feedback** is Not allowed. New read-only property **Feedback**.
+- The Feedback button's icon: `feedback`, `feedback_new` (a red dot: something from the last day to score), `offline`.
+- New **Floorplan** tab: `floorplan.html` opens `setup.html?view=plan` with Composer's address details; from Composer the plan may switch lights, rooms off and room control.
+- `FEEDBACK=1 node tests/sim_server.js` starts the simulator in Auto mode with a sample list (`/feedback.html`, `?view=feedback` as the button).
+
 ## Composer icons on the glass tile (0.4.9)
 
 - All three drivers' Composer icons (16 px in the project tree, 32 px in the driver list) are now on the Navigator icons' dark glass tile: the house with its lamp, the Glass switch (on), and the floorplan with its lamp. The 16 px ones are simpler drawings with thicker lines.

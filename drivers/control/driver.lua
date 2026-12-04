@@ -8,6 +8,9 @@
               disabled, partial (whole home: some rooms off) or offline (the main driver isn't answering).
     plan    - Intelligent Occupancy Floorplan: opens the locked floorplan page (a web view of the main driver's
               setup.html?view=plan).
+    feedback - Intelligent Occupancy Feedback (0.5.0): opens the Feedback page (feedback.html?view=feedback):
+              Auto mode's recent actions, to score. Its icon has a dot while there are actions from the last day
+              not scored yet (feedback_new).
 
   How it works (CLAUDE.md 4, and the Energy Dashboard View driver, which works on a controller):
     - Main Driver (a device selector) is the Intelligent Occupancy driver. This driver sends it IO_REGISTER_VIEW;
@@ -25,7 +28,7 @@
       (IO_CONTROL_KEYPAD { ROOM, KIND }); their LEDs follow the main driver's LED colours, which come with the
       state (IO_VIEW_INFO / IO_VIEW_STATE { ICON, WHY, LEDS }).
 ]]
-DRIVER_VERSION = "0.4.9"
+DRIVER_VERSION = "0.5.0"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"
@@ -55,19 +58,21 @@ local function main_id() if not chosen_id() then return nil end return S.main or
 local status_text   -- (below: what Status says, which needs the rooms)
 local function set_icon(icon)
   if VIEW_KIND == "plan" and icon ~= "offline" then icon = "plan" end   -- the floorplan button has one picture (and offline)
+  if VIEW_KIND == "feedback" and icon ~= "offline" and icon ~= "feedback_new" then icon = "feedback" end
   if icon == S.icon then return end   -- only when it changes (CLAUDE.md 6)
   S.icon = icon
   -- the Control button's Icon Style: Ring pictures are the same states with ring_ in front
   local shown = (VIEW_KIND == "control" and prop("Icon Style") == "Ring") and ("ring_" .. icon) or icon
   if has("SendToProxy") then C4:SendToProxy(BINDING, "ICON_CHANGED", { icon = shown }) end
-  local label = { enabled = "On", disabled = "Off", partial = "On (some rooms off)", plan = "Connected", offline = "The Intelligent Occupancy driver isn't answering" }
+  local label = { enabled = "On", disabled = "Off", partial = "On (some rooms off)", plan = "Connected", feedback = "Connected",
+    feedback_new = "Connected; actions from the last day to score", offline = "The Intelligent Occupancy driver isn't answering" }
   S.label = label[icon] or icon
   update("Status", icon == "offline" and S.label or status_text(S.label))
 end
 
 -- the web view's address, sent now and again 3 s later (the proxy isn't ready straight away)
 local function set_url(url)
-  if VIEW_KIND ~= "plan" then return end   -- the Control button opens no page
+  if VIEW_KIND == "control" then return end   -- the Control button opens no page
   if not url or url == "" then return end
   S.url = url
   persist_set("url", url)

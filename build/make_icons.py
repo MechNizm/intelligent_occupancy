@@ -198,6 +198,13 @@ def composer(n, kind):
             line([(18, 46), (50, 18), (82, 46)], C_BLUE, 12)
             d.rounded_rectangle([15 * u, 55 * u, 85 * u, 87 * u], radius=16 * u, fill=C_GREEN[:3] + (140,), outline=C_GREEN, width=int(6 * u))
             dot(69, 71, 10, C_KNOB)
+    elif kind == "feedback":
+        if big:
+            bubble(d, u, C_BLUE, 6, (18, 20, 82, 66), (28, 0)); dot = None
+            d.polygon([(x * u, y * u) for x, y in star(50, 43, 15)], fill=C_AMBER)
+        else:
+            bubble(d, u, C_BLUE, 11, (14, 16, 86, 68), (22, 0))
+            d.polygon([(x * u, y * u) for x, y in star(50, 42, 17, .5)], fill=C_AMBER)
     else:   # the floorplan
         if big:
             w = 4.5
@@ -209,7 +216,49 @@ def composer(n, kind):
             d.rectangle([17 * u, 19 * u, 83 * u, 81 * u], outline=C_BLUE, width=int(w * u))
             line([(50, 19), (50, 46)], C_BLUE, w); line([(17, 52), (38, 52)], C_BLUE, w); dot(67, 38, 9, C_AMBER)
     return im.resize((n, n), Image.LANCZOS)
-for kind, folder in (("main", out), ("control", cdir), ("plan", pdir)):
+# The companion Feedback button (0.5.0): a speech bubble with a star in it, on the glass tile. feedback_new adds a
+# dot (actions from the last day not scored yet); offline is grey.
+import math
+def star(cx, cy, r, k=.45):
+    pts = []
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        rr = r if i % 2 == 0 else r * k
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    return pts
+def bubble(d, u, col, w, box, tail):
+    x0, y0, x1, y1 = box
+    d.rounded_rectangle([x0 * u, y0 * u, x1 * u, y1 * u], radius=13 * u, outline=col, width=int(w * u))
+    # the tail, down from the bubble's lower left
+    d.polygon([((tail[0]) * u, (y1 - w / 2) * u), ((tail[0] + 15) * u, (y1 - w / 2) * u), ((tail[0] - 2) * u, (y1 + 13) * u)], fill=col)
+    d.polygon([((tail[0] + w * .9) * u, (y1 - w * 1.5) * u), ((tail[0] + 15 - w * .9) * u, (y1 - w * 1.5) * u), ((tail[0] + w * .2) * u, (y1 + 13 - w * 2.2) * u)], fill=C_TILE)
+def feedback_icon(n, state):
+    s = 4
+    W = n * s
+    u = W / 100
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = Comp(im)
+    off2 = state == "offline"
+    glass_tile(d, W, off2)
+    col = GREY if off2 else ROOF
+    bubble(d, u, col, 5.5, (20, 22, 80, 66), (30, 0))
+    if not off2:
+        glow = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ImageDraw.Draw(glow).polygon([(x * u, y * u) for x, y in star(50, 44, 17)], fill=C_AMBER[:3] + (160,))
+        im.alpha_composite(glow.filter(ImageFilter.GaussianBlur(3 * u)))
+    d.polygon([(x * u, y * u) for x, y in star(50, 44, 14)], fill=GREY if off2 else C_AMBER)
+    if state == "feedback_new":
+        d.ellipse([70 * u, 9 * u, 91 * u, 30 * u], fill=(28, 33, 40, 255))
+        d.ellipse([73 * u, 12 * u, 88 * u, 27 * u], fill=RED)
+    return im.resize((n, n), Image.LANCZOS)
+fdir = os.path.join(out, "feedback")
+os.makedirs(fdir, exist_ok=True)
+for st in ("feedback", "feedback_new", "offline"):
+    for n in (70, 90, 300, 512, 1024):
+        feedback_icon(n, st).save(os.path.join(fdir, f"{st}_{n}.png"))
+print("feedback icons written to", fdir)
+
+for kind, folder in (("main", out), ("control", cdir), ("plan", pdir), ("feedback", fdir)):
     composer(16, kind).save(os.path.join(folder, "device_sm.png"))
     composer(32, kind).save(os.path.join(folder, "device_lg.png"))
 print("Composer icons written")
