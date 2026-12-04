@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Composer icons on the glass tile (0.4.9)
+
+- All three drivers' Composer icons (16 px in the project tree, 32 px in the driver list) are now on the Navigator icons' dark glass tile: the house with its lamp, the Glass switch (on), and the floorplan with its lamp. The 16 px ones are simpler drawings with thicker lines.
+- The Control button's icons: the switch's see-through track no longer lets the background show through (in Navigator's light theme it did), and the Glass switch's dimmed roof (off) has no darker dots at its ends.
+
 ## Ring icon as the mock-up (0.4.8)
 
 - The Control button's **Ring** style keeps the mock-up's blue-to-amber ring; only the dot in the middle is green when on.

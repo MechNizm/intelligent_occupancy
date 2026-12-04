@@ -21,12 +21,21 @@ def draw(n, tile=True):
     d = ImageDraw.Draw(im)
     d.ellipse([W * .43, W * .53, W * .57, W * .67], fill=LAMP)
     return im.resize((n, n), Image.LANCZOS)
-draw(16, False).save(os.path.join(out, "device_sm.png"))
-draw(32, False).save(os.path.join(out, "device_lg.png"))
 for n in (70, 90, 300, 512, 1024):
     draw(n).save(os.path.join(out, f"experience_{n}.png"))
 draw(64).save(os.path.join(os.path.dirname(__file__), "assets", "logo-web.png"))
 print("icons written to", out)
+
+# Draws each shape on a layer of its own, then lays it over the picture: drawing a see-through colour straight in
+# would make the tile under it see-through too (the background would show through the switch's track)
+class Comp:
+    def __init__(self, im): self.im = im
+    def __getattr__(self, name):
+        def f(*a, **k):
+            layer = Image.new("RGBA", self.im.size, (0, 0, 0, 0))
+            getattr(ImageDraw.Draw(layer), name)(*a, **k)
+            self.im.alpha_composite(layer)
+        return f
 
 # The companion Control button, in two styles the driver's Icon Style property picks (driver.xml display-icon states):
 #   Glass switch (states enabled / disabled / partial / offline): a roof over a frosted switch; green glass when on
@@ -45,11 +54,11 @@ def control(n, state):
     s = 4
     W = n * s
     im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im, "RGBA")
+    d = Comp(im)
     off2 = state == "offline"
     glass_tile(d, W, off2)
     lw = max(2, int(W * .05))
-    roof = GREY if off2 else (ROOF[:3] + (140,) if state == "disabled" else ROOF)
+    roof = GREY if off2 else ((92, 116, 130, 255) if state == "disabled" else ROOF)   # (dimmed, solid: see-through ends would overlap)
     d.line([(W * .24, W * .48), (W * .5, W * .25), (W * .76, W * .48)], fill=roof, width=lw, joint="curve")
     for x, y in ((W * .24, W * .48), (W * .76, W * .48), (W * .5, W * .25)):
         d.ellipse([x - lw / 2, y - lw / 2, x + lw / 2, y + lw / 2], fill=roof)
@@ -66,7 +75,7 @@ def control(n, state):
     cy = (y0 + y1) / 2
     if state == "enabled":
         im = glow_dot(im, cx, cy, r, GREEN, W)
-        d = ImageDraw.Draw(im, "RGBA")
+        d = Comp(im)
     knob = {"enabled": GREEN_LT, "disabled": (217, 222, 228, 255), "partial": (255, 194, 143, 255), "offline": GREY}[state]
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=knob)
     return im.resize((n, n), Image.LANCZOS)
@@ -74,7 +83,7 @@ def ring(n, state):
     s = 4
     W = n * s
     im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im, "RGBA")
+    d = Comp(im)
     off2 = state == "offline"
     d.rounded_rectangle([W * .05, W * .05, W * .95, W * .95], radius=W * .24, fill=(11, 15, 22, 240),
                         outline=(255, 255, 255, 30 if off2 else 45), width=max(2, int(W * .015)))
@@ -94,7 +103,7 @@ def ring(n, state):
             grad = grad.resize(im.size, Image.BILINEAR)
             col = Image.composite(Image.new("RGBA", im.size, AMBER), Image.new("RGBA", im.size, ROOF), grad)
             im.paste(col, (0, 0), mask)
-            d = ImageDraw.Draw(im, "RGBA")
+            d = Comp(im)
         if state == "disabled":
             rr = W * .045
             d.ellipse([W * .5 - rr, W * .21 - rr, W * .5 + rr, W * .21 + rr], fill=RED)
@@ -106,7 +115,7 @@ def ring(n, state):
     cx, cy, r = W * .5, W * .555, W * .055
     if state == "enabled":
         im = glow_dot(im, cx, cy, r, GREEN, W)
-        d = ImageDraw.Draw(im, "RGBA")
+        d = Comp(im)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=GREEN_LT)
         r2 = r * .62
         d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=GREEN)
@@ -121,8 +130,6 @@ for st in CTL_STATES:
     for n in (70, 90, 300, 512, 1024):
         control(n, st).save(os.path.join(cdir, f"{st}_{n}.png"))
         ring(n, st).save(os.path.join(cdir, f"ring_{st}_{n}.png"))
-control(16, "enabled").save(os.path.join(cdir, "device_sm.png"))
-control(32, "enabled").save(os.path.join(cdir, "device_lg.png"))
 print("control icons written to", cdir)
 
 # The companion Floorplan button: a little floorplan (rooms, a door and a lit lamp); plan and offline
@@ -151,6 +158,58 @@ os.makedirs(pdir, exist_ok=True)
 for st in ("plan", "offline"):
     for n in (70, 90, 300, 512, 1024):
         floorplan(n, st).save(os.path.join(pdir, f"{st}_{n}.png"))
-floorplan(16, "plan").save(os.path.join(pdir, "device_sm.png"))
-floorplan(32, "plan").save(os.path.join(pdir, "device_lg.png"))
 print("floorplan icons written to", pdir)
+
+# Composer's icons (device_lg 32 px in the driver list, device_sm 16 px in the project tree): each driver on the
+# Navigator icons' dark glass tile. The 16 px drawings are simpler, with thicker lines, so they stay readable.
+# Coordinates are on a 100 x 100 grid, as the mock-up's.
+C_BLUE, C_AMBER, C_GREEN, C_KNOB, C_TILE = (156, 199, 220, 255), (255, 194, 74, 255), (64, 200, 120, 255), (190, 245, 210, 255), (28, 33, 40, 255)
+def composer(n, kind):
+    big = n >= 32
+    s = 8
+    W = n * s
+    u = W / 100
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = Comp(im)
+    if big: d.rounded_rectangle([5 * u, 5 * u, 95 * u, 95 * u], radius=22 * u, fill=C_TILE, outline=(255, 255, 255, 71), width=max(1, int(2 * u)))
+    else: d.rounded_rectangle([3 * u, 3 * u, 97 * u, 97 * u], radius=20 * u, fill=C_TILE, outline=(255, 255, 255, 77), width=max(1, int(4 * u)))
+    def line(pts, col, w):
+        pts = [(x * u, y * u) for x, y in pts]
+        d.line(pts, fill=col, width=int(w * u), joint="curve")
+        for x, y in (pts[0], pts[-1]): d.ellipse([x - w * u / 2, y - w * u / 2, x + w * u / 2, y + w * u / 2], fill=col)
+    def dot(cx, cy, r, col): d.ellipse([(cx - r) * u, (cy - r) * u, (cx + r) * u, (cy + r) * u], fill=col)
+    def glow(cx, cy, r, col):
+        nonlocal im, d
+        g = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ImageDraw.Draw(g).ellipse([(cx - r) * u, (cy - r) * u, (cx + r) * u, (cy + r) * u], fill=col[:3] + (150,))
+        im = Image.alpha_composite(im, g.filter(ImageFilter.GaussianBlur(4 * u)))
+        d = Comp(im)
+    if kind == "main":
+        if big:
+            line([(27, 76), (27, 45), (50, 26), (73, 45), (73, 76)], C_BLUE, 7); glow(50, 60, 15, C_AMBER); dot(50, 60, 7, C_AMBER)
+        else:
+            line([(24, 80), (24, 46), (50, 22), (76, 46), (76, 80)], C_BLUE, 13); dot(50, 61, 12, C_AMBER)
+    elif kind == "control":
+        if big:
+            line([(24, 46), (50, 24), (76, 46)], C_BLUE, 6)
+            d.rounded_rectangle([24 * u, 55 * u, 76 * u, 79 * u], radius=12 * u, fill=C_GREEN[:3] + (95,), outline=C_GREEN, width=int(2.5 * u))
+            glow(64, 67, 11, C_GREEN); dot(64, 67, 8.5, C_KNOB)
+        else:
+            line([(18, 46), (50, 18), (82, 46)], C_BLUE, 12)
+            d.rounded_rectangle([15 * u, 55 * u, 85 * u, 87 * u], radius=16 * u, fill=C_GREEN[:3] + (140,), outline=C_GREEN, width=int(6 * u))
+            dot(69, 71, 10, C_KNOB)
+    else:   # the floorplan
+        if big:
+            w = 4.5
+            d.rectangle([22 * u, 24 * u, 78 * u, 76 * u], outline=C_BLUE, width=int(w * u))
+            line([(50, 24), (50, 44)], C_BLUE, w); line([(50, 58), (50, 76)], C_BLUE, w); line([(22, 50), (38, 50)], C_BLUE, w)
+            glow(65, 41, 9, C_AMBER); dot(65, 41, 4.5, C_AMBER)
+        else:
+            w = 9
+            d.rectangle([17 * u, 19 * u, 83 * u, 81 * u], outline=C_BLUE, width=int(w * u))
+            line([(50, 19), (50, 46)], C_BLUE, w); line([(17, 52), (38, 52)], C_BLUE, w); dot(67, 38, 9, C_AMBER)
+    return im.resize((n, n), Image.LANCZOS)
+for kind, folder in (("main", out), ("control", cdir), ("plan", pdir)):
+    composer(16, kind).save(os.path.join(folder, "device_sm.png"))
+    composer(32, kind).save(os.path.join(folder, "device_lg.png"))
+print("Composer icons written")
