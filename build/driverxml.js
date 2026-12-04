@@ -214,7 +214,7 @@ function controlDriver(meta) {
     <navigator_display_option proxybindingid="5001">
       <display_icons>
 ${icons("enabled")}
-${CONTROL_STATES.map(st => `        <state id="${st}">\n${icons(st)}\n        </state>`).join("\n")}
+${[...CONTROL_STATES, ...CONTROL_STATES.map(st => "ring_" + st)].map(st => `        <state id="${st}">\n${icons(st)}\n        </state>`).join("\n")}
       </display_icons>
     </navigator_display_option>
   `,
@@ -223,12 +223,13 @@ ${CONTROL_STATES.map(st => `        <state id="${st}">\n${icons(st)}\n        </
       <id>5001</id><facing>6</facing><connectionname>UIBUTTON</connectionname><type>2</type>
       <consumer>False</consumer><audiosource>False</audiosource><videosource>False</videosource><linelevel>False</linelevel>
       <classes><class><classname>UIBUTTON</classname></class></classes>
-    </connection>`,
+    </connection>${buttonLink(300, "Enable automatic control")}${buttonLink(301, "Disable automatic control")}${buttonLink(302, "Toggle automatic control")}`,
     tabs: [],
     properties: [
       P.devices("Main Driver", ["intelligent_occupancy.c4z"], false),
       P.list("Show", ["Whole home"]),
       P.str("Room Name", ""),
+      P.list("Icon Style", ["Glass switch", "Ring"]),   // 0.4.7
       P.ro("Status", "Looking for the Intelligent Occupancy driver"),
       P.list("Debug Level", ["Off", "Debug"]),
       P.ro("Driver Version", meta.versionLabel),

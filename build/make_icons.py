@@ -28,31 +28,90 @@ for n in (70, 90, 300, 512, 1024):
 draw(64).save(os.path.join(os.path.dirname(__file__), "assets", "logo-web.png"))
 print("icons written to", out)
 
-# The companion Control button: a house with a switch in it, one picture per state (driver.xml display-icon states)
-CTL = {"enabled": (65, 196, 120, 255), "disabled": (230, 90, 80, 255), "partial": (240, 170, 60, 255), "offline": (140, 150, 160, 255)}
+# The companion Control button, in two styles the driver's Icon Style property picks (driver.xml display-icon states):
+#   Glass switch (states enabled / disabled / partial / offline): a roof over a frosted switch; green glass when on
+#   Ring (states ring_enabled / ...): a ring round a house with a dot in the middle; green when on
+GREEN, GREEN_LT, RED, AMBER, GREY = (64, 200, 120, 255), (190, 245, 210, 255), (255, 143, 134, 255), (242, 163, 92, 255), (108, 118, 130, 255)
+ROOF = (156, 199, 220, 255)
+CTL_STATES = ("enabled", "disabled", "partial", "offline")
+def glow_dot(im, cx, cy, r, col, W):
+    g = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    ImageDraw.Draw(g).ellipse([cx - r * 1.7, cy - r * 1.7, cx + r * 1.7, cy + r * 1.7], fill=col[:3] + (150,))
+    return Image.alpha_composite(im, g.filter(ImageFilter.GaussianBlur(W * .03)))
+def glass_tile(d, W, dashed=False):
+    d.rounded_rectangle([W * .05, W * .05, W * .95, W * .95], radius=W * .24, fill=(28, 33, 40, 235),
+                        outline=(255, 255, 255, 40 if dashed else 70), width=max(2, int(W * .015)))
 def control(n, state):
     s = 4
     W = n * s
-    col = CTL[state]
     im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle([W * .05, W * .05, W * .95, W * .95], radius=W * .2, fill=(43, 48, 53, 255), outline=BLUE, width=max(2, int(W * .035)))
-    lw = max(2, int(W * .06))
-    d.line([(W * .2, W * .5), (W * .5, W * .22), (W * .8, W * .5)], fill=BLUE, width=lw, joint="curve")
-    # the switch: a rounded track with its knob right (on), left (off) or in the middle (some rooms off)
-    x0, x1, y0, y1 = W * .24, W * .76, W * .5, W * .76
-    on = state == "enabled"
-    d.rounded_rectangle([x0, y0, x1, y1], radius=(y1 - y0) / 2, fill=col if state != "offline" else (70, 76, 84, 255), outline=col, width=max(2, int(W * .03)))
-    r = (y1 - y0) / 2 - W * .035
-    cx = {"enabled": x1 - (y1 - y0) / 2, "disabled": x0 + (y1 - y0) / 2, "partial": (x0 + x1) / 2, "offline": x0 + (y1 - y0) / 2}[state]
+    d = ImageDraw.Draw(im, "RGBA")
+    off2 = state == "offline"
+    glass_tile(d, W, off2)
+    lw = max(2, int(W * .05))
+    roof = GREY if off2 else (ROOF[:3] + (140,) if state == "disabled" else ROOF)
+    d.line([(W * .24, W * .48), (W * .5, W * .25), (W * .76, W * .48)], fill=roof, width=lw, joint="curve")
+    for x, y in ((W * .24, W * .48), (W * .76, W * .48), (W * .5, W * .25)):
+        d.ellipse([x - lw / 2, y - lw / 2, x + lw / 2, y + lw / 2], fill=roof)
+    x0, x1, y0, y1 = W * .24, W * .76, W * .55, W * .79
+    h = y1 - y0
+    ow = max(2, int(W * .022))
+    track = {"enabled": (GREEN[:3] + (95,), GREEN), "disabled": ((255, 255, 255, 18), RED),
+             "partial": ((255, 255, 255, 18), AMBER), "offline": ((0, 0, 0, 0), GREY)}[state]
+    d.rounded_rectangle([x0, y0, x1, y1], radius=h / 2, fill=track[0], outline=track[1], width=ow)
+    if state == "partial":   # the left half lit amber
+        d.rounded_rectangle([x0 + ow, y0 + ow, (x0 + x1) / 2, y1 - ow], radius=(h - 2 * ow) / 2, fill=AMBER[:3] + (90,))
+    r = h / 2 - W * .035
+    cx = {"enabled": x1 - h / 2, "disabled": x0 + h / 2, "partial": (x0 + x1) / 2, "offline": x0 + h / 2}[state]
     cy = (y0 + y1) / 2
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(245, 247, 250, 255) if state != "offline" else (150, 158, 166, 255))
+    if state == "enabled":
+        im = glow_dot(im, cx, cy, r, GREEN, W)
+        d = ImageDraw.Draw(im, "RGBA")
+    knob = {"enabled": GREEN_LT, "disabled": (217, 222, 228, 255), "partial": (255, 194, 143, 255), "offline": GREY}[state]
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=knob)
+    return im.resize((n, n), Image.LANCZOS)
+def ring(n, state):
+    s = 4
+    W = n * s
+    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    off2 = state == "offline"
+    d.rounded_rectangle([W * .05, W * .05, W * .95, W * .95], radius=W * .24, fill=(11, 15, 22, 240),
+                        outline=(255, 255, 255, 30 if off2 else 45), width=max(2, int(W * .015)))
+    box = [W * .18, W * .18, W * .82, W * .82]
+    rw = max(2, int(W * .06))
+    if off2:
+        for a in range(-90, 270, 20): d.arc(box, a, a + 8, fill=(74, 82, 92, 255), width=rw)
+    else:
+        d.arc(box, 0, 360, fill=(255, 255, 255, 26), width=rw)
+        if state == "enabled": d.arc(box, 0, 360, fill=GREEN, width=rw)
+        if state == "partial": d.arc(box, -90, 135, fill=AMBER, width=rw)
+        if state == "disabled":
+            rr = W * .045
+            d.ellipse([W * .5 - rr, W * .21 - rr, W * .5 + rr, W * .21 + rr], fill=RED)
+    hw = max(2, int(W * .045))
+    house = {"enabled": (244, 246, 248, 255), "partial": (244, 246, 248, 255), "disabled": (139, 151, 163, 255), "offline": (92, 101, 112, 255)}[state]
+    pts = [(W * .37, W * .64), (W * .37, W * .47), (W * .5, W * .36), (W * .63, W * .47), (W * .63, W * .64)]
+    d.line(pts, fill=house, width=hw, joint="curve")
+    for x, y in (pts[0], pts[-1]): d.ellipse([x - hw / 2, y - hw / 2, x + hw / 2, y + hw / 2], fill=house)
+    cx, cy, r = W * .5, W * .555, W * .055
+    if state == "enabled":
+        im = glow_dot(im, cx, cy, r, GREEN, W)
+        d = ImageDraw.Draw(im, "RGBA")
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=GREEN_LT)
+        r2 = r * .62
+        d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=GREEN)
+    elif state == "partial":
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=AMBER)
+    elif state == "disabled":
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=house, width=max(1, int(W * .015)))
     return im.resize((n, n), Image.LANCZOS)
 cdir = os.path.join(out, "control")
 os.makedirs(cdir, exist_ok=True)
-for st in CTL:
+for st in CTL_STATES:
     for n in (70, 90, 300, 512, 1024):
         control(n, st).save(os.path.join(cdir, f"{st}_{n}.png"))
+        ring(n, st).save(os.path.join(cdir, f"ring_{st}_{n}.png"))
 control(16, "enabled").save(os.path.join(cdir, "device_sm.png"))
 control(32, "enabled").save(os.path.join(cdir, "device_lg.png"))
 print("control icons written to", cdir)

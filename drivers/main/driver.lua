@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.4.6"
+DRIVER_VERSION = "0.4.7"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1221,18 +1221,30 @@ local function view_floors()
   for _, f in ipairs(S.fp.floors) do out[#out + 1] = f.id .. "=" .. f.name:gsub("[|=]", " ") end
   return table.concat(out, "|")
 end
+-- for a Control button's keypad connections (0.4.7): why its room is off ("room" / "home" / ""), and the LED
+-- colours ("enabled,disabled,home_off,off"), so its LEDs match the main driver's own
+local function view_why(v)
+  if v.kind == "plan" or not (v.room and v.room ~= "" and plan_room(v.room)) then return "" end
+  local _, why = CT.room_on(ctl(), v.room)
+  return why or ""
+end
+local function view_leds()
+  local l = ctl().leds
+  return table.concat({ l.enabled, l.disabled, l.home_off, l.off }, ",")
+end
 local function view_info(v)
-  return { DEVICE_ID = tostring(IO.device_id()), WEB_URL = S.control_url(v), ICON = view_icon(v), ROOMS = view_rooms(), FLOORS = view_floors() }
+  return { DEVICE_ID = tostring(IO.device_id()), WEB_URL = S.control_url(v), ICON = view_icon(v), ROOMS = view_rooms(), FLOORS = view_floors(),
+    WHY = view_why(v), LEDS = view_leds() }
 end
 local function push_views(info)
   for id, v in pairs(S.ctl_views) do
-    local icon = view_icon(v)
+    local icon, why, leds = view_icon(v), view_why(v), view_leds()
     if info then
       IO.send_to_device(id, "IO_VIEW_INFO", view_info(v))
-    elseif icon ~= v.icon then
-      IO.send_to_device(id, "IO_VIEW_STATE", { ICON = icon })
+    elseif icon ~= v.icon or (v.kind ~= "plan" and (why ~= v.why or leds ~= v.leds)) then
+      IO.send_to_device(id, "IO_VIEW_STATE", { ICON = icon, WHY = why, LEDS = leds })
     end
-    v.icon = icon
+    v.icon, v.why, v.leds = icon, why, leds
   end
 end
 function S.control_url(v)
@@ -1431,7 +1443,7 @@ function S.control_plan_changed()
   send_leds(true)
   push_views(true)
 end
-function S.control_leds_changed() leds_from_props(); S.settings_unreadable = nil; save_settings(); send_leds(false) end
+function S.control_leds_changed() leds_from_props(); S.settings_unreadable = nil; save_settings(); send_leds(false); push_views(false) end
 
 -- the companion Navigator button (drivers/control): it registers, and is told its page and kept up to date
 -- what a registered button is and may do: kind control | plan; for a floorplan button, whether its page may
@@ -1453,7 +1465,7 @@ function S.register_view(id, room, theme, t)
   local text = J.encode(keep)
   if text ~= IO.persist_get("ctl_views") then IO.persist_set("ctl_views", text) end
   local v = S.ctl_views[id]
-  v.icon = view_icon(v)
+  v.icon, v.why, v.leds = view_icon(v), view_why(v), view_leds()
   IO.send_to_device(id, "IO_VIEW_INFO", view_info(v))
 end
 
@@ -2141,6 +2153,19 @@ function ExecuteCommand(strCommand, tParams)
     local known = false
     for _, r in ipairs(S.fp.rooms) do if r.id == room then known = true end end
     if room ~= "" and known then S.control_toggle({ room }, "touchscreen") else S.control_toggle("home", "touchscreen") end
+    return
+  end
+  -- a keypad button on one of a Control button's Enable / Disable / Toggle connections (0.4.7): as the main
+  -- driver's own keypad connections, so Touchscreen Control doesn't apply
+  if strCommand == "IO_CONTROL_KEYPAD" then
+    local room = tostring(tParams.ROOM or "")
+    local known = false
+    for _, r in ipairs(S.fp.rooms) do if r.id == room then known = true end end
+    local tg = (room ~= "" and known) and { room } or "home"
+    local kind = tostring(tParams.KIND or "")
+    if kind == "enable" then S.control_set(true, tg, "keypad")
+    elseif kind == "disable" then S.control_set(false, tg, "keypad")
+    elseif kind == "toggle" then S.control_toggle(tg, "keypad") end
     return
   end
   log(4, "Unknown command %s", tostring(strCommand))

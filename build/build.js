@@ -124,7 +124,7 @@ function zipDir(dir, out) {
   const cicons = path.join(icons, "control");
   copy(path.join(cicons, "device_sm.png"), path.join(cd, "www/icons/device_sm.png"));
   copy(path.join(cicons, "device_lg.png"), path.join(cd, "www/icons/device_lg.png"));
-  for (const st of ["enabled", "disabled", "partial", "offline"]) for (const n of [70, 90, 300, 512, 1024]) copy(path.join(cicons, `${st}_${n}.png`), path.join(cd, `www/icons/device/${st}_${n}.png`));
+  for (const st of ["enabled", "disabled", "partial", "offline"]) for (const n of [70, 90, 300, 512, 1024]) { copy(path.join(cicons, `${st}_${n}.png`), path.join(cd, `www/icons/device/${st}_${n}.png`)); copy(path.join(cicons, `ring_${st}_${n}.png`), path.join(cd, `www/icons/device/ring_${st}_${n}.png`)); }
   zipDir(cd, path.join(dist, CONTROL_FOLDER + ".c4z"));
   console.log(`${CONTROL_FOLDER}.c4z  ${(fs.statSync(path.join(dist, CONTROL_FOLDER + ".c4z")).size / 1024).toFixed(0)} KB`);
 

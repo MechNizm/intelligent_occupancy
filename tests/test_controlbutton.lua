@@ -128,6 +128,55 @@ S.control_set(false, { "kit" }, "keypad")
 local st = mock.sent_devices[1]
 T.eq(st.cmd, "IO_VIEW_STATE", "pushed"); T.eq(st.params.ICON, "partial", "some rooms off")
 
+-- Icon Style: Ring shows the same state with ring_ in front
+as_button()
+Properties["Icon Style"] = "Ring"
+OnPropertyChanged("Icon Style")
+T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "ring_enabled", "ring style")
+as_main(); S.control_set(true, { "kit" }, "keypad")
+as_button()
+
+-- keypad connections (0.4.7): this button's room, through the main driver; LEDs follow
+local function relay_main()
+  local cmd = mock.sent_devices[#mock.sent_devices]
+  as_main(); mock.sent_devices = {}
+  if cmd then MAIN.ExecuteCommand(cmd.cmd, cmd.params) end
+  local back = mock.sent_devices[#mock.sent_devices]
+  as_button()
+  if back then ExecuteCommand(back.cmd, back.params) end
+  return cmd
+end
+Properties["Show"] = "Kitchen"
+OnPropertyChanged("Show")
+relay_main()
+mock.proxy_out = {}
+ReceivedFromProxy(302, "REQUEST_BUTTON_COLORS", {})
+T.eq(mock.last_proxy(302, "BUTTON_COLORS").params.ON_COLOR.COLOR_STR, "00c800", "toggle LED: enabled colour")
+T.eq(mock.last_proxy(302, "MATCH_LED_STATE").params.STATE, "1", "toggle LED lit: on")
+mock.sent_devices = {}
+ReceivedFromProxy(301, "DO_CLICK", {})
+local kp = relay_main()
+T.eq(kp.cmd, "IO_CONTROL_KEYPAD", "keypad press goes to the main driver"); T.eq(kp.params.KIND, "disable", "disable"); T.eq(kp.params.ROOM, "kit", "its room")
+T.eq(S.settings.control.rooms.kit, false, "keypad: kitchen off")
+T.eq(mock.last_proxy(5001, "ICON_CHANGED").params.icon, "ring_disabled", "icon follows, in its style")
+T.eq(mock.last_proxy(301, "MATCH_LED_STATE").params.STATE, "1", "disable LED lit")
+T.eq(mock.last_proxy(300, "MATCH_LED_STATE").params.STATE, "0", "enable LED out")
+mock.sent_devices = {}
+ReceivedFromProxy(302, "DO_CLICK", {})
+relay_main()
+T.eq(S.settings.control.rooms.kit, nil, "toggle: back on")
+T.eq(mock.last_proxy(302, "MATCH_LED_STATE").params.STATE, "1", "toggle LED lit")
+-- the whole home off: the kitchen's toggle LED in the whole-home-off colour
+as_main(); mock.sent_devices = {}
+S.control_set(false, "home", "programming")
+local push = mock.sent_devices[#mock.sent_devices]
+as_button(); ExecuteCommand(push.cmd, push.params)
+T.eq(mock.last_proxy(302, "BUTTON_COLORS").params.OFF_COLOR.COLOR_STR, "c87800", "whole home off colour")
+T.eq(mock.last_proxy(302, "MATCH_LED_STATE").params.STATE, "0", "toggle LED out")
+as_main(); S.control_set(true, "home", "programming")
+as_button()
+Properties["Icon Style"] = "Glass switch"; OnPropertyChanged("Icon Style")
+
 -- the main driver goes quiet: offline after 30 s
 as_button()
 Properties["Main Driver"] = "999"

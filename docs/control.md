@@ -21,10 +21,26 @@ Add one of these drivers for each button you want: for example one for the whole
 
 ## The icon
 
-- **Green switch**: control is on (for its room, or every room).
-- **Amber switch**: the whole home is on, but some rooms are off (whole-home buttons only).
-- **Red switch**: control is off.
-- **Grey switch**: the main driver hasn't answered for 30 seconds (check Main Driver). The button asks again after 5, 15, 30, 60, 120 and 300 seconds, then every 10 minutes.
+**Icon Style** picks one of two looks:
+
+- **Glass switch**: a roof over a switch on a dark glass tile.
+- **Ring**: a ring round a house, with a dot in the middle.
+
+Both show the same states:
+
+- **Green** (switch on, or a full green ring with a green dot): control is on, for its room or every room.
+- **Amber** (switch in the middle, or a part ring): the whole home is on, but some rooms are off (whole-home buttons only).
+- **Off** (switch to the left with a red edge, or an empty ring with a red dot at the top): control is off.
+- **Grey and dashed**: the main driver hasn't answered for 30 seconds (check Main Driver). The button asks again after 5, 15, 30, 60, 120 and 300 seconds, then every 10 minutes.
+
+## Keypad buttons
+
+The driver has three keypad connections, like the main driver's: **Enable automatic control**, **Disable automatic control** and **Toggle automatic control**. In Composer's Connections, bind a keypad button to one of them. It switches the same room as the button (or the whole home).
+
+- **Enable** is lit while control is on; **Disable** is lit while it's off.
+- **Toggle** shows the Enabled colour while on and the Disabled colour while off. For a room that is on but held off by the whole home, it shows the Whole Home Off colour.
+- The colours are the main driver's LED colour properties.
+- Keypads aren't touchscreens: **Touchscreen Control** doesn't stop them (the same as the main driver's own keypad connections).
 
 ## Properties and actions
 
@@ -33,6 +49,7 @@ Add one of these drivers for each button you want: for example one for the whole
 | Main Driver | The Intelligent Occupancy driver |
 | Show | The room this button switches, or Whole home |
 | Room Name | A room's name typed in, instead of choosing it in Show (empty: Show is used) |
+| Icon Style | Glass switch or Ring |
 | Status | What it switches and whether it's on, with how many rooms the Show list was given; or why it can't |
 | Debug Level | Off, or Debug (prints to the Lua output) |
 | Driver Version | This driver's version |

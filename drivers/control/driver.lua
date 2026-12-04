@@ -19,12 +19,18 @@
       ExecuteCommand or in ReceivedFromProxy: both pass them, whole, to the main driver with REPLY_TO, and its
       replies (IO_API_REPLY { PIECE64 }) go back to the page with SendDataToUI("IO_API_REPLY", { PIECE }).
     - The last page address and rooms are kept in persist, so the button works straight after a reboot.
+    - The Control button (0.4.7): Icon Style picks the pictures (Glass switch: states enabled, disabled, partial,
+      offline; Ring: the same with ring_ in front). Its keypad connections Enable / Disable / Toggle automatic
+      control (Button Link, 300 to 302) switch its room or the whole home through the main driver
+      (IO_CONTROL_KEYPAD { ROOM, KIND }); their LEDs follow the main driver's LED colours, which come with the
+      state (IO_VIEW_INFO / IO_VIEW_STATE { ICON, WHY, LEDS }).
 ]]
-DRIVER_VERSION = "0.4.6"
+DRIVER_VERSION = "0.4.7"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"
 local BINDING = 5001
+local KEYPAD = { [300] = "enable", [301] = "disable", [302] = "toggle" }   -- keypad Button Link connections (0.4.7)
 local timers = {}
 
 local function has(fn) return C4 and type(C4[fn]) == "function" end
@@ -39,7 +45,7 @@ local function timer(name, ms, fn, rep)
   if has("SetTimer") then timers[name] = C4:SetTimer(ms, function() fn() end, rep or false) end
 end
 
-local S = { icon = nil, rooms = {}, url = nil }
+local S = { icon = nil, rooms = {}, url = nil, led_sent = {} }
 CONTROL = S   -- (tests)
 
 -- the selector may hold the main driver's proxy id; once it answers, the device id it reports is used
@@ -51,7 +57,9 @@ local function set_icon(icon)
   if VIEW_KIND == "plan" and icon ~= "offline" then icon = "plan" end   -- the floorplan button has one picture (and offline)
   if icon == S.icon then return end   -- only when it changes (CLAUDE.md 6)
   S.icon = icon
-  if has("SendToProxy") then C4:SendToProxy(BINDING, "ICON_CHANGED", { icon = icon }) end
+  -- the Control button's Icon Style: Ring pictures are the same states with ring_ in front
+  local shown = (VIEW_KIND == "control" and prop("Icon Style") == "Ring") and ("ring_" .. icon) or icon
+  if has("SendToProxy") then C4:SendToProxy(BINDING, "ICON_CHANGED", { icon = shown }) end
   local label = { enabled = "On", disabled = "Off", partial = "On (some rooms off)", plan = "Connected", offline = "The Intelligent Occupancy driver isn't answering" }
   S.label = label[icon] or icon
   update("Status", icon == "offline" and S.label or status_text(S.label))
@@ -97,6 +105,50 @@ local function start_floor()
   return ""
 end
 local function yes(p) return prop(p) ~= "Not allowed" end
+
+-- the keypad connections' LEDs, as the main driver's own (lib/control.lua C.led): Enable lit while on, Disable
+-- lit while off, Toggle the enabled colour while on and the disabled one (or the whole-home-off one) while off
+local LED_DEFAULT = { "00c800", "c80000", "c87800", "000000" }
+local function leds()
+  local l = {}
+  for h in tostring(S.leds or ""):gmatch("[^,]+") do l[#l + 1] = h end
+  if #l ~= 4 then l = LED_DEFAULT end
+  return { enabled = l[1], disabled = l[2], home_off = l[3], off = l[4] }
+end
+local function led(kind, on, why)
+  local l = leds()
+  if kind == "enable" then return { on = l.enabled, off = l.off, state = on and "1" or "0" } end
+  if kind == "disable" then return { on = l.disabled, off = l.off, state = on and "0" or "1" } end
+  return { on = l.enabled, off = why == "home" and l.home_off or l.disabled, state = on and "1" or "0" }
+end
+--- send the LEDs that changed (force: all of them again; only: just that connection)
+local function send_leds(force, only)
+  if VIEW_KIND ~= "control" or not has("SendToProxy") then return end
+  if not S.state then return end   -- (not known yet: the main driver hasn't answered)
+  local on = S.state ~= "disabled"
+  for b, kind in pairs(KEYPAD) do
+    if not only or only == b then
+      local x = led(kind, on, S.why)
+      local was = S.led_sent[b] or {}
+      local colors = x.on .. "/" .. x.off
+      if force or was.colors ~= colors then
+        C4:SendToProxy(b, "BUTTON_COLORS", { ON_COLOR = { COLOR_STR = x.on }, OFF_COLOR = { COLOR_STR = x.off } }, "NOTIFY")
+      end
+      if force or was.state ~= x.state then C4:SendToProxy(b, "MATCH_LED_STATE", { STATE = x.state }) end
+      S.led_sent[b] = { colors = colors, state = x.state }
+    end
+  end
+end
+--- the state from the main driver: the icon, and for the LEDs why it's off and their colours
+local function set_state(p)
+  local icon = p.ICON or "enabled"
+  set_icon(icon)
+  if VIEW_KIND ~= "control" then return end
+  S.state = icon
+  if p.WHY then S.why = p.WHY end
+  if p.LEDS and p.LEDS ~= "" then S.leds = p.LEDS end
+  send_leds(false)
+end
 
 local function register()
   S.main = nil
@@ -220,6 +272,19 @@ local function press()
   C4:SendToDevice(id, "IO_CONTROL_TOGGLE", { DEVICE_ID = tostring(C4:GetDeviceID()), ROOM = show_room() })
 end
 
+-- a keypad button on one of the Enable / Disable / Toggle connections: its room (or the whole home), through the
+-- main driver
+local function keypad(b, cmd)
+  if cmd == "REQUEST_BUTTON_COLORS" then send_leds(true, b) return end
+  if cmd ~= "DO_CLICK" then return end
+  local id = main_id()
+  if not id or not has("SendToDevice") then return end
+  C4:SendToDevice(id, "IO_CONTROL_KEYPAD", { DEVICE_ID = tostring(C4:GetDeviceID()), ROOM = show_room(), KIND = KEYPAD[b] })
+  -- the keypad may have changed its own LED on the press: put it right
+  if S.led_sent[b] then S.led_sent[b].state = nil end
+  send_leds(false, b)
+end
+
 -- the main driver's rooms ("id=name|id=name"), for the Show property's list
 local function set_rooms(text)
   local rooms, names = {}, { "Whole home" }
@@ -267,14 +332,14 @@ function ExecuteCommand(strCommand, tParams)
     set_rooms(tParams.ROOMS)
     if VIEW_KIND == "plan" then set_floors(tParams.FLOORS) end
     set_url(tParams.WEB_URL)
-    set_icon(tParams.ICON or "enabled")
+    set_state(tParams)
     if S.label then update("Status", status_text(S.label)) end
     return
   end
   if strCommand == "IO_VIEW_STATE" then
     S.waiting = false
     S.main = S.main or chosen_id()
-    set_icon(tParams.ICON or "enabled")
+    set_state(tParams)
     return
   end
   if strCommand == "IO_API_REPLY" then
@@ -295,13 +360,16 @@ function ReceivedFromProxy(idBinding, strCommand, tParams)
   strCommand = tostring(strCommand or "")
   if strCommand:match("^IO_") then ExecuteCommand(strCommand, tParams) return end
   log("button: %s", strCommand)
-  if VIEW_KIND == "control" and tonumber(idBinding) == BINDING then press() end
+  local b = tonumber(idBinding)
+  if VIEW_KIND == "control" and KEYPAD[b] then keypad(b, strCommand) return end
+  if VIEW_KIND == "control" and b == BINDING then press() end
 end
 
 function OnPropertyChanged(strProperty)
   if strProperty == "Main Driver" or strProperty == "Show" or strProperty == "Room Name" or strProperty == "Theme" or strProperty == "Start Floor"
     or strProperty == "Light Switching" or strProperty == "Room Off" or strProperty == "Room Control" or strProperty == "Switching At Start" then register() end
   if strProperty == "Show" or strProperty == "Room Name" then S.icon = nil end   -- the new room's state comes with the answer
+  if strProperty == "Icon Style" and S.icon then local icon = S.icon; S.icon = nil; set_icon(icon) end
 end
 
 function OnDriverLateInit()

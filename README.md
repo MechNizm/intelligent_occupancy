@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Control button: new icons, Icon Style, keypad connections (0.4.7)
+
+- New Control button icons in the pages' dark glass look, green when on. **Icon Style** picks **Glass switch** (a roof over a switch) or **Ring** (a ring round a house with a dot in the middle). Ring pictures are the same display-icon states with `ring_` in front.
+- The Control button has keypad connections **Enable / Disable / Toggle automatic control** (Button Link, 300 to 302) for its room or the whole home. A press goes to the main driver as `IO_CONTROL_KEYPAD { ROOM, KIND }`. The LEDs follow the main driver's LED colours, which now come with the button's state (`IO_VIEW_INFO` / `IO_VIEW_STATE` carry `WHY` and `LEDS`).
+
 ## Full build of every branch (0.4.6)
 
 - No new features: a fresh build of the three drivers with everything from 0.4.2 to 0.4.5 (all branches merged into main), under a new version so Composer updates cleanly over any 0.4.2 already installed.
