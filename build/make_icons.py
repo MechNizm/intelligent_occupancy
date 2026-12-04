@@ -84,8 +84,17 @@ def ring(n, state):
         for a in range(-90, 270, 20): d.arc(box, a, a + 8, fill=(74, 82, 92, 255), width=rw)
     else:
         d.arc(box, 0, 360, fill=(255, 255, 255, 26), width=rw)
-        if state == "enabled": d.arc(box, 0, 360, fill=GREEN, width=rw)
-        if state == "partial": d.arc(box, -90, 135, fill=AMBER, width=rw)
+        if state in ("enabled", "partial"):
+            # the ring fills blue to amber (top left to bottom right), as the mock-up: all the way round when on
+            mask = Image.new("L", im.size, 0)
+            a0, a1 = (0, 360) if state == "enabled" else (-90, 135)
+            ImageDraw.Draw(mask).arc(box, a0, a1, fill=255, width=rw)
+            grad = Image.new("L", (64, 64))
+            grad.putdata([max(0, min(255, int(255 * (x + y - 30) / 68))) for y in range(64) for x in range(64)])   # (across the ring)
+            grad = grad.resize(im.size, Image.BILINEAR)
+            col = Image.composite(Image.new("RGBA", im.size, AMBER), Image.new("RGBA", im.size, ROOF), grad)
+            im.paste(col, (0, 0), mask)
+            d = ImageDraw.Draw(im, "RGBA")
         if state == "disabled":
             rr = W * .045
             d.ellipse([W * .5 - rr, W * .21 - rr, W * .5 + rr, W * .21 + rr], fill=RED)

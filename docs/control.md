@@ -28,8 +28,8 @@ Add one of these drivers for each button you want: for example one for the whole
 
 Both show the same states:
 
-- **Green** (switch on, or a full green ring with a green dot): control is on, for its room or every room.
-- **Amber** (switch in the middle, or a part ring): the whole home is on, but some rooms are off (whole-home buttons only).
+- **On** (a green switch, or a full blue-to-amber ring with a green dot): control is on, for its room or every room.
+- **Some rooms off** (switch in the middle in amber, or a part ring with an amber dot): the whole home is on, but some rooms are off (whole-home buttons only).
 - **Off** (switch to the left with a red edge, or an empty ring with a red dot at the top): control is off.
 - **Grey and dashed**: the main driver hasn't answered for 30 seconds (check Main Driver). The button asks again after 5, 15, 30, 60, 120 and 300 seconds, then every 10 minutes.
 

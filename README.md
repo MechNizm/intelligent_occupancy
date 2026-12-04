@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Ring icon as the mock-up (0.4.8)
+
+- The Control button's **Ring** style keeps the mock-up's blue-to-amber ring; only the dot in the middle is green when on.
+
 ## Control button: new icons, Icon Style, keypad connections (0.4.7)
 
 - New Control button icons in the pages' dark glass look, green when on. **Icon Style** picks **Glass switch** (a roof over a switch) or **Ring** (a ring round a house with a dot in the middle). Ring pictures are the same display-icon states with `ring_` in front.
