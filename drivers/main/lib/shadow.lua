@@ -14,8 +14,12 @@
     on_miss (a person turned on a light it wouldn't have)
     vac (rooms it would have turned off), early (motion came back within EARLY_S: too soon), saved (light-seconds
     in empty rooms it would have saved: from its off until someone came back or turned the light off)
-  stats = { days = { ["YYYY-MM-DD"] = { moves, pred, right, on_hit, on_false, on_miss, vac, early, saved,
-                                        rooms = { [room] = { pred, right } } } } }
+    unused (from 0.4.7): rooms it predicted that nobody went to (a prediction of two rooms, one right: 1 unused)
+  stats = { days = { ["YYYY-MM-DD"] = { moves, pred, right, unused, on_hit, on_false, on_miss, vac, early, saved,
+                                        w = { ["<level>"] = { pred, right, unused } },
+                                        rooms = { [room] = { pred, right, unused, w = { ["<level>"] = { pred, right, unused } } } } } } }
+  What if (from 0.4.7): at each move it also predicts at each of SH.LEVELS, as if Prediction Confidence were that
+  level for every room (no Light ahead sliders), and scores those the same way, in w. Nothing else uses them.
 ]]
 local MD = require("lib.model")
 
@@ -24,8 +28,12 @@ SH.EARLY_S = 120       -- motion back this soon after the would-be off: too earl
 SH.PREDICT_FOR = 3 * 3600   -- a prediction lasts while they stay in the room (it ends when the room goes empty), at most this long
 SH.KEEP_DAYS = 14
 SH.RECENT = 60
+SH.LEVELS = { 80, 60, 50, 40, 30, 20 }   -- the what-if confidence levels (%)
+SH.GATE_RIGHT = 0.7    -- the gate for Auto, in each main room: this share right...
+SH.GATE_UNUSED = 0.5   -- ...and at most this many rooms predicted for nobody, per prediction
+SH.GATE_PRED = 20      -- ...over this many predictions or more in all
 
-function SH.new() return { pending = nil, would_on = {}, left = {}, offs = {}, recent = {} } end
+function SH.new() return { pending = nil, whatif = nil, would_on = {}, left = {}, offs = {}, recent = {} } end
 
 
 local function day_of(stats, t)
@@ -33,7 +41,7 @@ local function day_of(stats, t)
   local k = os.date("%Y-%m-%d", t)
   local d = stats.days[k]
   if not d then
-    d = { moves = 0, pred = 0, right = 0, on_hit = 0, on_false = 0, on_miss = 0, vac = 0, early = 0, saved = 0, rooms = {} }
+    d = { moves = 0, pred = 0, right = 0, unused = 0, on_hit = 0, on_false = 0, on_miss = 0, vac = 0, early = 0, saved = 0, rooms = {} }
     stats.days[k] = d
     -- keep two weeks
     local cut = os.date("%Y-%m-%d", t - SH.KEEP_DAYS * 86400)
@@ -97,6 +105,19 @@ function SH.lights(model, band, room, skip)
   return out
 end
 
+-- score one prediction (rooms: a list of rooms, or of { room }) into a day's totals and a room's
+local function tally(a, b, rooms, to)
+  local right = false
+  for _, x in ipairs(rooms) do if (type(x) == "table" and x.room or x) == to then right = true end end
+  local unused = #rooms - (right and 1 or 0)
+  for _, c in ipairs({ a, b }) do
+    c.pred = (c.pred or 0) + 1
+    c.unused = (c.unused or 0) + unused
+    if right then c.right = (c.right or 0) + 1 end
+  end
+  return right
+end
+
 --- ctx: { band = fn(t), band_id = fn(t), conf, min_n, path_level = fn(t), levels = { [light] = level },
 ---        thr = fn(room) -> the chance a room needs to be lit ahead (SH.threshold), occupied = fn(room),
 ---        ahead = { [light] = level } lights this driver lit ahead (Auto mode: they count as off at a visit),
@@ -108,17 +129,37 @@ function SH.move(st, stats, model, ctx, prev, from, to, t)
   d.moves = d.moves + 1
   local p = st.pending
   if p and p.from == from and t - p.t <= SH.PREDICT_FOR then
-    local right = false
-    for _, x in ipairs(p.rooms) do if x.room == to then right = true end end
-    d.pred = d.pred + 1
     d.rooms[from] = d.rooms[from] or { pred = 0, right = 0 }
-    d.rooms[from].pred = d.rooms[from].pred + 1
-    if right then d.right = d.right + 1; d.rooms[from].right = d.rooms[from].right + 1 end
+    local right = tally(d, d.rooms[from], p.rooms, to)
     note(st, { t = t, kind = right and "right" or "wrong", from = from, to = to, said = p.rooms[1].room })
   end
   st.pending = nil
+  -- what if: the same, at each level
+  local w = st.whatif
+  if w and w.from == from and t - w.t <= SH.PREDICT_FOR then
+    d.rooms[from] = d.rooms[from] or { pred = 0, right = 0 }
+    local r = d.rooms[from]
+    d.w, r.w = d.w or {}, r.w or {}
+    for k, rooms in pairs(w.sets) do
+      d.w[k] = d.w[k] or { pred = 0, right = 0, unused = 0 }
+      r.w[k] = r.w[k] or { pred = 0, right = 0, unused = 0 }
+      tally(d.w[k], r.w[k], rooms, to)
+    end
+  end
+  st.whatif = nil
+  local band = ctx.band(t)
+  local sets, any = {}, false
+  for _, lv in ipairs(SH.LEVELS) do
+    local rs = SH.predict(model, band, from, to, lv / 100, ctx.min_n, function() return lv / 100 end)
+    if #rs > 0 then
+      local names = {}
+      for i, x in ipairs(rs) do names[i] = x.room end
+      sets[tostring(lv)] = names; any = true
+    end
+  end
+  if any then st.whatif = { from = to, t = t, sets = sets } end
   -- the next prediction, from the room they are in now
-  local rooms = SH.predict(model, ctx.band(t), from, to, ctx.conf, ctx.min_n, ctx.thr)
+  local rooms = SH.predict(model, band, from, to, ctx.conf, ctx.min_n, ctx.thr)
   if #rooms > 0 then
     st.pending = { from = to, rooms = rooms, t = t }
     local path = SH.path(st, model, ctx, rooms, t)
@@ -175,6 +216,7 @@ function SH.leave(st, stats, ctx, room, visit, t)
   for l in pairs(visit.on) do if not want[l] and not visit.before[l] then d.on_miss = d.on_miss + 1 end end
   st.would_on[room] = nil
   if st.pending and st.pending.from == room then st.pending = nil end   -- they left without the move it expected (or went out)
+  if st.whatif and st.whatif.from == room then st.whatif = nil end
   -- it would turn off whatever is on in the room now
   local off = {}
   for _, l in ipairs(visit.lights or {}) do if (ctx.levels[l] or 0) > 0 then off[#off + 1] = l end end
@@ -194,38 +236,71 @@ function SH.off(st, stats, room, light, gap, timer, t) saved(stats, st, room, t,
 --- a prediction nobody acted on goes stale
 function SH.expire(st, t)
   if st.pending and t - st.pending.t > SH.PREDICT_FOR then st.pending = nil end
+  if st.whatif and t - st.whatif.t > SH.PREDICT_FOR then st.whatif = nil end
 end
 
---- totals over the last `days` days, and per room. Rooms with the most predictions making up 80% of them are
---- the main rooms; the gate for Auto is 70% right in each of them (with 20 predictions or more in all).
-function SH.score(stats, t, days)
-  days = days or 7
-  local cut = os.date("%Y-%m-%d", t - (days - 1) * 86400)
-  local tot = { moves = 0, pred = 0, right = 0, on_hit = 0, on_false = 0, on_miss = 0, vac = 0, early = 0, saved = 0,
-    ahead = 0, ahead_used = 0, ahead_off = 0, auto_on = 0, auto_off = 0 }   -- (the last five: Auto mode)
-  local rooms, list = {}, {}
-  for k, d in pairs(stats.days or {}) do
-    if k >= cut then
-      for f in pairs(tot) do tot[f] = tot[f] + (d[f] or 0) end
-      for r, x in pairs(d.rooms or {}) do
-        rooms[r] = rooms[r] or { pred = 0, right = 0 }
-        rooms[r].pred = rooms[r].pred + x.pred; rooms[r].right = rooms[r].right + x.right
-      end
-    end
+-- the gate over per-room counts { [room] = { pred, right, unused } } with `total` predictions in all: the rooms with
+-- the most predictions, making up 80% of them, are the main rooms; each needs SH.GATE_RIGHT right and at most
+-- SH.GATE_UNUSED rooms predicted for nobody per prediction. Days from before 0.4.7 have no unused count (0).
+local function gate(rooms, total)
+  local list = {}
+  for r, x in pairs(rooms) do
+    if x.pred > 0 then list[#list + 1] = { room = r, pred = x.pred, right = x.right, unused = x.unused or 0,
+      share = x.pred > 0 and x.right / x.pred or 0, per = x.pred > 0 and (x.unused or 0) / x.pred or 0 } end
   end
-  for r, x in pairs(rooms) do list[#list + 1] = { room = r, pred = x.pred, right = x.right, share = x.pred > 0 and x.right / x.pred or 0 } end
-  table.sort(list, function(a, b) return a.pred > b.pred end)
-  local acc, main, ok = 0, {}, tot.pred >= 20
+  table.sort(list, function(a, b) if a.pred ~= b.pred then return a.pred > b.pred end return a.room < b.room end)
+  local acc, main, ok = 0, {}, total >= SH.GATE_PRED
   for _, x in ipairs(list) do
-    if acc < 0.8 * tot.pred then
+    if acc < 0.8 * total then
       main[#main + 1] = x.room; x.main = true
-      if x.share < 0.7 then ok = false end
+      x.low = x.share < SH.GATE_RIGHT
+      x.wasteful = x.per > SH.GATE_UNUSED
+      if x.low or x.wasteful then ok = false end
       acc = acc + x.pred
     end
   end
+  return list, main, ok and #main > 0
+end
+SH.gate = gate
+
+--- totals over the last `days` days, and per room, and the gate for Auto (see gate). whatif: one entry per level
+--- in SH.LEVELS: { level, pred, right, unused, score, coverage, per (unused per prediction), ready, rooms }
+function SH.score(stats, t, days)
+  days = days or 7
+  local cut = os.date("%Y-%m-%d", t - (days - 1) * 86400)
+  local tot = { moves = 0, pred = 0, right = 0, unused = 0, on_hit = 0, on_false = 0, on_miss = 0, vac = 0, early = 0, saved = 0,
+    ahead = 0, ahead_used = 0, ahead_off = 0, auto_on = 0, auto_off = 0 }   -- (the last five: Auto mode)
+  local rooms, wt, wr = {}, {}, {}
+  local function add(into, x)
+    into.pred = into.pred + (x.pred or 0); into.right = into.right + (x.right or 0); into.unused = into.unused + (x.unused or 0)
+  end
+  local function z() return { pred = 0, right = 0, unused = 0 } end
+  for k, d in pairs(stats.days or {}) do
+    if k >= cut then
+      for f in pairs(tot) do tot[f] = tot[f] + (d[f] or 0) end
+      for lv, x in pairs(d.w or {}) do wt[lv] = wt[lv] or z(); add(wt[lv], x) end
+      for r, x in pairs(d.rooms or {}) do
+        rooms[r] = rooms[r] or z(); add(rooms[r], x)
+        for lv, y in pairs(x.w or {}) do
+          wr[lv] = wr[lv] or {}; wr[lv][r] = wr[lv][r] or z(); add(wr[lv][r], y)
+        end
+      end
+    end
+  end
+  local list, main, ready = gate(rooms, tot.pred)
   tot.score = tot.pred > 0 and tot.right / tot.pred or nil
   tot.coverage = tot.moves > 0 and tot.pred / tot.moves or nil
-  return { totals = tot, rooms = list, main = main, ready = ok and #main > 0 }
+  tot.per = tot.pred > 0 and tot.unused / tot.pred or nil
+  local whatif = {}
+  for _, lv in ipairs(SH.LEVELS) do
+    local k = tostring(lv)
+    local x = wt[k] or z()
+    local wl, _, wok = gate(wr[k] or {}, x.pred)
+    whatif[#whatif + 1] = { level = lv, pred = x.pred, right = x.right, unused = x.unused,
+      score = x.pred > 0 and x.right / x.pred or nil, coverage = tot.moves > 0 and x.pred / tot.moves or nil,
+      per = x.pred > 0 and x.unused / x.pred or nil, ready = wok, rooms = wl }
+  end
+  return { totals = tot, rooms = list, main = main, ready = ready, whatif = whatif }
 end
 
 return SH

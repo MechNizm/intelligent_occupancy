@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## What-if scoring, and a fairer gate for Auto (0.4.7)
+
+- Shadow report, new **What if it were more or less sure** table: at each move Shadow mode also predicts at 80, 60, 50, 40, 30 and 20% (`SH.LEVELS`), as if Prediction Confidence were that level for every room (Light ahead sliders left out), and scores those predictions the same way (`w` in the day stats and each room's stats). Each row shows the share of moves predicted, the share right, rooms predicted for nobody per prediction, the main rooms, and whether that level would pass the gate. **Use** sets Prediction Confidence to that level. Nothing else reads the what-if predictions, so they switch nothing in Auto mode.
+- The gate for Auto (`SH.gate`) also counts **rooms predicted for nobody** (`unused`: a prediction of two rooms with one right is 1). Each main room now needs 70% right (`SH.GATE_RIGHT`) **and** 0.5 or fewer rooms for nobody per prediction (`SH.GATE_UNUSED`), over 20+ predictions (`SH.GATE_PRED`). So lighting more rooms can't get Auto past the gate on its own. The By room table has a **For nobody** column. Days scored before 0.4.7 have no unused count, so they are judged on right only.
+- **Prediction Confidence** goes down to 10% (was 40%), so a level from the what-if table can be used.
+
 ## Full build of every branch (0.4.6)
 
 - No new features: a fresh build of the three drivers with everything from 0.4.2 to 0.4.5 (all branches merged into main), under a new version so Composer updates cleanly over any 0.4.2 already installed.
@@ -171,7 +177,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 ## Phase 3 (0.3.0)
 
 - **Shadow mode**: learns as Record does, and works out what it would do (`lib/shadow.lua`): the next room at each move (when sure enough), path lights, lights on at each visit, lights off when a room empties. Each is scored against what people did, kept by day with the model.
-- **Shadow report** on the Insights tab: next room right, lights on as people wanted, turned off too early, light time saved; each day, each room, the latest decisions, and the gate for Auto (70% right in the main rooms over 20+ predictions).
+- **Shadow report** on the Insights tab: next room right, lights on as people wanted, turned off too early, light time saved; each day, each room, the latest decisions, and the gate for Auto (70% right and at most 0.5 rooms predicted for nobody per prediction in each main room, over 20+ predictions; from 0.4.7), and what the scores would be at other confidence levels.
 - Prediction Confidence and Path Level properties; `PREDICTED_ROOM` and `PREDICTION_SCORE` variables; a Prediction score conditional.
 
 ## Phase 2 (0.2.x)

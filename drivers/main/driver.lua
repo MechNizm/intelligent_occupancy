@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.4.6"
+DRIVER_VERSION = "0.4.7"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -72,7 +72,7 @@ local function save_settings()
 end
 
 -- Composer properties for the Shadow / Auto settings: property, settings.auto key, range
-local AUTO_PROPS = { { "Prediction Confidence (%)", "confidence", 40, 95 }, { "Path Level (Evening)", "path_evening", 0, 100 }, { "Path Level (Night)", "path_night", 0, 100 },
+local AUTO_PROPS = { { "Prediction Confidence (%)", "confidence", 10, 95 }, { "Path Level (Evening)", "path_evening", 0, 100 }, { "Path Level (Night)", "path_night", 0, 100 },
   { "Path Level (Day)", "path_day", 0, 100 }, { "Path Timeout (s)", "ahead_s", 15, 900 }, { "Ramp Time (s)", "ramp_s", 0, 10 },
   { "Warning Time (s)", "warn_s", 0, 120 }, { "Hold Time (min)", "hold_min", 1, 240 } }   -- (from Path Level (Day): 0.4.x)
 -- Yes / No properties for the Auto settings
@@ -1026,7 +1026,18 @@ local function shadow_info()
       on_miss = d.on_miss or 0, vac = d.vac or 0, early = d.early or 0, saved = d.saved or 0 }
   end
   local rooms = J.array({})
-  for _, x in ipairs(sc.rooms) do rooms[#rooms + 1] = { id = x.room, name = room_name(x.room), pred = x.pred, right = x.right, share = x.share, main = x.main == true } end
+  for _, x in ipairs(sc.rooms) do rooms[#rooms + 1] = { id = x.room, name = room_name(x.room), pred = x.pred, right = x.right, share = x.share,
+    unused = x.unused, per = x.per, main = x.main == true, low = x.low == true, wasteful = x.wasteful == true } end
+  -- what if: each level's totals, and its main rooms
+  local whatif = J.array({})
+  for _, w in ipairs(sc.whatif) do
+    local main = J.array({})
+    for _, x in ipairs(w.rooms) do
+      if x.main then main[#main + 1] = { id = x.room, name = room_name(x.room), pred = x.pred, share = x.share, per = x.per, low = x.low == true, wasteful = x.wasteful == true } end
+    end
+    whatif[#whatif + 1] = { level = w.level, pred = w.pred, right = w.right, unused = w.unused, score = w.score or J.null,
+      coverage = w.coverage or J.null, per = w.per or J.null, ready = w.ready == true, main = main }
+  end
   local recent = J.array({})
   local list = L.shadow and L.shadow.recent or {}
   for i = #list, 1, -1 do
@@ -1041,7 +1052,8 @@ local function shadow_info()
       why = e.why or J.null, ctl_off = e.ctl_off == true }
   end
   local p = L.shadow and L.shadow.pending
-  return { active = shadowing(), totals = sc.totals, rooms = rooms, ready = sc.ready, days = days, recent = recent,
+  return { active = shadowing(), totals = sc.totals, rooms = rooms, ready = sc.ready, days = days, recent = recent, whatif = whatif,
+    gate = { right = SH.GATE_RIGHT, unused = SH.GATE_UNUSED, pred = SH.GATE_PRED }, confidence = S.settings.auto.confidence,
     pending = p and { from = room_name(p.from), to = room_name(p.rooms[1].room), p = p.rooms[1].p } or J.null }
 end
 

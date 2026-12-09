@@ -329,7 +329,7 @@ Build in five phases, each ending in a test on a real controller, and turn on li
 
 1. **Foundation and Setup page.** Packaging, settings storage, device discovery, floorplan editor, live device states on the plan. *Gate: a whole home drawn and every device flashing in the right room.*
 2. **Record and Insights.** Listeners, who-changed-it tagging, event log, model tables kept by room, a learning state for each device, Insights page. *Gate: two weeks recorded at a test home with sensible learned links.*
-3. **Shadow mode.** Predictor and scoring, the Shadow report. *Gate: next-room prediction right at least 70% of the time in the main rooms.*
+3. **Shadow mode.** Predictor and scoring, the Shadow report. *Gate: next-room prediction right at least 70% of the time in the main rooms, with no more than 0.5 rooms predicted for nobody per prediction (from 0.4.7). The report also scores the same moves at other confidence levels (what if), so a level can be chosen from the home's own data.*
 4. **Auto mode in steps.** Vacancy shut-off first, then current-room on, then path lighting. New devices join while the rest of the home stays in Auto (Learning sensors can only keep a room occupied; Replace and Learn like). Hold, pause and safety rules from the start. Button driver and Live page on Navigator. *Gate: a week in Auto with the household reporting no annoyances.*
 5. **Refinements.** Sunrise and sunset bands, door contacts, relearn from history, more light types.
 

@@ -197,8 +197,13 @@ function Overview({ d, setD, say, setSheet, names }) {
 }
 
 // Shadow report: what the driver would have done, and how that compares with what people did (spec phase 3)
-function Shadow({ d, names }) {
+function Shadow({ d, setD, say }) {
   const sh = d.shadow || {}, t = sh.totals || {};
+  const g = sh.gate || { right: 0.7, unused: 0.5, pred: 20 };
+  const per = v => (v == null ? "–" : (Math.round(v * 100) / 100).toFixed(2));
+  async function useLevel(lv) {
+    try { const r = await api("/api/learning/settings", { method: "PUT", body: { auto: { confidence: lv } } }); setD(r); say(`Prediction Confidence is now ${lv}%. The report fills up again from here.`); } catch (e) { say(e.message, true); }
+  }
   const lightDecisions = (t.on_hit || 0) + (t.on_false || 0) + (t.on_miss || 0);
   const hrs = s => (s >= 3600 ? `${Math.round(s / 360) / 10} h` : `${Math.round(s / 60)} min`);
   const days = arr(sh.days);
@@ -227,7 +232,7 @@ function Shadow({ d, names }) {
     {!sh.active && !t.moves && <div className="card"><h2>Not run yet</h2><p className="muted">Switch Mode to Shadow on the Overview once learning is far enough along. It keeps learning while it scores itself.</p></div>}
     <div className={"card verdict " + (sh.ready ? "ok" : "bad")}>
       <b>{sh.ready ? "Good enough for Auto mode" : "Not ready for Auto mode yet"}</b>
-      <span className="muted">Auto mode needs the next room right at least 70% of the time in each of the main rooms (the ones most moves start from), over 20 or more predictions.{sh.pending ? ` Now: in ${sh.pending.from}, it expects ${sh.pending.to} next (${pct(sh.pending.p)}).` : ""}</span>
+      <span className="muted">Auto mode needs, in each of the main rooms (the ones most moves start from), the next room right at least {pct(g.right)} of the time, and no more than {g.unused} rooms predicted for nobody per prediction; over {g.pred} or more predictions.{sh.pending ? ` Now: in ${sh.pending.from}, it expects ${sh.pending.to} next (${pct(sh.pending.p)}).` : ""}</span>
     </div>
     <div className="tiles">
       <div className="card tile"><h2>Next room right</h2><div className="big num">{t.score != null ? pct(t.score) : "–"}</div><p className="muted small-note">{t.pred || 0} predictions; it was sure enough to predict {t.coverage != null ? pct(t.coverage) : "–"} of {t.moves || 0} moves.</p></div>
@@ -246,17 +251,42 @@ function Shadow({ d, names }) {
           <span className="num">{x.pred ? pct(x.right / x.pred) : "–"}</span><small>{dayName(x.date)}</small></div>)}</div>
         <p className="muted small-note">Bar height: moves that day; the bright part, the ones it predicted right.</p></div>
       <div className="card table-card"><h2>By room</h2>
-        {arr(sh.rooms).length ? <table><thead><tr><th>From</th><th>Predictions</th><th>Right</th><th /></tr></thead>
-          <tbody>{arr(sh.rooms).map(r => <tr key={r.id}><td><b>{r.name}</b></td><td className="num">{r.pred}</td>
-            <td className={"num" + (r.main && r.share < 0.7 ? " err" : "")}>{pct(r.share)}</td><td>{r.main && <span className="chip">main room</span>}</td></tr>)}</tbody></table>
-          : <p className="muted">No predictions yet.</p>}</div>
+        {arr(sh.rooms).length ? <table><thead><tr><th>From</th><th>Predictions</th><th>Right</th><th title="Rooms it predicted that nobody went to, per prediction">For nobody</th></tr></thead>
+          <tbody>{arr(sh.rooms).map(r => <tr key={r.id}><td><b>{r.name}</b>{r.main && <span className="chip" title="main room">main</span>}</td><td className="num">{r.pred}</td>
+            <td className={"num" + (r.main && r.low ? " err" : "")}>{pct(r.share)}</td>
+            <td className={"num" + (r.main && r.wasteful ? " err" : "")}>{per(r.per)}</td></tr>)}</tbody></table>
+          : <p className="muted">No predictions yet.</p>}
+        <p className="muted small-note">For nobody: rooms it predicted (and would light ahead) that nobody went to, per prediction. Two rooms predicted and one right is 1.</p></div>
     </div>
+    <WhatIf sh={sh} g={g} per={per} useLevel={useLevel} />
     <div className="card table-card"><h2>Latest decisions</h2>
       {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
         <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold" }[e.kind] || e.kind}</span></td>
         <td>{said(e)}{e.ctl_off ? <span className="muted"> (control off: not done)</span> : null}</td></tr>)}</tbody></table>
         : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;
+}
+
+// What if: the same moves, scored as if Prediction Confidence were each level for every room (spec phase 3, 0.4.7)
+function WhatIf({ sh, g, per, useLevel }) {
+  const w = arr(sh.whatif);
+  if (!w.length) return null;
+  const any = w.some(x => x.pred > 0);
+  const best = w.filter(x => x.ready).sort((a, b) => (b.coverage || 0) - (a.coverage || 0))[0];
+  return <div className="card table-card"><h2>What if it were more or less sure</h2>
+    <p className="muted small-note">The same moves, scored as if Predict only when this sure were each level, for every room (Light ahead sliders left out). Lower: it predicts more often and may light two or three rooms, so more are right but more are lit for nobody.</p>
+    {any ? <table><thead><tr><th>When this sure</th><th>Moves predicted</th><th>Right</th><th>For nobody</th><th>Main rooms</th><th>Auto</th><th /></tr></thead>
+      <tbody>{w.map(x => <tr key={x.level} className={x.level === sh.confidence ? "now" : ""}>
+        <td className="num"><b>{x.level}%</b>{x.level === sh.confidence && <span className="chip">now</span>}</td>
+        <td className="num">{x.coverage != null ? pct(x.coverage) : "–"} <span className="muted">({x.pred})</span></td>
+        <td className="num">{x.score != null ? pct(x.score) : "–"}</td>
+        <td className="num">{per(x.per)}</td>
+        <td className="small-note">{arr(x.main).map((r, i) => <span key={r.id}>{i ? " · " : ""}<span className={r.low || r.wasteful ? "err" : ""}>{r.name} {pct(r.share)} ({per(r.per)})</span></span>)}</td>
+        <td>{x.pred < g.pred ? <span className="chip">too few</span> : <span className={"chip " + (x.ready ? "ok" : "bad")}>{x.ready ? "would pass" : "not yet"}</span>}</td>
+        <td>{x.level !== sh.confidence && <button className="btn small" type="button" onClick={() => useLevel(x.level)}>Use</button>}</td></tr>)}</tbody></table>
+      : <p className="muted">Nothing scored yet: this starts with the next moves in Shadow or Auto mode.</p>}
+    {any && <p className="muted small-note">Main rooms: right (for nobody per prediction), in red where it misses the gate. {best ? `Of the levels that would pass, ${best.level}% predicts the most moves (${pct(best.coverage)}).` : "No level passes yet."} Use sets Prediction Confidence; rooms with their own Light ahead slider keep it.</p>}
+  </div>;
 }
 
 function Rooms({ d, band, setBand, say, setSheet, load }) {
@@ -391,8 +421,8 @@ function LearnSettings({ d, setD, say, setSheet, load }) {
     </div>
     <div className="card form-grid">
       <label className="f"><span>Predict only when this sure (%)</span>
-        <input type="number" min="40" max="95" defaultValue={d.auto.confidence} onBlur={e => Number(e.target.value) !== d.auto.confidence && put({ auto: { confidence: Number(e.target.value) } })} />
-        <small className="muted">Higher: fewer predictions, more of them right. Also the Prediction Confidence property.</small></label>
+        <input type="number" min="10" max="95" defaultValue={d.auto.confidence} onBlur={e => Number(e.target.value) !== d.auto.confidence && put({ auto: { confidence: Number(e.target.value) } })} />
+        <small className="muted">Higher: fewer predictions, more of them right. Lower: more rooms lit ahead at once. The Shadow report's What if table shows each level. Also the Prediction Confidence property.</small></label>
       <label className="f"><span>Path light in the evening (%)</span>
         <input type="number" min="0" max="100" defaultValue={d.auto.path_evening} onBlur={e => Number(e.target.value) !== d.auto.path_evening && put({ auto: { path_evening: Number(e.target.value) } })} />
         <small className="muted">How bright the room ahead is lit, evenings (and early mornings use the night level).</small></label>

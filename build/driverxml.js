@@ -148,7 +148,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.int("Learning Fade (days)", 7, 120, 30),
       P.ro("Learning Progress", "Not started"), P.ro("Recording Since", "Not started"), P.ro("Events Logged Today", "0"), P.ro("Model Saved", ""),
       P.label("Predictions and Auto Mode"),
-      P.int("Prediction Confidence (%)", 40, 95, 60),
+      P.int("Prediction Confidence (%)", 10, 95, 60),
       P.int("Path Level (Day)", 0, 100, 0), P.int("Path Level (Evening)", 0, 100, 40), P.int("Path Level (Night)", 0, 100, 10),
       P.int("Path Timeout (s)", 15, 900, 45),
       P.list("Path Lights on Switches", ["No", "Yes"]),

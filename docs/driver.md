@@ -153,7 +153,9 @@ The **Shadow report** on the Insights tab scores the last 7 days:
 | Turned off too early | Empty rooms someone came back to within 2 minutes of its off |
 | Light time saved | Time lights stayed on in rooms it would have turned off |
 
-It is **ready for Auto mode** when the next room is right at least 70% of the time in each main room (the rooms most predicted moves start from), over 20 or more predictions. The report also shows each day, each room, and its latest decisions in plain words.
+It is **ready for Auto mode** when, in each main room (the rooms most predicted moves start from), the next room is right at least 70% of the time **and** no more than 0.5 rooms per prediction were predicted for nobody, over 20 or more predictions. The second rule stops a low confidence passing just by lighting every room: when it predicts two rooms and one is right, the other counts as one room for nobody. The report also shows each day, each room (with its **For nobody** count), and its latest decisions in plain words.
+
+**What if it were more or less sure.** The report also scores the same moves as if Prediction Confidence were 80, 60, 50, 40, 30 or 20% for every room. A lower level predicts more often and can light two or three rooms at once, so more predictions are right, but more rooms are lit for nobody. Each row says whether that level would pass the gate; **Use** sets Prediction Confidence to it. Rooms with their own Light ahead slider keep it. The table fills from the first moves after the update, and changing the setting doesn't rescore the past, so the main report fills again from then.
 
 ## Auto mode
 
