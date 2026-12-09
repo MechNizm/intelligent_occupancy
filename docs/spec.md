@@ -141,7 +141,7 @@ In Auto mode every motion event lights the room the person is in, lights the roo
 
 **The driver only turns off what it turned on**, unless the dealer turns on "Vacancy applies to all lights" for a room. A light someone turned on by hand is left alone until the room is vacant, and then only if that setting is on.
 
-**Manual override.** A person changing a light the driver controls puts that room on hold for the **Hold Time** (default 30 min, or until the room is vacant). On hold, the driver neither turns its lights on nor off. Turning a light off by hand in an occupied room holds it off until vacancy, so the driver never fights someone who wants the dark.
+**Manual override.** A person changing a light the driver controls puts that room on hold for the **Hold Time** (default 30 min, or until the room is vacant). On hold, the driver neither turns its lights on nor off. Turning a light off by hand in an occupied room holds it off until vacancy, so the driver never fights someone who wants the dark. **Manual Off Delay** (added in 0.4.8, default 10 s): after a light is turned off by hand, motion in its room can't turn lights back on for that long; and someone who walks out of a room within 60 s of turning it dark ends that visit, so their next visit lights it again (someone who stays is held dark until vacancy, as before).
 
 **Safety and comfort rules**
 

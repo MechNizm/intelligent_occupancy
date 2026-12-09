@@ -217,6 +217,7 @@ function SH.leave(st, stats, ctx, room, visit, t)
   st.would_on[room] = nil
   if st.pending and st.pending.from == room then st.pending = nil end   -- they left without the move it expected (or went out)
   if st.whatif and st.whatif.from == room then st.whatif = nil end
+  if visit.walked_out then return end   -- (Auto mode: they turned it dark and walked out; no vacancy decision to score)
   -- it would turn off whatever is on in the room now
   local off = {}
   for _, l in ipairs(visit.lights or {}) do if (ctx.levels[l] or 0) > 0 then off[#off + 1] = l end end

@@ -6,6 +6,13 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Manual Off Delay (0.4.8)
+
+- New setting **Manual Off Delay (s)** (Composer property; Insights, Learning settings: **Stay off after turned off by hand**; `settings.auto.quiet_s`, 0-120, default 10). Auto mode only.
+- When a light is turned off, not by this driver, nothing turns its rooms' lights back on for that long: not a visit, not light ahead, not motion during a warning (`AU.light_off`, `AU.quiet`). It starts as the light changes (`S.heard`), not when the change is tagged 2-3 s later, so motion in between can't slip through. An off just after the driver's own dim counts as a person's.
+- When someone walks out of a room within 60 s of turning it dark (every light in it off; `A.WALK_OUT_S`), that visit ends there (`TR.vacate`): the dark hold ends, and motion there until the delay is over (at least 10 s after the move, `TR.EXIT_SETTLE`) is them on the way out and is ignored. Their next visit is a new one, with the lights on as usual. Shown as **left dark** in the Shadow report's list; not scored as a vacancy.
+- Someone who turns the lights off and stays (no move out) is held dark until the room is empty, as before. 0 turns all of this off.
+
 ## What-if scoring, and a fairer gate for Auto (0.4.7)
 
 - Shadow report, new **What if it were more or less sure** table: at each move Shadow mode also predicts at 80, 60, 50, 40, 30 and 20% (`SH.LEVELS`), as if Prediction Confidence were that level for every room (Light ahead sliders left out), and scores those predictions the same way (`w` in the day stats and each room's stats). Each row shows the share of moves predicted, the share right, rooms predicted for nobody per prediction, the main rooms, and whether that level would pass the gate. **Use** sets Prediction Confidence to that level. Nothing else reads the what-if predictions, so they switch nothing in Auto mode.

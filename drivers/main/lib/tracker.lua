@@ -120,6 +120,15 @@ local function leave(tr, room, t)
   if tr.cur == room then tr.cur = nil end
 end
 
+--- the room is empty now (Auto mode: someone turned it dark and walked out, lib/auto.lua A.move), and motion there
+--- before quiet_until is them on the way out: ignored. Safe to call from a sink callback.
+function T.vacate(tr, room, t, quiet_until)
+  if tr.visit[room] then tr.visit[room].walked_out = true end
+  leave(tr, room, t)
+  tr.quiet = tr.quiet or {}
+  tr.quiet[room] = quiet_until
+end
+
 --- a motion sensor's hold time in seconds (0 for a contact, or while it isn't known)
 function T.hold(tr, sensor)
   if tr.kind[sensor] ~= "sensor" then return 0 end
@@ -155,6 +164,8 @@ end
 
 -- someone is in room (motion just started there)
 local function here(tr, room, t)
+  local q = tr.quiet and tr.quiet[room]
+  if q then if t < q then return end; tr.quiet[room] = nil end   -- (T.vacate: them on the way out)
   exits(tr, room, t)
   local v0 = tr.visit[room]
   if v0 and v0.exited and t - v0.exited > T.EXIT_SETTLE then v0.exited = nil end   -- someone is still in there

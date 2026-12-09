@@ -223,6 +223,7 @@ function Shadow({ d, setD, say }) {
     if (e.kind === "auto_off") return <>{e.room} empty: turned off {L}</>;
     if (e.kind === "warn") return <>{e.room} empty: dimmed {L} before turning off</>;
     if (e.kind === "came_back") return <>Back in {e.room} during the warning: lights back on, and it waits longer next time</>;
+    if (e.kind === "walked_out") return <>Left {e.room} after turning it dark: the next visit turns its lights on</>;
     if (e.kind === "hold") return <>{e.room}: a light changed by hand, on hold{e.why === "dark" ? " (kept dark until it's empty)" : ""}</>;
     return e.kind;
   };
@@ -261,7 +262,7 @@ function Shadow({ d, setD, say }) {
     <WhatIf sh={sh} g={g} per={per} useLevel={useLevel} />
     <div className="card table-card"><h2>Latest decisions</h2>
       {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
-        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold" }[e.kind] || e.kind}</span></td>
+        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold", walked_out: "left dark" }[e.kind] || e.kind}</span></td>
         <td>{said(e)}{e.ctl_off ? <span className="muted"> (control off: not done)</span> : null}</td></tr>)}</tbody></table>
         : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;
@@ -451,6 +452,9 @@ function LearnSettings({ d, setD, say, setSheet, load }) {
       <label className="f"><span>Hold after a change by hand (min)</span>
         <input type="number" min="1" max="240" defaultValue={d.auto.hold_min ?? 30} onBlur={e => Number(e.target.value) !== d.auto.hold_min && put({ auto: { hold_min: Number(e.target.value) } })} />
         <small className="muted">Changing a light puts its room on hold: nothing turned on or off there for this long, or until the room is empty. A light turned off by hand in an occupied room stays off until it's empty.</small></label>
+      <label className="f"><span>Stay off after turned off by hand (s)</span>
+        <input type="number" min="0" max="120" defaultValue={d.auto.quiet_s ?? 10} onBlur={e => Number(e.target.value) !== d.auto.quiet_s && put({ auto: { quiet_s: Number(e.target.value) } })} />
+        <small className="muted">Time to walk out after turning a room's lights off: motion there in this time doesn't turn them back on. If they leave the room dark, their next visit is a new one, with the lights on as usual. 0: off. Also the Manual Off Delay property.</small></label>
     </div>
     <p className="muted small-note">How readily each room is lit ahead is its own Light ahead slider, on the room's panel on the Setup tab, with its Automation, Night mode and Only after dark settings. Rooms left on the home's setting use Predict only when this sure.</p>
     <div className="card"><h2>Times of day</h2>

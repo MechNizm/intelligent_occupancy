@@ -168,6 +168,8 @@ Auto mode learns and scores itself as Shadow mode does, and switches the lights:
 
 **Changing a light by hand** puts its room **on hold** for the **Hold Time** (30 minutes), or until the room is empty: the driver neither turns lights on nor off there, and fires Override Detected. A light turned off by hand in an occupied room keeps the room on hold until it is empty, so the driver never fights someone who wants the dark. The `HELD_ROOMS` variable lists the rooms on hold.
 
+**Turning the lights off on the way out.** For the **Manual Off Delay** (10 s) after a light is turned off by hand, nothing turns that room's lights back on, so the motion sensor catching you in the doorway doesn't bring them back. If you then walk out of the room with every light in it off, the driver treats that visit as over: the hold ends, and your next visit lights the room as usual. If you turn the lights off and stay, it stays dark until the room is empty. 0 turns this off.
+
 **Rules it always keeps:**
 
 - Never turns lights off in a room with motion in the last 60 seconds.
@@ -226,6 +228,7 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 | Ramp Time (s) | How long the driver's changes take (2). |
 | Turn Off Empty Rooms, Warning Time (s) | Auto mode: turn off the lights it turned on once a room empties, after dimming them for this long (20; 0 = straight off). |
 | Hold Time (min) | How long a room stays on hold after a light is changed by hand (30), or until it is empty. |
+| Manual Off Delay (s) | Auto mode: after a light is turned off by hand, how long motion in its room can't turn lights back on (10; 0 = off). Walking out of the dark room ends the visit, so the next one lights it. |
 | Automation | Running, or paused (and until when). |
 | Latitude, Longitude | The home's location, for sunrise and sunset (Only after dark rooms). |
 | Prediction Score | The share of predictions right over the last 7 days. |

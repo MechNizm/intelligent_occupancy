@@ -191,6 +191,64 @@ T.eq(S.L.auto.boost.land, nil, "back to its usual timer")
 done_day()
 mock.api("PUT", "/api/learning/settings", { auto = { warn_s = 0 } })
 
+-- 9b. Manual Off Delay (0.4.8): turned dark by hand and walked out; motion on the way out doesn't bring it back,
+-- the next visit does
+T.eq(S.settings.auto.quiet_s, 10, "Manual Off Delay 10 s by default")
+T.eq(Properties["Manual Off Delay (s)"], "10", "property")
+local function hold_in(room) local _, i = mock.api("GET", "/api/insights"); for _, x in ipairs(i.auto_now.held) do if x.room == room then return x end end end
+morning()
+H.motion(303); sent()
+H.wait(8); H.motion(301)
+T.ok(find(sent(), 201), "hall on")
+H.light(201, 0)                     -- off at the switch on the way out (3 s to tag it)...
+H.motion(303)                       -- ...and up the stairs
+T.eq(S.L.tracker.occupied.hall, false, "they left the hall dark: that visit is over")
+T.ok(not hold_in("hall"), "and no hold on it")
+mock.set_var(301, 1000, "0"); mock.advance(1)   -- the hall sensor catches them in the doorway
+T.ok(not find(sent(), 201), "not turned back on in the delay")
+T.eq(S.L.tracker.occupied.hall, false, "and not a new visit")
+mock.set_var(301, 1000, "1")
+local found = false
+for _, e in ipairs(S.L.shadow.recent) do if e.kind == "walked_out" and e.room == "hall" then found = true end end
+T.ok(found, "reported in the latest decisions")
+H.wait(40); H.motion(301)
+s = sent()
+T.eq(find(s, 201) and find(s, 201).level, 80, "back later: a new visit, the hall light on")
+done_day()
+
+-- the same, a light turned off during the warning: motion before it's tagged doesn't bring the others back
+mock.api("PUT", "/api/learning/settings", { auto = { warn_s = 20 } })
+morning()
+H.motion(303); sent()
+H.wait(400)
+s = sent()
+T.eq(find(s, 204) and find(s, 204).level, 20, "landing dimmed for the warning")
+mock.set_var(204, 1001, "0")        -- turned off by hand...
+mock.set_var(303, 1000, "0")        -- ...with motion straight after, before the change is tagged
+mock.advance(1)
+T.ok(not find(sent(), 204), "not brought back")
+mock.set_var(303, 1000, "1")
+done_day()
+mock.api("PUT", "/api/learning/settings", { auto = { warn_s = 0 } })
+
+-- 0: as before 0.4.8, the hall stays held dark until it's empty
+mock.api("PUT", "/api/learning/settings", { auto = { quiet_s = 0 } })
+T.eq(Properties["Manual Off Delay (s)"], "0", "property follows the page")
+morning()
+H.motion(303); sent()
+H.wait(8); H.motion(301); sent()
+H.light(201, 0)
+H.motion(303)
+T.eq(S.L.tracker.occupied.hall, true, "delay off: the hall stays occupied")
+H.wait(40); H.motion(301)
+T.ok(not find(sent(), 201), "and held dark")
+T.ok(hold_in("hall") and hold_in("hall").why == "dark", "held dark")
+done_day()
+T.eq((mock.api("PUT", "/api/learning/settings", { auto = { quiet_s = 121 } })), 400, "over 120 s: out of range")
+Properties["Manual Off Delay (s)"] = "5"; OnPropertyChanged("Manual Off Delay (s)")
+T.eq(S.settings.auto.quiet_s, 5, "settings follow the property")
+mock.api("PUT", "/api/learning/settings", { auto = { quiet_s = 10 } })
+
 -- 10. pause: nothing switched; a timed pause runs out by itself
 local paused = mock.count_event("Automation Paused")
 morning()

@@ -156,6 +156,7 @@ ${[1024, 512, 300, 90, 70].map(n => `        <Icon height="${n}" width="${n}">co
       P.list("Turn Off Empty Rooms", ["Yes", "No"]),
       P.int("Warning Time (s)", 0, 120, 20),
       P.int("Hold Time (min)", 1, 240, 30),
+      P.int("Manual Off Delay (s)", 0, 120, 10),
       P.ro("Automation", "Running"),
       P.str("Latitude", ""), P.str("Longitude", ""),
       P.ro("Prediction Score", "Shadow mode not run yet"),
