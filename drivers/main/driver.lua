@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.5.1"
+DRIVER_VERSION = "0.5.2"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -58,7 +58,7 @@ local function default_settings()
     -- only) are used as path lights, and the whole-home pause (0 none, -1 until resumed, else until then).
     -- Each room's own settings are in the floorplan (ahead, automation, vacancy_all, night, after_dark).
     auto = { confidence = 60, min_n = 10, path_evening = 40, path_night = 10, path_day = 0, ahead_s = 45, ramp_s = 2,
-      warn_s = 20, hold_min = 30, off_empty = true, path_switches = false, paused_until = 0 },
+      warn_s = 20, hold_min = 30, quiet_s = 10, off_empty = true, path_switches = false, paused_until = 0 },
     -- automatic control on / off: the whole home, each room, keypad LED colours, the schedule (lib/control.lua)
     control = CT.default(),
     started_at = 0 }
@@ -73,9 +73,10 @@ local function save_settings()
 end
 
 -- Composer properties for the Shadow / Auto settings: property, settings.auto key, range
-local AUTO_PROPS = { { "Prediction Confidence (%)", "confidence", 40, 95 }, { "Path Level (Evening)", "path_evening", 0, 100 }, { "Path Level (Night)", "path_night", 0, 100 },
+local AUTO_PROPS = { { "Prediction Confidence (%)", "confidence", 10, 95 }, { "Path Level (Evening)", "path_evening", 0, 100 }, { "Path Level (Night)", "path_night", 0, 100 },
   { "Path Level (Day)", "path_day", 0, 100 }, { "Path Timeout (s)", "ahead_s", 15, 900 }, { "Ramp Time (s)", "ramp_s", 0, 10 },
-  { "Warning Time (s)", "warn_s", 0, 120 }, { "Hold Time (min)", "hold_min", 1, 240 } }   -- (from Path Level (Day): 0.4.x)
+  { "Warning Time (s)", "warn_s", 0, 120 }, { "Hold Time (min)", "hold_min", 1, 240 },   -- (from Path Level (Day): 0.4.x)
+  { "Manual Off Delay (s)", "quiet_s", 0, 120 } }   -- (0.4.8)
 -- Yes / No properties for the Auto settings
 local AUTO_YESNO = { { "Turn Off Empty Rooms", "off_empty" }, { "Path Lights on Switches", "path_switches" } }
 local function pairs_props()
@@ -570,6 +571,7 @@ function S.auto_send(light, level)
 end
 send_now = function(light, level)
   L.sent_at[light] = now()
+  L.sent_lv = L.sent_lv or {}; L.sent_lv[light] = level   -- (an off just after its own dim is a person's: Manual Off Delay)
   if SC.is_key(light) then
     local agent, id = SC.parse_key(light)
     return S.run_scene(agent, id, level > 0 and "activate" or "deactivate")
@@ -612,7 +614,8 @@ local function room_policy(room) return AU.room_policy(plan_room_of(room)) end
 local function auto_env()
   local a = S.settings.auto
   return { send = S.auto_send, level = live_level, off_empty = a.off_empty ~= false,
-    path_s = a.ahead_s or 45, hold_s = (a.hold_min or 30) * 60, warn_s = a.warn_s or 20,
+    path_s = a.ahead_s or 45, hold_s = (a.hold_min or 30) * 60, warn_s = a.warn_s or 20, quiet_s = a.quiet_s or 10,
+    room_lights = function(room) local v = L.tracker and L.tracker.visit[room]; return v and v.lights or {} end,
     occupied = function(room) return L.tracker and L.tracker.occupied[room] == true end,
     rooms_of = function(l) return L.tracker and L.tracker.rooms_of[l] or {} end,
     room = room_policy, paused = function() return S.paused() end,
@@ -636,7 +639,7 @@ function S.feedback_note(item)
     if item.kind == "warn" and w and w.levels[l] then levels[l] = w.levels[l]
     elseif x and (item.kind == "ahead" or item.kind == "auto_on") then levels[l] = math.floor(x.level + 0.5) end
   end
-  FB.add(S.fb, item, { levels = levels, band = B.label(band_of(item.t or now()), S.settings.learn.bands) }, now())
+  if not FB.add(S.fb, item, { levels = levels, band = B.label(band_of(item.t or now()), S.settings.learn.bands) }, now()) then return end
   S.fb_dirty = true
   if S.push_views then S.push_views(false) end
 end
@@ -684,7 +687,14 @@ local function sink_for(m, w_of, live)
       if sh() then
         local ctx = shadow_ctx()
         SH.move(L.shadow, stats(), m, ctx, prev, from, to, t)
-        if L.auto and autoing() then AU.move(L.auto, auto_env(), m, ctx, to, L.shadow.pending, t) end
+        if L.auto and autoing() then
+          local env = auto_env()
+          -- turned dark by hand and walked out: that visit is over; motion there in the Manual Off Delay is them leaving
+          if AU.move(L.auto, env, m, ctx, to, L.shadow.pending, t, from) and L.tracker then
+            TR.vacate(L.tracker, from, t, math.max(L.auto.off_at[from] + env.quiet_s, t + TR.EXIT_SETTLE))
+            log(4, "Auto: %s turned off by hand and left: the next motion there is a new visit", room_name(from))
+          end
+        end
         publish_prediction()
       end
     end,
@@ -782,6 +792,8 @@ function S.heard(d, kind, value, prev)
     L.model_dirty = true
   else
     RC.light(L.rec, t, d.id, value, prev)
+    -- off, and not by this driver: the Manual Off Delay starts now, before the change is tagged
+    if L.auto and autoing() and (tonumber(value) or 0) == 0 and not (L.rec.sent[d.id] and t - L.rec.sent[d.id] <= RC.DRIVER_S and (L.sent_lv and L.sent_lv[d.id] or 0) == 0) then AU.light_off(L.auto, auto_env(), d.id, t) end
     if not L.tag_timer then L.tag_timer = IO.timer(2000, function() L.tag_timer = nil; S.tag_lights() end, false) end
   end
 end
@@ -1028,6 +1040,7 @@ function OnDeviceEvent(firingDeviceId, eventId)
   local sent = L.rec.sent[key]
   local who = (sent and t - sent <= RC.DRIVER_S and t >= sent) and "driver" or RC.scene_who(L.rec, t)
   local ev = { t = t, sc = key, a = l.on and 1 or 0, w = who }
+  if L.auto and who ~= "driver" and not l.on and autoing() then AU.light_off(L.auto, auto_env(), key, t) end   -- (Manual Off Delay)
   if L.auto and who ~= "driver" then AU.touched(L.auto, autoing() and auto_env() or nil, key, l.on and 100 or 0, who, t) end
   LG.add(L.log, ev); TR.event(L.tracker, ev)
   L.model_dirty = true
@@ -1080,7 +1093,18 @@ local function shadow_info()
       on_miss = d.on_miss or 0, vac = d.vac or 0, early = d.early or 0, saved = d.saved or 0 }
   end
   local rooms = J.array({})
-  for _, x in ipairs(sc.rooms) do rooms[#rooms + 1] = { id = x.room, name = room_name(x.room), pred = x.pred, right = x.right, share = x.share, main = x.main == true } end
+  for _, x in ipairs(sc.rooms) do rooms[#rooms + 1] = { id = x.room, name = room_name(x.room), pred = x.pred, right = x.right, share = x.share,
+    unused = x.unused, per = x.per, main = x.main == true, low = x.low == true, wasteful = x.wasteful == true } end
+  -- what if: each level's totals, and its main rooms
+  local whatif = J.array({})
+  for _, w in ipairs(sc.whatif) do
+    local main = J.array({})
+    for _, x in ipairs(w.rooms) do
+      if x.main then main[#main + 1] = { id = x.room, name = room_name(x.room), pred = x.pred, share = x.share, per = x.per, low = x.low == true, wasteful = x.wasteful == true } end
+    end
+    whatif[#whatif + 1] = { level = w.level, pred = w.pred, right = w.right, unused = w.unused, score = w.score or J.null,
+      coverage = w.coverage or J.null, per = w.per or J.null, ready = w.ready == true, main = main }
+  end
   local recent = J.array({})
   local list = L.shadow and L.shadow.recent or {}
   for i = #list, 1, -1 do
@@ -1095,7 +1119,8 @@ local function shadow_info()
       why = e.why or J.null, ctl_off = e.ctl_off == true }
   end
   local p = L.shadow and L.shadow.pending
-  return { active = shadowing(), totals = sc.totals, rooms = rooms, ready = sc.ready, days = days, recent = recent,
+  return { active = shadowing(), totals = sc.totals, rooms = rooms, ready = sc.ready, days = days, recent = recent, whatif = whatif,
+    gate = { right = SH.GATE_RIGHT, unused = SH.GATE_UNUSED, pred = SH.GATE_PRED }, confidence = S.settings.auto.confidence,
     pending = p and { from = room_name(p.from), to = room_name(p.rooms[1].room), p = p.rooms[1].p } or J.null }
 end
 
@@ -2377,7 +2402,7 @@ function OnPropertyChanged(strProperty)
     end
   elseif strProperty == "Prediction Confidence (%)" or strProperty == "Path Level (Evening)" or strProperty == "Path Level (Night)"
     or strProperty == "Path Level (Day)" or strProperty == "Path Timeout (s)" or strProperty == "Ramp Time (s)"
-    or strProperty == "Warning Time (s)" or strProperty == "Hold Time (min)" then
+    or strProperty == "Warning Time (s)" or strProperty == "Hold Time (min)" or strProperty == "Manual Off Delay (s)" then
     for _, x in ipairs(AUTO_PROPS) do
       local v = tonumber(IO.prop(x[1]) or "")
       if x[1] == strProperty and v and v >= x[3] and v <= x[4] and v ~= S.settings.auto[x[2]] then S.settings.auto[x[2]] = v; S.settings_unreadable = nil; save_settings() end

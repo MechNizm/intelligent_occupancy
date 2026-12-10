@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Merge with main (0.5.2)
+
+- Brings in main's What-if scoring (0.4.7) and Manual Off Delay (0.4.8). The button and feedback work from 0.4.7 to 0.5.1 was built alongside them, so two version numbers appear twice below; 0.5.2 has both.
+
 ## No frosting on touchscreens (0.5.1)
 
 - Touchscreen web views drew the frosted panels' `backdrop-filter` blur with coloured streaks. Pages opened anywhere but a Composer tab (no `apitoken` on the address) now get `html[data-noblur]`: every backdrop blur off, and the glass panels a more solid tint (`glass.css`). `?blur=1` turns the blur back on for a test.
@@ -24,14 +28,27 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 - All three drivers' Composer icons (16 px in the project tree, 32 px in the driver list) are now on the Navigator icons' dark glass tile: the house with its lamp, the Glass switch (on), and the floorplan with its lamp. The 16 px ones are simpler drawings with thicker lines.
 - The Control button's icons: the switch's see-through track no longer lets the background show through (in Navigator's light theme it did), and the Glass switch's dimmed roof (off) has no darker dots at its ends.
 
-## Ring icon as the mock-up (0.4.8)
+## Ring icon as the mock-up (0.4.8, button branch)
 
 - The Control button's **Ring** style keeps the mock-up's blue-to-amber ring; only the dot in the middle is green when on.
 
-## Control button: new icons, Icon Style, keypad connections (0.4.7)
+## Control button: new icons, Icon Style, keypad connections (0.4.7, button branch)
 
 - New Control button icons in the pages' dark glass look, green when on. **Icon Style** picks **Glass switch** (a roof over a switch) or **Ring** (a ring round a house with a dot in the middle). Ring pictures are the same display-icon states with `ring_` in front.
 - The Control button has keypad connections **Enable / Disable / Toggle automatic control** (Button Link, 300 to 302) for its room or the whole home. A press goes to the main driver as `IO_CONTROL_KEYPAD { ROOM, KIND }`. The LEDs follow the main driver's LED colours, which now come with the button's state (`IO_VIEW_INFO` / `IO_VIEW_STATE` carry `WHY` and `LEDS`).
+
+## Manual Off Delay (0.4.8)
+
+- New setting **Manual Off Delay (s)** (Composer property; Insights, Learning settings: **Stay off after turned off by hand**; `settings.auto.quiet_s`, 0-120, default 10). Auto mode only.
+- When a light is turned off, not by this driver, nothing turns its rooms' lights back on for that long: not a visit, not light ahead, not motion during a warning (`AU.light_off`, `AU.quiet`). It starts as the light changes (`S.heard`), not when the change is tagged 2-3 s later, so motion in between can't slip through. An off just after the driver's own dim counts as a person's.
+- When someone walks out of a room within 60 s of turning it dark (every light in it off; `A.WALK_OUT_S`), that visit ends there (`TR.vacate`): the dark hold ends, and motion there until the delay is over (at least 10 s after the move, `TR.EXIT_SETTLE`) is them on the way out and is ignored. Their next visit is a new one, with the lights on as usual. Shown as **left dark** in the Shadow report's list; not scored as a vacancy.
+- Someone who turns the lights off and stays (no move out) is held dark until the room is empty, as before. 0 turns all of this off.
+
+## What-if scoring, and a fairer gate for Auto (0.4.7)
+
+- Shadow report, new **What if it were more or less sure** table: at each move Shadow mode also predicts at 80, 60, 50, 40, 30 and 20% (`SH.LEVELS`), as if Prediction Confidence were that level for every room (Light ahead sliders left out), and scores those predictions the same way (`w` in the day stats and each room's stats). Each row shows the share of moves predicted, the share right, rooms predicted for nobody per prediction, the main rooms, and whether that level would pass the gate. **Use** sets Prediction Confidence to that level. Nothing else reads the what-if predictions, so they switch nothing in Auto mode.
+- The gate for Auto (`SH.gate`) also counts **rooms predicted for nobody** (`unused`: a prediction of two rooms with one right is 1). Each main room now needs 70% right (`SH.GATE_RIGHT`) **and** 0.5 or fewer rooms for nobody per prediction (`SH.GATE_UNUSED`), over 20+ predictions (`SH.GATE_PRED`). So lighting more rooms can't get Auto past the gate on its own. The By room table has a **For nobody** column. Days scored before 0.4.7 have no unused count, so they are judged on right only.
+- **Prediction Confidence** goes down to 10% (was 40%), so a level from the what-if table can be used.
 
 ## Full build of every branch (0.4.6)
 
@@ -198,7 +215,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 ## Phase 3 (0.3.0)
 
 - **Shadow mode**: learns as Record does, and works out what it would do (`lib/shadow.lua`): the next room at each move (when sure enough), path lights, lights on at each visit, lights off when a room empties. Each is scored against what people did, kept by day with the model.
-- **Shadow report** on the Insights tab: next room right, lights on as people wanted, turned off too early, light time saved; each day, each room, the latest decisions, and the gate for Auto (70% right in the main rooms over 20+ predictions).
+- **Shadow report** on the Insights tab: next room right, lights on as people wanted, turned off too early, light time saved; each day, each room, the latest decisions, and the gate for Auto (70% right and at most 0.5 rooms predicted for nobody per prediction in each main room, over 20+ predictions; from 0.4.7), and what the scores would be at other confidence levels.
 - Prediction Confidence and Path Level properties; `PREDICTED_ROOM` and `PREDICTION_SCORE` variables; a Prediction score conditional.
 
 ## Phase 2 (0.2.x)

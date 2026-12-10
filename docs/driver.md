@@ -153,7 +153,9 @@ The **Shadow report** on the Insights tab scores the last 7 days:
 | Turned off too early | Empty rooms someone came back to within 2 minutes of its off |
 | Light time saved | Time lights stayed on in rooms it would have turned off |
 
-It is **ready for Auto mode** when the next room is right at least 70% of the time in each main room (the rooms most predicted moves start from), over 20 or more predictions. The report also shows each day, each room, and its latest decisions in plain words.
+It is **ready for Auto mode** when, in each main room (the rooms most predicted moves start from), the next room is right at least 70% of the time **and** no more than 0.5 rooms per prediction were predicted for nobody, over 20 or more predictions. The second rule stops a low confidence passing just by lighting every room: when it predicts two rooms and one is right, the other counts as one room for nobody. The report also shows each day, each room (with its **For nobody** count), and its latest decisions in plain words.
+
+**What if it were more or less sure.** The report also scores the same moves as if Prediction Confidence were 80, 60, 50, 40, 30 or 20% for every room. A lower level predicts more often and can light two or three rooms at once, so more predictions are right, but more rooms are lit for nobody. Each row says whether that level would pass the gate; **Use** sets Prediction Confidence to it. Rooms with their own Light ahead slider keep it. The table fills from the first moves after the update, and changing the setting doesn't rescore the past, so the main report fills again from then.
 
 ## Auto mode
 
@@ -165,6 +167,8 @@ Auto mode learns and scores itself as Shadow mode does, and switches the lights:
 - **Empty rooms.** When a room has been still for its vacancy time (**Turn Off Empty Rooms**), the lights the driver turned on there dim to half for the **Warning Time** (20 s), then go off. Motion during the warning brings them back, and the room waits longer before it counts as empty next time. Only the lights the driver turned on are turned off, unless the room has **Vacancy applies to all lights**. A light shared with another room stays on while that room is occupied.
 
 **Changing a light by hand** puts its room **on hold** for the **Hold Time** (30 minutes), or until the room is empty: the driver neither turns lights on nor off there, and fires Override Detected. A light turned off by hand in an occupied room keeps the room on hold until it is empty, so the driver never fights someone who wants the dark. The `HELD_ROOMS` variable lists the rooms on hold.
+
+**Turning the lights off on the way out.** For the **Manual Off Delay** (10 s) after a light is turned off by hand, nothing turns that room's lights back on, so the motion sensor catching you in the doorway doesn't bring them back. If you then walk out of the room with every light in it off, the driver treats that visit as over: the hold ends, and your next visit lights the room as usual. If you turn the lights off and stay, it stays dark until the room is empty. 0 turns this off.
 
 **Rules it always keeps:**
 
@@ -224,6 +228,7 @@ Room events keep their ids when a room is renamed. Deleting a room deletes its e
 | Ramp Time (s) | How long the driver's changes take (2). |
 | Turn Off Empty Rooms, Warning Time (s) | Auto mode: turn off the lights it turned on once a room empties, after dimming them for this long (20; 0 = straight off). |
 | Hold Time (min) | How long a room stays on hold after a light is changed by hand (30), or until it is empty. |
+| Manual Off Delay (s) | Auto mode: after a light is turned off by hand, how long motion in its room can't turn lights back on (10; 0 = off). Walking out of the dark room ends the visit, so the next one lights it. |
 | Automation | Running, or paused (and until when). |
 | Latitude, Longitude | The home's location, for sunrise and sunset (Only after dark rooms). |
 | Prediction Score | The share of predictions right over the last 7 days. |

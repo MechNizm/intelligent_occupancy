@@ -15,6 +15,13 @@
     - Manual override: a person changing a light in a room puts the room on hold for the Hold Time, or until it is
       vacant. A light turned off by hand in an occupied room holds the room until it is vacant. On hold the driver
       neither turns lights on nor off there.
+    - Manual Off Delay (quiet_s, from 0.4.8): a light turned off, not by this driver, keeps its rooms' lights from
+      being turned on again (visit, light ahead, back during a warning) for quiet_s seconds, so motion on the way out
+      doesn't bring them back. Seen as the light changes, before the change is tagged (lib/recorder.lua), so motion
+      in the second or two before the tag can't slip through. And when someone walks out of a room within
+      WALK_OUT_S of turning it dark (every light in it off), the visit ends there (the driver calls TR.vacate):
+      the hold ends, and their next motion there after the delay is a new visit, with the lights on as usual.
+      0 turns both off.
     - Never off in a room with motion in the last OFF_GUARD seconds.
     - Night mode rooms (bedrooms unless set): no automatic on in the night bands (night, late), and no vacancy off
       for lights a person turned on.
@@ -28,7 +35,9 @@
          mine = { [light] = true }        -- it turned them on, and nobody has turned them off since
          hold = { [room] = { t, until_t (nil: until vacant), why = "changed" | "dark" } },
          warn = { [room] = { t, levels = { [light] = level before the dim } } },
-         boost = { [room] = n } }         -- times someone came back during a warning since the room last went off
+         boost = { [room] = n },          -- times someone came back during a warning since the room last went off
+         off_at = { [room] = t },         -- a light there was last turned off, not by this driver (Manual Off Delay)
+         walked = { [room] = t } }        -- they walked out of it, just after turning it dark (the visit ended)
   env (from the driver):
     send(light, level)          switch a light (0 = off); marks it as this driver's (lib/recorder.lua)
     level(light) -> level       where it is now
@@ -42,6 +51,8 @@
     skip_path(light) -> bool    not used as a path light (a switch, unless allowed)
     is_switch(light) -> bool    on or off only (it can't dim for the warning)
     path_s, hold_s, warn_s, off_empty   the Path Timeout, Hold Time and Warning Time (s); Turn Off Empty Rooms
+    quiet_s                     the Manual Off Delay (s; 0: off)
+    room_lights(room) -> { light ids }   the room's lights (those of its current visit)
     override(room)              a person took over a room (the Override Detected event)
     count(field, t)             day stats: ahead, ahead_used, ahead_off, auto_on, auto_off, warned, came_back, holds
     note(item)                  recent decisions (the Shadow report's list)
@@ -51,8 +62,21 @@ local SH = require("lib.shadow")
 local A = {}
 A.OFF_GUARD = 60      -- s: never turn lights off in a room with motion this recently
 A.BOOST_MAX = 3
+A.WALK_OUT_S = 60     -- s: a move out of a room this soon after it was turned dark is someone leaving it
 
-function A.new() return { ahead = {}, lit = {}, mine = {}, hold = {}, warn = {}, boost = {} } end
+function A.new() return { ahead = {}, lit = {}, mine = {}, hold = {}, warn = {}, boost = {}, off_at = {} } end
+
+--- a light went off, not by this driver (as it happens, before it's tagged): its rooms stay dark for quiet_s
+function A.light_off(st, env, light, t)
+  if not env or (env.quiet_s or 0) <= 0 then return end
+  st.off_at = st.off_at or {}
+  for _, room in ipairs(env.rooms_of(light) or {}) do st.off_at[room] = t end
+end
+--- is the room in its Manual Off Delay?
+function A.quiet(st, env, room, t)
+  local o = st.off_at and st.off_at[room]
+  return o ~= nil and t - o < (env.quiet_s or 0)
+end
 
 local function policy(env, room) return env.room(room) or { automation = "full" } end
 
@@ -64,7 +88,7 @@ function A.held(st, room, t)
 end
 
 local function may_on(st, env, ctx, room, t)
-  if env.paused() or (ctx.held and ctx.held(room)) or A.held(st, room, t) then return false end
+  if env.paused() or (ctx.held and ctx.held(room)) or A.held(st, room, t) or A.quiet(st, env, room, t) then return false end
   local p = policy(env, room)
   if p.automation ~= "full" and p.automation ~= "on_only" then return false end
   if p.after_dark and not env.dark(t) then return false end
@@ -111,8 +135,15 @@ local function off_ahead(st, env, ctx, room, t, why)
   if #off > 0 then env.note({ t = t, kind = "ahead_off", room = room, why = why, lights = off }) end
 end
 
---- someone moved into `to`; pending: what Shadow mode now predicts from there (SH.move's st.pending)
-function A.move(st, env, model, ctx, to, pending, t)
+--- someone moved from `from` into `to`; pending: what Shadow mode now predicts from there (SH.move's st.pending).
+--- Returns true when they walked out of `from` just after turning it dark: the driver ends that visit (TR.vacate).
+function A.move(st, env, model, ctx, to, pending, t, from)
+  local walked = false
+  local o = from and st.off_at and st.off_at[from]
+  if o and from ~= to and (env.quiet_s or 0) > 0 and t - o <= A.WALK_OUT_S then
+    walked = true
+    for _, l in ipairs(env.room_lights and env.room_lights(from) or {}) do if (env.level(l) or 0) > 0 then walked = false end end
+  end
   local rooms = (pending and pending.from == to) and pending.rooms or {}
   local want = {}
   if #rooms > 0 then
@@ -145,12 +176,15 @@ function A.move(st, env, model, ctx, to, pending, t)
       end
     end
   end
+  if walked then st.walked = st.walked or {}; st.walked[from] = t; env.note({ t = t, kind = "walked_out", room = from }) end
+  return walked
 end
 
 --- someone came into a room: back from a warning, or its linked lights to their usual level
 function A.enter(st, env, model, ctx, room, t)
   if st.ahead[room] then st.ahead[room] = nil; env.count("ahead_used", t) end
   local w = st.warn[room]
+  if w and A.quiet(st, env, room, t) then return end   -- a light turned off by hand during the warning: no coming back
   if w then
     -- motion during the warning: back as they were, and the room waits longer next time
     st.warn[room] = nil
@@ -236,7 +270,9 @@ function A.touched(st, env, light, level, who, t)
   if (level or 0) == 0 then st.mine[light] = nil end
   if who ~= "person" or not env then return end
   for _, room in ipairs(env.rooms_of(light) or {}) do
-    if policy(env, room).automation ~= "none" then
+    -- (turned dark and walked out before this change was tagged: that visit is over, no hold)
+    local gone = (level or 0) == 0 and st.walked and st.walked[room] and st.walked[room] >= t
+    if policy(env, room).automation ~= "none" and not gone then
       local occ = env.occupied(room)
       local h = st.hold[room]
       -- off by hand in an occupied room: held (dark) until vacant; otherwise for the Hold Time, or until vacant
