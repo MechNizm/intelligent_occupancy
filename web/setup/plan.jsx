@@ -8,6 +8,10 @@ export const devKey = d => `${d.kind}:${d.id}`;
 // how lights or sensors are shown: false (hidden), "both" (the device and its name), "device" (no name), "name" (the
 // name in place of the device). true (older saved choices) is "both".
 export const showMode = v => (v === false ? null : v === "device" || v === "name" ? v : "both");
+// how a room's automatic control shows on its name: "pill" (the name in a pill, green outline or filled red / amber) or
+// "caption" (a dot before the name and its state under it); false: not shown
+export const ctlMode = v => (v === false ? null : v === "caption" ? "caption" : "pill");
+const CTL_TEXT = { on: "Auto on", off: "Auto off", home: "Home off" };
 // an opening's width in metres: as set, or the usual for its type
 export const openingWidth = o => Number(o.width) > 0 ? Number(o.width) : o.type === "stairs" ? 1.0 : o.type === "arch" ? 1.2 : o.type === "sliding" ? 1.6 : o.type === "garage" ? 2.4 : 0.9;
 
@@ -204,7 +208,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       return;
     }
     if (target.kind === "radius" || target.kind === "dir") { begin(); drag.current = { kind: target.kind, key: target.key }; return; }
-    // a selected room's name, AV icons or control badge, moved by hand where they overlap something
+    // a selected room's name (with its control state) or AV icons, moved by hand where they overlap something
     if (target.kind === "mark") { begin(); drag.current = { kind: "mark", room: target.room, which: target.which, at0: target.at, start: pt }; return; }
     setSel({ kind: target.kind, id: target.id });
     begin();
@@ -356,6 +360,12 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
         return <g key={r.id} className={"room" + (selected ? " sel" : "")}>
           <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={r.color} fillOpacity={selected ? 0.3 : 0.18} stroke={r.color}
             strokeWidth={(selected ? 3 : 2) * px} strokeLinejoin="round" onPointerDown={e => { e.stopPropagation(); down(e, { kind: "room", id: r.id }); }} />
+          {(() => {
+            // automatic control off: hatched (its state also shows on the name)
+            const ctl = show.control !== false ? live[`ctl:${r.id}`] : null;
+            if (!ctl || ctl.on) return null;
+            return <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={`url(#${ctl.why === "home" ? "ctl-hatch-home" : "ctl-hatch"})`} style={{ pointerEvents: "none" }} />;
+          })()}
           {dragName && (() => {
             // a box round the name to grab it by (the letters alone are hard to hit)
             const w = r.name.length * fs * 0.62 + 10 * px, h = fs * 1.5;
@@ -363,35 +373,34 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             return <rect x={x0} y={y0} width={w} height={h} rx={4 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
               style={{ cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "name", at: nameAt }); }}><title>Drag to move the name</title></rect>;
           })()}
-          {show.names !== false && <text x={c[0]} y={c[1]} fontSize={fs * 1.05} className={"room-label" + (dragName ? " movable" : "")} strokeWidth={3 * px} textAnchor={anchor} dominantBaseline={base}
-            style={{ pointerEvents: "none" }}>{r.name}</text>}
-          {show.names !== false && r.manual_only && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={anchor} dominantBaseline={base} style={{ pointerEvents: "none" }}>manual only</text>}
-        </g>;
-      })}
-
-      {/* automatic control: a badge in each room's top-right corner (green: active; red: disabled; amber: held off
-          because the whole home is off), and a hatch over rooms where it is off */}
-      {show.control !== false && rooms.map(r => {
-        const c = live[`ctl:${r.id}`];
-        if (!c) return null;
-        const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
-        let at = [Math.max(...xs) - 14 * ip, Math.min(...ys) + 14 * ip];
-        if (!inPolygon(at, r.points)) { const m = centroid(r.points); at = [m[0], m[1] - 26 * ip]; }
-        if (r.marks && r.marks.ctl) at = r.marks.ctl;   // moved by hand
-        const movable = isSel("room", r.id) && tool === "select";
-        const k = c.on ? "on" : c.why === "home" ? "home" : "off";
-        const label = `${r.name}: automatic control ${c.on ? "active" : c.why === "home" ? "held off (the whole home is off)" : "disabled"}`;
-        const b = 8 * ip;
-        return <g key={"ctl" + r.id} className={"ctl-badge " + k} style={{ pointerEvents: "none" }}>
-          <title>{label}</title>
-          {!c.on && <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={`url(#${k === "home" ? "ctl-hatch-home" : "ctl-hatch"})`} />}
-          {movable && <circle cx={at[0]} cy={at[1]} r={b + 5 * ip} className="mark-handle" strokeWidth={1.2 * ip} strokeDasharray={`${3 * ip} ${2 * ip}`} style={{ pointerEvents: "all", cursor: "move" }}
-            onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "ctl", at }); }}><title>Drag to move the control badge</title></circle>}
-          <circle cx={at[0]} cy={at[1]} r={b} strokeWidth={1.5 * ip} />
-          {onTap && <circle cx={at[0]} cy={at[1]} r={b + 8 * ip} className="tap" fill="transparent" style={{ pointerEvents: "all", cursor: "pointer" }}
-            onPointerDown={e => { e.stopPropagation(); down(e, { kind: "ctl", room: r.id }); }} />}
-          {c.on ? <path d={`M${at[0] - b * 0.45} ${at[1] + b * 0.05}l${b * 0.32} ${b * 0.32}l${b * 0.6} ${-b * 0.66}`} fill="none" strokeWidth={1.8 * ip} strokeLinecap="round" strokeLinejoin="round" className="mark" />
-            : <path d={`M${at[0] - b * 0.45} ${at[1] - b * 0.45}l${b * 0.9} ${b * 0.9}`} fill="none" strokeWidth={1.8 * ip} strokeLinecap="round" className="mark" />}
+          {(() => {
+            // the name, and the room's automatic control on it (Control: a pill, or a dot and a caption)
+            const ctl = show.control !== false ? live[`ctl:${r.id}`] : null, cm = ctl ? ctlMode(show.control) : null;
+            const k = ctl ? (ctl.on ? "on" : ctl.why === "home" ? "home" : "off") : null;
+            const names = show.names !== false;
+            const nfs = fs * 1.05, tw = r.name.length * nfs * 0.6;
+            // (in the corner, a pill needs a little more room from the walls)
+            const ty = c[1] + (cm === "pill" && names && anchor === "start" ? nfs * 0.3 : 0), cy = base === "auto" ? ty - nfs * 0.36 : ty;
+            const pad = nfs * 0.6, dotR = nfs * 0.3, gap = nfs * 0.85;
+            // where the name goes: moved right for the pill's padding or the dot (in the corner), or by half the dot (centred)
+            const tx = cm === "pill" && names ? (anchor === "start" ? c[0] + pad : c[0]) : cm === "caption" && names ? c[0] + (anchor === "start" ? gap : gap / 2) : c[0];
+            const left = anchor === "start" ? tx : tx - tw / 2;
+            const label = ctl ? `${r.name}: automatic control ${ctl.on ? "active" : k === "home" ? "held off (the whole home is off)" : "disabled"}` : r.name;
+            const box = cm === "pill" && names ? [left - pad, cy - nfs * 0.78, tw + 2 * pad, nfs * 1.56]
+              : cm === "caption" && names ? [left - gap - 2 * px, cy - nfs * 0.8, tw + gap + 6 * px, nfs * 2.4]
+              : ctl ? [c[0] - dotR * 2, cy - dotR * 2, dotR * 4, dotR * 4] : null;
+            return <g className={"room-name" + (k ? " ctl-" + k : "")}>
+              {ctl && <title>{label}</title>}
+              {cm === "pill" && names && <rect x={box[0]} y={box[1]} width={box[2]} height={box[3]} rx={box[3] / 2} className="ctl-pill" strokeWidth={1.6 * px} style={{ pointerEvents: "none" }} />}
+              {ctl && (cm === "caption" || !names) && <circle cx={names ? left - gap / 2 - 1 * px : c[0]} cy={cy} r={dotR} className="ctl-dot" style={{ pointerEvents: "none" }} />}
+              {names && <text x={tx} y={ty} fontSize={nfs} className={"room-label" + (dragName ? " movable" : "") + (cm === "pill" ? " in-pill" : "")} strokeWidth={3 * px} textAnchor={anchor} dominantBaseline={base}
+                style={{ pointerEvents: "none" }}>{r.name}</text>}
+              {cm === "caption" && names && <text x={left} y={cy + nfs * 1.25} fontSize={fs * 0.85} className="ctl-cap" strokeWidth={3 * px} dominantBaseline="middle" style={{ pointerEvents: "none" }}>{CTL_TEXT[k]}</text>}
+              {names && r.manual_only && <text x={cm === "caption" ? left : tx} y={c[1] + fs * (cm === "caption" ? 2.3 : 1.2)} fontSize={fs * 0.85} className="room-sub" textAnchor={cm === "caption" ? "start" : anchor} dominantBaseline={base} style={{ pointerEvents: "none" }}>manual only</text>}
+              {ctl && onTap && box && <rect x={box[0] - 4 * px} y={box[1] - 4 * px} width={box[2] + 8 * px} height={box[3] + 8 * px} className="tap" fill="transparent" style={{ pointerEvents: "all", cursor: "pointer" }}
+                onPointerDown={e => { e.stopPropagation(); down(e, { kind: "ctl", room: r.id }); }}><title>{label}</title></rect>}
+            </g>;
+          })()}
         </g>;
       })}
 
@@ -633,10 +642,12 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
 // A show / hide button with a menu (lights, sensors): the button shows or hides them; the arrow picks device and
 // name, the device only, or the name only. value: false | "both" | "device" | "name" (true = "both").
 const SHOW_MODES = [["both", "Device and name"], ["device", "Device only"], ["name", "Name only"]];
-export function ShowSplit({ label, icon, value, onChange, tip }) {
+// (Control: modes = CTL_MODES, norm = ctlMode: the name in a pill, or a dot and a caption)
+export const CTL_MODES = [["pill", "Name in a pill"], ["caption", "Dot and caption"]];
+export function ShowSplit({ label, icon, value, onChange, tip, modes = SHOW_MODES, norm = showMode, what }) {
   const [open, setOpen] = useState(false);
-  const last = useRef(showMode(value) || "both");
-  const mode = showMode(value);
+  const last = useRef(norm(value) || modes[0][0]);
+  const mode = norm(value);
   if (mode) last.current = mode;
   const ref = useRef(null);
   useEffect(() => {
@@ -647,10 +658,10 @@ export function ShowSplit({ label, icon, value, onChange, tip }) {
   }, [open]);
   return <div className={"show-split" + (mode ? " on" : "")} ref={ref}>
     <button type="button" className="btn small" aria-pressed={!!mode} data-tip={tip} onClick={() => onChange(mode ? false : last.current)}>{icon}{label}</button>
-    <button type="button" className="btn small caret" aria-pressed={!!mode} aria-label={`How ${label.toLowerCase()} are shown`} aria-expanded={open} onClick={() => setOpen(o => !o)}>
+    <button type="button" className="btn small caret" aria-pressed={!!mode} aria-label={what || `How ${label.toLowerCase()} are shown`} aria-expanded={open} onClick={() => setOpen(o => !o)}>
       <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
     {open && <div className="show-menu" role="menu">
-      {SHOW_MODES.map(([k, t]) => <button key={k} type="button" role="menuitemradio" aria-checked={mode === k} onClick={() => { onChange(k); setOpen(false); }}>{t}</button>)}
+      {modes.map(([k, t]) => <button key={k} type="button" role="menuitemradio" aria-checked={mode === k} onClick={() => { onChange(k); setOpen(false); }}>{t}</button>)}
       <button type="button" role="menuitemradio" aria-checked={!mode} onClick={() => { onChange(false); setOpen(false); }}>Hidden</button>
     </div>}
   </div>;

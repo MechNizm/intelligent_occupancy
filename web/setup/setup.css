@@ -234,11 +234,18 @@ main > .top{position:relative;z-index:7}
 .pill.av-pill{color:var(--av);border-color:color-mix(in srgb,var(--av) 45%,var(--line))}
 .av-cell{display:inline-flex;align-items:center;gap:8px}
 /* automatic control on the plan: active (green tick), disabled (red, hatched), held off by the whole home (amber) */
-.ctl-badge circle{fill:var(--panel);stroke:var(--ok)}
-.ctl-badge .mark{stroke:var(--ok)}
-.ctl-badge.off circle{fill:var(--crit);stroke:var(--crit)}
-.ctl-badge.off .mark,.ctl-badge.home .mark{stroke:#fff}
-.ctl-badge.home circle{fill:var(--warn);stroke:var(--warn)}
+/* a room's automatic control on its name: a pill (green outline; filled red or amber when off) or a dot and a caption */
+.ctl-pill{fill:var(--planbg);stroke:var(--ok)}
+.ctl-off .ctl-pill{fill:var(--crit);stroke:var(--crit)}
+.ctl-home .ctl-pill{fill:var(--warn);stroke:var(--warn)}
+.ctl-off .room-label.in-pill,.ctl-home .room-label.in-pill{fill:#fff;stroke:none}
+.ctl-dot{fill:var(--ok);stroke:var(--planbg);stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.ctl-off .ctl-dot{fill:var(--crit)}
+.ctl-home .ctl-dot{fill:var(--warn)}
+.ctl-cap{fill:var(--ok);font-weight:600;paint-order:stroke;stroke:var(--planbg);stroke-linejoin:round}
+.ctl-off .ctl-cap{fill:var(--crit)}
+.ctl-home .ctl-cap{fill:var(--warn)}
+.room-name rect.tap{stroke:none}
 .ctl-hatch-line{stroke:var(--crit);stroke-opacity:.22}
 .ctl-hatch-line.home{stroke:var(--warn)}
 .state.ctl{border-radius:50%;border-color:var(--ok)}
@@ -375,4 +382,6 @@ html[data-look] .railview .plan-wrap{margin:0}
   .railview .rail .brand{padding:0}
 }
 .railview .rail-note{margin:0;font-size:12px;line-height:1.35;color:var(--warn)}
-.ctl-badge circle.tap,.ctl-badge.off circle.tap,.ctl-badge.home circle.tap{fill:transparent;stroke:none}
+/* the show / hide menus open over the plan and the side panel (the toolbar is its own glass card) */
+.floors{position:relative;z-index:30}
+.show-menu{background:color-mix(in srgb,var(--bg) 88%,var(--fg) 12%);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}

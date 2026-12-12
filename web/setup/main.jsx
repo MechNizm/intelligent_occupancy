@@ -8,7 +8,7 @@ import "../shared/ui.css";
 import "../shared/glass.css";
 import { Diagnostics } from "../shared/Diagnostics.jsx";
 import { ThemeToggle } from "../shared/ThemeToggle.jsx";
-import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner, ShowSplit } from "./plan.jsx";
+import { Plan, ROOM_COLORS, devKey, settleAll, settleDevice, openingWidth, removeCorner, ShowSplit, CTL_MODES, ctlMode } from "./plan.jsx";
 import { coveredRooms, newId, round, snapTo, splitPolygon, openPlanPairs } from "./geom.js";
 import { findRooms } from "./autorooms.js";
 import "./setup.css";
@@ -384,13 +384,14 @@ function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
         {homeOff ? <span className="pill bad">Control off</span> : ctlOff > 0 && <span className="pill warn">Control off in {ctlOff}</span>}
       </div>}
       {switching && <button type="button" className={"btn small lock" + (unlocked ? " open" : "")} aria-pressed={unlocked} onClick={() => { const u = !unlocked; setUnlocked(u); savePrefs(show, pic.all || {}, undefined, u); }}
-        title={unlocked ? "Tapping a light switches it, a room's TV or speaker turns the room off, and a room's tick turns its automatic control on or off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
+        title={unlocked ? "Tapping a light switches it, a room's TV or speaker turns the room off, and a room's name turns its automatic control on or off. Tap to lock." : "Locked: taps don't switch anything. Tap to unlock."}>
         <LockIcon open={unlocked} />{unlocked ? "Control on" : "Locked"}</button>}
       {PLAN && view && view.kind !== "plan" && <p className="rail-note">View only: this page isn't linked to its Floorplan button yet. Check the button's Main Driver and Status in Composer.</p>}
       {PLAN && <button type="button" className="btn small" aria-pressed={panel} aria-expanded={panel} onClick={() => setPanel(x => !x)}>View</button>}
       {PLAN && panel && <div className="view-panel inrail" role="group" aria-label="What the plan shows">
-        <div className="showhide">{SHOW_ITEMS.map(([k, label]) => k === "lights" || k === "sensors"
-          ? <ShowSplit key={k} label={label} value={show[k]} onChange={v => { const n = { ...show, [k]: v }; setShow(n); savePrefs(n, pic.all || {}); }} />
+        <div className="showhide">{SHOW_ITEMS.map(([k, label]) => k === "lights" || k === "sensors" || k === "control"
+          ? <ShowSplit key={k} label={label} value={show[k]} onChange={v => { const n = { ...show, [k]: v }; setShow(n); savePrefs(n, pic.all || {}); }}
+            {...(k === "control" ? { modes: CTL_MODES, norm: ctlMode, what: "How each room's automatic control is shown" } : {})} />
           : <button key={k} type="button" className="btn small" aria-pressed={show[k] !== false} onClick={() => toggle(k)}>{label === "Names" ? "Room names" : label}</button>)}</div>
         <label className="range">Icon size <span className="num">{Math.round(scale * 100)}%</span>
           <input type="range" min="0.6" max="2" step="0.1" value={scale} onChange={e => setIconScale(Number(e.target.value))} /></label>
@@ -521,9 +522,9 @@ function PlanSection(props) {
         <button type="button" className="btn small" aria-pressed={show.av} onClick={() => toggle("av")}
           data-tip={show.av ? "Hide each room's TV and speaker (lit while its audio or video is on)" : "Show each room's TV and speaker again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="7.5" rx="1.2" fill={show.av ? "var(--av)" : "none"} stroke="var(--av)" strokeWidth="1.6" /><path d="M5.5 13.5h5" stroke="var(--av)" strokeWidth="1.6" strokeLinecap="round" /></svg>AV</button>
-        <button type="button" className="btn small" aria-pressed={show.control} onClick={() => toggle("control")}
-          data-tip={show.control ? "Hide whether each room is under automatic control (green: active; red and hatched: disabled)" : "Show each room's automatic control again"}>
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill={show.control ? "var(--ok)" : "none"} stroke="var(--ok)" strokeWidth="1.6" /><path d="M5.6 8.2l1.7 1.7 3.2-3.4" fill="none" stroke={show.control ? "var(--bg)" : "var(--ok)"} strokeWidth="1.6" strokeLinecap="round" /></svg>Control</button>
+        <ShowSplit label="Control" value={show.control} onChange={v => setKind("control", v)} modes={CTL_MODES} norm={ctlMode} what="How each room's automatic control is shown"
+          tip={"Show or hide whether each room is under automatic control, on its name (green: active; red and hatched: disabled; amber: the whole home is off); the arrow chooses the name in a pill, or a dot and a caption"}
+          icon={<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="4" fill={show.control ? "var(--ok)" : "none"} stroke="var(--ok)" strokeWidth="1.6" /></svg>} />
       </div>
       <button type="button" className="btn small" aria-pressed={showCard} data-tip="Add, change or remove this floor's floorplan picture, set its scale, or find the rooms in it."
         onClick={() => { setTool("select"); setCard(c => ({ ...c, [floor.id]: showCard ? "closed" : "open" })); }}>Picture</button>
@@ -727,7 +728,7 @@ function ControlSection({ fp, setLive, say, dirty }) {
   const roomName = id => (arr(c.rooms).find(r => r.id === id) || {}).name || id;
   const led = h => `#${h || "000000"}`;
   return <div className="pad stack">
-    <Head title="Automatic control">Turn the driver's control of each room on and off: here, from keypad buttons, from programming, from the Intelligent Occupancy Control button on touchscreens and in the app, or on a schedule. A room that is off is left alone (the driver goes on learning there). The floorplan shows it: a green tick where control is active, red and hatched where it's disabled, amber where the whole home is off.</Head>
+    <Head title="Automatic control">Turn the driver's control of each room on and off: here, from keypad buttons, from programming, from the Intelligent Occupancy Control button on touchscreens and in the app, or on a schedule. A room that is off is left alone (the driver goes on learning there). The floorplan shows it on each room's name: green where control is active, red and hatched where it's disabled, amber where the whole home is off (as a pill round the name, or a dot and a caption under it: choose with the arrow beside Control).</Head>
     {dirty && <div className="banner warn">Rooms you've added since the last save appear here once the floorplan is saved.</div>}
     <div className="card">
       <div className="switch-row"><div><h2>Whole home</h2><p className="muted">{c.enabled ? "On: rooms that are on are controlled." : "Off: no room is controlled, whatever its own switch says."}</p></div>
@@ -902,7 +903,7 @@ function Inspector(props) {
       <div className="f"><span>Name and icons</span>
         <div className="row"><span className="muted">{r.marks && Object.values(r.marks).some(Boolean) ? "Moved by hand" : "In their usual places"}</span>
           {r.marks && Object.values(r.marks).some(Boolean) && <button type="button" className="btn small" onClick={() => set("marks", null)}>Put back</button>}</div>
-        <small className="muted">While the room is selected, drag its name, its TV and speaker, or its control badge (the dashed outlines) to move them where they overlap something.</small></div>
+        <small className="muted">While the room is selected, drag its name (with its control state) or its TV and speaker (the dashed outlines) to move them where they overlap something.</small></div>
       <p className="hint">Drag the room to move it with its lights and sensors. Drag a corner to reshape it, or drag a small dot between corners to add one. To remove a corner, double-click it, or click it and press Delete.</p>
       <div className="row"><button type="button" className="btn small" onClick={() => props.setTool({ split: r.id })}>Split room…</button>
         <button type="button" className="btn danger small" onClick={() => remove(sel)}>Delete room</button></div>

@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Room control on the room's name (0.6.6)
+
+- The round badge in each room's corner is gone: automatic control now shows on the room's name. The arrow beside **Control** (Setup tab toolbar, and View on the Floorplan button's page) chooses **Name in a pill** (green outline when active, filled red when disabled, amber when the whole home is off) or **Dot and caption** (a coloured dot before the name, "Auto on", "Auto off" or "Home off" under it). Rooms that are off are still hatched. With room names hidden, a coloured dot shows it.
+- On touchscreens, tapping the room's name (unlocked) turns its control on or off, as the badge did. Kept per button with the other View choices (`show.control`: `pill`, `caption` or false). A control badge moved by hand (`room.marks.ctl`) is no longer used.
+- The show / hide menus now open over the side panel.
+
 ## Set: 0% keeps a light off (0.6.5)
 
 - The level picker on the Insights Rooms page now has **Set: 0% (stays off)**: Auto mode doesn't turn that light on in that room at that time of day, nor light the way with it. Other lights in the room work as before. If that leaves the room with nothing to turn on, its **stayed dark** entry says the linked lights are set to 0%.

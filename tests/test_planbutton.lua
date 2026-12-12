@@ -116,6 +116,13 @@ T.eq(from(nil, "GET", "/api/view").data.prefs, nil, "another view's settings are
 r = from(710, "PUT", "/api/view/prefs", { show = { lights = "name", sensors = "device", names = false, doors = "junk" }, picture = true, opacity = 0.3 })
 T.eq(r.data.show.lights, "name", "lights by name only"); T.eq(r.data.show.sensors, "device", "sensors without names")
 T.eq(r.data.show.names, false, "room names hidden"); T.eq(r.data.show.doors, true, "anything else: shown")
+-- each room's automatic control: the name in a pill, or a dot and a caption (0.6.6)
+r = from(710, "PUT", "/api/view/prefs", { show = { control = "caption" } })
+T.eq(r.data.show.control, "caption", "control as a dot and caption")
+r = from(710, "PUT", "/api/view/prefs", { show = { control = "pill" } })
+T.eq(r.data.show.control, "pill", "control as a pill")
+r = from(710, "PUT", "/api/view/prefs", { show = { control = "badge" } })
+T.eq(r.data.show.control, true, "anything else: shown the usual way")
 -- the lock as it was left is kept with the view
 r = from(710, "PUT", "/api/view/prefs", { show = { lights = "name" }, unlocked = true })
 T.eq(from(710, "GET", "/api/view").data.prefs.unlocked, true, "unlocked kept")

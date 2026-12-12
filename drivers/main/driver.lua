@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.5"
+DRIVER_VERSION = "0.6.6"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -2229,14 +2229,17 @@ end
 
 local SHOW_KEYS = { "names", "doors", "lights", "sensors", "av", "control" }
 local SHOW_MODES = { both = true, device = true, name = true }   -- lights and sensors: the device and its name, either one
---- what a page asks the plan to show: { [key] = true / false, or for lights and sensors a mode }
+local CTL_MODES = { pill = true, caption = true }   -- control: the room's name in a pill, or a dot and a caption (0.6.6)
+--- what a page asks the plan to show: { [key] = true / false, or for lights and sensors (and control) a mode }
 function S.clean_show(t)
   local show = {}
   if type(t) ~= "table" then return show end
   for _, k in ipairs(SHOW_KEYS) do
     local v = t[k]
     if v ~= nil then
-      if (k == "lights" or k == "sensors") and SHOW_MODES[v] then show[k] = v else show[k] = v ~= false end
+      if (k == "lights" or k == "sensors") and SHOW_MODES[v] then show[k] = v
+      elseif k == "control" and CTL_MODES[v] then show[k] = v
+      else show[k] = v ~= false end
     end
   end
   return show
