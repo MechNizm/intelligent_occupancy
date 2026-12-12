@@ -87,4 +87,17 @@ mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning"
 local found
 for _, l in ipairs(S.report()) do if l:find('"room":"land"', 1, true) and l:find('"links"', 1, true) then found = l end end
 T.ok(found and found:find('"set":55', 1, true), "the report shows the level set")
+-- one level at every time of day (0.6.12)
+T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 65, all = true })), 200, "a level for every time of day")
+do
+  local _, i = mock.api("GET", "/api/insights")
+  for _, b in ipairs(i.bands) do
+    local x = link("land", 204, b.key)
+    if x then T.eq(x.set, 65, "65% at " .. b.key) end
+  end
+end
+T.eq(landing_on(), 65, "Auto uses it")
+mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", all = true })
+T.eq(link("land", 204, "wd:morning").set, nil, "all back to learned")
+
 return T.n

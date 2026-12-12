@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## All times at once (0.6.12)
+
+- Insights tab, **Rooms** page: an **All times** button beside each picker (a light's level, **Counts as empty after** and **Dwell time**) uses the choice shown for the time of day you're looking at at every time of day, after asking. It replaces what's chosen at the other times of day; a Learned or Setup choice puts every time of day back to that.
+- The API takes `all: true` on `PUT /api/levels` and `PUT /api/room-times`.
+
 ## Room times by time of day (0.6.11)
 
 - Insights tab, **Rooms** page: **Counts as empty after** is now a picker, like a light's level. It reads **Learned: N min** (or **Default: N min** until it has learned) until you choose **Set: N min** (1 minute to 4 hours) for that room at that time of day. Choose the first entry to go back to learned.

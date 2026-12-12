@@ -151,6 +151,8 @@ Counts fade by half every 30 days (Learning Fade), so a new routine takes over i
 
 **Setting a room's times.** On the same page, **Counts as empty after** reads **Learned: N min** (or **Default** until it has learned), how long the room may be still before it counts as empty at that time of day; choose **Set: N min** to use your own time there. **Dwell time** reads **Setup: N min** (or **Setup: none**), from the room's Setup panel; choose **Set: N min** or **Set: none** to change it for that time of day only. The longer of the two applies. Choose the first entry in either to go back.
 
+**All times**, beside each of these pickers, uses the choice shown at every time of day (it asks first, as it replaces what's chosen at the other times).
+
 **Write the learning report to the Lua log** (Composer's Actions tab) prints, one line per room, sensor and light, what the driver has learned so far: each room's visits by time of day, its Auto settings and the lights learned there in each time band (the share of visits each was turned on in, and whether it is linked), each sensor's rooms and how many motions it reported in the last 7 days, and the devices that aren't on the plan. Open the driver's **Lua** tab first, run the action, then copy the lines between the two markers from Lua Output and send them to the driver developer.
 
 With **Debug Level** set to Info, the Lua log also says why no light was turned on when someone came into a room in Auto mode, for example `Auto: Hall entered, no light turned on: no light is linked to it for Weekend evening yet (Hall Pendant on in 55% of 6 visits; ...)`.

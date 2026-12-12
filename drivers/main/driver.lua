@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.11"
+DRIVER_VERSION = "0.6.12"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -2081,10 +2081,11 @@ local function api_request(method, path, query, body)
     light = tonumber(light) and math.floor(tonumber(light)) or light   -- (201, not 201.0)
     local key = room .. "|" .. tostring(light)
     local o = type(S.settings.levels[key]) == "table" and S.settings.levels[key] or {}
-    o[band] = lv
+    -- all = true: every time of day (0.6.12)
+    if b.all == true then for _, k in ipairs(B.all(S.settings.learn.bands)) do o[k] = lv end else o[band] = lv end
     S.settings.levels[key] = next(o) and o or nil
     save_settings()
-    log(3, "%s in %s, %s: %s", device_name(tonumber(light) or light), room_name(room), B.label(band, S.settings.learn.bands), lv and (lv == 0 and "kept off (0%, set by hand)" or (lv .. "% (set by hand)")) or "the learned level")
+    log(3, "%s in %s, %s: %s", device_name(tonumber(light) or light), room_name(room), b.all == true and "every time of day" or B.label(band, S.settings.learn.bands), lv and (lv == 0 and "kept off (0%, set by hand)" or (lv .. "% (set by hand)")) or "the learned level")
     return 200, insights()
   end
   -- a room's times at a time of day, set by hand (0.6.11): what = "empty" (how long a still room counts as occupied)
@@ -2107,10 +2108,10 @@ local function api_request(method, path, query, body)
     else v = nil end
     S.settings[kind] = type(S.settings[kind]) == "table" and S.settings[kind] or {}
     local o = type(S.settings[kind][room]) == "table" and S.settings[kind][room] or {}
-    o[band] = v
+    if b.all == true then for _, k in ipairs(B.all(S.settings.learn.bands)) do o[k] = v end else o[band] = v end   -- (0.6.12)
     S.settings[kind][room] = next(o) and o or nil
     save_settings()
-    log(3, "%s, %s: %s %s", room_name(room), B.label(band, S.settings.learn.bands), kind == "timers" and "counts as empty after" or "dwell time",
+    log(3, "%s, %s: %s %s", room_name(room), b.all == true and "every time of day" or B.label(band, S.settings.learn.bands), kind == "timers" and "counts as empty after" or "dwell time",
       v and (v .. " min (set by hand)") or (kind == "timers" and "the learned time" or "the Setup panel's"))
     return 200, insights()
   end

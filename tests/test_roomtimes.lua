@@ -67,4 +67,17 @@ T.eq((mock.api("PUT", "/api/room-times", { room = "land", band = "wd:morning", w
 T.eq((mock.api("PUT", "/api/room-times", { room = "land", band = "wd:morning", what = "dwell", minutes = 241 })), 400, "nor over 4 hours")
 
 
+-- all times of day at once (0.6.12)
+T.eq((mock.api("PUT", "/api/room-times", { room = "land", band = "wd:morning", what = "empty", minutes = 7, all = true })), 200, "empty after, every time of day")
+T.eq((mock.api("PUT", "/api/room-times", { room = "land", band = "wd:morning", what = "dwell", minutes = 0, all = true })), 200, "no dwell, every time of day")
+local _, ins = mock.api("GET", "/api/insights")
+for _, b in ipairs(ins.bands) do
+  local x = timers("land", b.key)
+  T.eq(x.set, 7, "7 min at " .. b.key); T.eq(x.dwell_set, 0, "no dwell at " .. b.key)
+end
+T.eq(timers("hall", "wd:morning").set, nil, "other rooms untouched")
+mock.api("PUT", "/api/room-times", { room = "land", band = "we:late", what = "empty", all = true })
+for _, b in ipairs(ins.bands) do T.eq(timers("land", b.key).set, nil, "back to learned at " .. b.key) end
+T.eq(timers("land", "wd:morning").dwell_set, 0, "the dwell kept")
+
 return T.n
