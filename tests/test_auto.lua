@@ -318,6 +318,14 @@ local _, iu = mock.api("GET", "/api/insights")
 T.eq(iu.auto_now.unreadable, true, "the page knows")
 ExecuteCommand("FORGET_ALL_LEARNING", { Confirm = "FORGET" })
 T.ok(Properties["Status"]:find("lighting the way ahead", 1, true), "a new model: Auto runs again")
+-- nothing learned yet: into the landing, it stays dark, and the Shadow report's recent list says why
+H.wait(1500); sent()
+H.motion(303)
+T.ok(#sent() == 0, "nothing linked: no light turned on")
+local _, idk = mock.api("GET", "/api/insights")
+local dk
+for _, e in ipairs(idk.shadow.recent) do if e.kind == "dark" and e.room == "Landing" then dk = e end end
+T.ok(dk and dk.why:find("no light is linked to it for Weekday morning yet", 1, true), "stayed dark, and why: " .. tostring(dk and dk.why))
 mock.api("PUT", "/api/mode", { mode = "Shadow" })
 T.eq(S.L.auto, nil, "Shadow: Auto's state gone")
 T.ok(mock.props_updated["Status"]:find("No lights are switched", 1, true), "Shadow switches nothing")

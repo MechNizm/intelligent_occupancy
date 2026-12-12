@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.5.3"
+DRIVER_VERSION = "0.5.4"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -639,7 +639,12 @@ local function auto_env()
     night_band = function(t) local id = band_of(t):match(":(.+)$"); return id == "night" or id == "late" end,
     dark = S.dark, motion_age = motion_age, skip_path = S.skip_path, is_switch = is_switch,
     override = function(room) log(3, "Auto: %s taken over by hand: on hold", room_name(room)); fire("Override Detected") end,
-    why = function(room, reason, t) log(3, "Auto: %s entered, no light turned on: %s", room_name(room), why_text(room, reason, t)) end,
+    why = function(room, reason, t)
+      local text = why_text(room, reason, t)
+      log(3, "Auto: %s entered, no light turned on: %s", room_name(room), text)
+      -- the Shadow report's recent list too, as "stayed dark" (not when its lights were on already; not Feedback)
+      if L.shadow and reason ~= AU.ALREADY_ON then SH.note(L.shadow, { t = t, kind = "dark", room = room, why = text }) end
+    end,
     count = function(field, t) SH.count(stats(), t, field) end,
     note = function(item)
       if L.shadow then SH.note(L.shadow, item) end

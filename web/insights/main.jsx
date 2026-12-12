@@ -224,6 +224,7 @@ function Shadow({ d, setD, say }) {
     if (e.kind === "warn") return <>{e.room} empty: dimmed {L} before turning off</>;
     if (e.kind === "came_back") return <>Back in {e.room} during the warning: lights back on, and it waits longer next time</>;
     if (e.kind === "walked_out") return <>Left {e.room} after turning it dark: the next visit turns its lights on</>;
+    if (e.kind === "dark") return <>Into {e.room}: stayed dark, {e.why}</>;
     if (e.kind === "hold") return <>{e.room}: a light changed by hand, on hold{e.why === "dark" ? " (kept dark until it's empty)" : ""}</>;
     return e.kind;
   };
@@ -262,7 +263,7 @@ function Shadow({ d, setD, say }) {
     <WhatIf sh={sh} g={g} per={per} useLevel={useLevel} />
     <div className="card table-card"><h2>Latest decisions</h2>
       {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
-        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold", walked_out: "left dark" }[e.kind] || e.kind}</span></td>
+        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold", walked_out: "left dark", dark: "stayed dark" }[e.kind] || e.kind}</span></td>
         <td>{said(e)}{e.ctl_off ? <span className="muted"> (control off: not done)</span> : null}</td></tr>)}</tbody></table>
         : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;

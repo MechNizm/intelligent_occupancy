@@ -64,6 +64,7 @@ local SH = require("lib.shadow")
 local A = {}
 A.OFF_GUARD = 60      -- s: never turn lights off in a room with motion this recently
 A.BOOST_MAX = 3
+A.ALREADY_ON = "its linked lights are already on"   -- (A.enter's why: the room isn't dark)
 A.WALK_OUT_S = 60     -- s: a move out of a room this soon after it was turned dark is someone leaving it
 
 function A.new() return { ahead = {}, lit = {}, mine = {}, hold = {}, warn = {}, boost = {}, off_at = {} } end
@@ -215,7 +216,7 @@ function A.enter(st, env, model, ctx, room, t)
     elseif mine and mine.why == "ahead" then mine.why = "visit"; mine.room = room end
   end
   if #on > 0 then env.count("auto_on", t); env.note({ t = t, kind = "auto_on", room = room, lights = on })
-  else why("its linked lights are already on") end
+  else why(A.ALREADY_ON) end
 end
 
 -- the lights a vacancy turns off: those it turned on, or all with Vacancy applies to all lights (not, in a night
