@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Dropdown lists easier to read (0.6.14)
+
+- The open list of a dropdown (such as **Time of day**) was drawn light grey with light text in Composer's tab browser, which ignores the page's dark theme there. Its options now have solid colours of their own on every page: dark with light text in the dark theme, white with dark text in the light theme.
+
 ## A level set links the light (0.6.13)
 
 - Choosing **Set: N%** (above 0%) for a light on the Insights Rooms page now also links it there at that time of day, so Auto turns it on at that level as people come in (and lights the way with it at the path level), without waiting for it to be learned. Its chip reads **linked (set)** until it is linked by learning too. Choosing Learned again goes back to learning it.
