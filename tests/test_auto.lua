@@ -326,6 +326,18 @@ local _, idk = mock.api("GET", "/api/insights")
 local dk
 for _, e in ipairs(idk.shadow.recent) do if e.kind == "dark" and e.room == "Landing" then dk = e end end
 T.ok(dk and dk.why:find("no light is linked to it for Weekday morning yet", 1, true), "stayed dark, and why: " .. tostring(dk and dk.why))
+-- more motion there, the same visit: said once (A.enter already did)
+local function darks(room) local n = 0; for _, e in ipairs(S.L.shadow.recent) do if e.kind == "dark" and e.room == room then n = n + 1 end end return n end
+H.wait(20); H.motion(303)
+T.eq(darks("land"), 1, "the same visit: no second entry")
+-- a visit that began without a decision about the dark (say, its lights were on then): the first motion says why
+S.L.dark_noted = {}
+H.wait(20); H.motion(303)
+T.eq(darks("land"), 2, "motion in an occupied dark room: stayed dark")
+local last = S.L.shadow.recent[#S.L.shadow.recent]
+T.ok(last.why:find("counted as occupied since", 1, true) and last.why:find("no light is linked", 1, true), "why: " .. last.why)
+H.wait(20); H.motion(303)
+T.eq(darks("land"), 2, "once a visit")
 mock.api("PUT", "/api/mode", { mode = "Shadow" })
 T.eq(S.L.auto, nil, "Shadow: Auto's state gone")
 T.ok(mock.props_updated["Status"]:find("No lights are switched", 1, true), "Shadow switches nothing")

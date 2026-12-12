@@ -187,6 +187,15 @@ function A.move(st, env, model, ctx, to, pending, t, from)
   return walked
 end
 
+--- why it wouldn't turn lights on in a room someone is in now (nil: nothing stops it; then it's down to what is linked)
+function A.blocked(st, env, ctx, room, t)
+  local ok, no = may_on(st, env, ctx, room, t)
+  if not ok then return no end
+  local p = policy(env, room)
+  if p.night and env.night_band(t) then return "night mode room, at night" end   -- path lights only
+  return nil
+end
+
 --- someone came into a room: back from a warning, or its linked lights to their usual level
 function A.enter(st, env, model, ctx, room, t)
   if st.ahead[room] then st.ahead[room] = nil; env.count("ahead_used", t) end
@@ -201,10 +210,8 @@ function A.enter(st, env, model, ctx, room, t)
     env.count("came_back", t)
     env.note({ t = t, kind = "came_back", room = room })
   end
-  local ok, no = may_on(st, env, ctx, room, t)
-  if not ok then return why(no) end
-  local p = policy(env, room)
-  if p.night and env.night_band(t) then return why("night mode room, at night") end   -- path lights only
+  local no = A.blocked(st, env, ctx, room, t)
+  if no then return why(no) end
   local on = {}
   local linked = SH.lights(model, ctx.band(t), room, ctx.skip)
   if #linked == 0 then return why("unlinked") end   -- (the driver lists what has been learned so far)

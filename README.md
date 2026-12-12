@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Stayed dark in a room that was already occupied (0.5.5)
+
+- Lights are switched on only at the start of a visit (a room going from empty to occupied). Motion in a room that already counts as occupied isn't a new visit, so 0.5.4 said nothing about it. Now, once a visit, the first motion in an occupied room whose lights are all off gets a **stayed dark** entry (and a Lua log line) saying since when it has counted as occupied, and what would stop its lights coming on now: a hold, the room's settings, nothing linked yet, or no lights on the floorplan for it.
+
 ## Stayed dark on the Insights page (0.5.4)
 
 - The same reasons now show on the Insights page's Shadow report, in its recent list, as **stayed dark** entries ("Into Hall: stayed dark, no light is linked to it for Weekend evening yet (...)"), so they can be checked from a touchscreen without Composer or a debug level. Not when the room's linked lights were already on. They aren't Feedback items, and they aren't written to the event log, so relearning is unchanged.

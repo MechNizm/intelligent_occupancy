@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.5.4"
+DRIVER_VERSION = "0.5.5"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -616,6 +616,11 @@ local function n1(x) return string.format("%g", math.floor(x * 10 + 0.5) / 10) e
 -- was learned there at this time of day so far, light by light
 local function why_text(room, reason, t)
   if reason ~= "unlinked" then return reason end
+  local any = false
+  for l, rs in pairs(L.tracker and L.tracker.rooms_of or {}) do
+    if not L.tracker.programmed[l] then for _, r in ipairs(rs) do if r == room then any = true end end end
+  end
+  if not any then return "it has no lights on the floorplan that this driver may switch (programmed lights are left alone)" end
   local band = B.label(band_of(t), S.settings.learn.bands)
   local parts = {}
   for _, x in ipairs(MD.links(L.model, band_of(t), room)) do
@@ -643,7 +648,11 @@ local function auto_env()
       local text = why_text(room, reason, t)
       log(3, "Auto: %s entered, no light turned on: %s", room_name(room), text)
       -- the Shadow report's recent list too, as "stayed dark" (not when its lights were on already; not Feedback)
-      if L.shadow and reason ~= AU.ALREADY_ON then SH.note(L.shadow, { t = t, kind = "dark", room = room, why = text }) end
+      if L.shadow and reason ~= AU.ALREADY_ON then
+        SH.note(L.shadow, { t = t, kind = "dark", room = room, why = text })
+        local v = L.tracker and L.tracker.visit[room]
+        if v then L.dark_noted = L.dark_noted or {}; L.dark_noted[room] = v.t0 end   -- (once a visit: S.dark_check)
+      end
     end,
     count = function(field, t) SH.count(stats(), t, field) end,
     note = function(item)
@@ -804,6 +813,28 @@ local function publish_learning(force)
     or (shadowing() and "No predictions yet" or "Shadow mode not run yet"))
 end
 
+-- Auto mode: motion in a room that already counts as occupied isn't a new visit, so A.enter makes no decision and
+-- nothing is switched. When all its lights are off, say why once a visit (the log, and "stayed dark" in the Shadow
+-- report's recent list), with what would stop them coming on now
+function S.dark_check(sensor, t)
+  local tr = L.tracker
+  if not (L.auto and autoing() and tr and L.shadow) then return end
+  local room = tr.chosen[sensor]
+  local v = room and tr.visit[room]
+  if not v or not tr.occupied[room] or v.t0 >= t then return end   -- (a new visit: A.enter decided)
+  L.dark_noted = L.dark_noted or {}
+  if L.dark_noted[room] == v.t0 then return end
+  for _, l in ipairs(v.lights or {}) do if (live_level(l) or 0) > 0 then return end end
+  L.dark_noted[room] = v.t0
+  local env, ctx = auto_env(), shadow_ctx()
+  local reason = AU.blocked(L.auto, env, ctx, room, t)
+  if not reason and #SH.lights(L.model, band_of(t), room, ctx.skip) == 0 then reason = "unlinked" end
+  local text = string.format("it has counted as occupied since %s, so this motion isn't a new visit and nothing is switched on; %s",
+    os.date("%H:%M", math.floor(v.t0)), reason and ("and " .. why_text(room, reason, t)) or "its lights are linked, and would come on at a new visit")
+  log(3, "Auto: motion in %s, no light turned on: %s", room_name(room), text)
+  SH.note(L.shadow, { t = t, kind = "dark", room = room, why = text })
+end
+
 -- a light or sensor changed (OnWatchedVariableChanged)
 function S.heard(d, kind, value, prev)
   if not recording() then return end
@@ -812,6 +843,7 @@ function S.heard(d, kind, value, prev)
     if value then RC.motion(L.rec, t) end   -- a door opening means someone is about, as motion does
     local ev = kind == "sensor" and { t = t, s = d.id, m = value and 1 or 0 } or { t = t, c = d.id, o = value and 1 or 0 }
     LG.add(L.log, ev); TR.event(L.tracker, ev)
+    if kind == "sensor" and value then S.dark_check(d.id, t) end
     L.model_dirty = true
   else
     RC.light(L.rec, t, d.id, value, prev)
