@@ -141,13 +141,15 @@ Counts fade by half every 30 days (Learning Fade), so a new routine takes over i
 | Insights page | What it shows |
 | --- | --- |
 | Overview | Mode, learning progress, who is where now |
-| Rooms | Visits, linked lights and vacancy times for a time of day; set a light's level; Forget a room |
+| Rooms | Visits, linked lights, how long a still room counts as occupied and its dwell time, for a time of day; set a light's level and the room's times; Forget a room |
 | Routes | Moves between rooms for a time of day |
 | Devices | Each device's learning state |
 | Event log | The latest events and who changed each light |
 | Learning settings | Fade, vacancy limits, times of day; Relearn from history; Forget everything |
 
 **Setting a light's level.** On the Rooms page, each linked light has a picker that reads **Learned: N%**, the level Auto turns it on to at that time of day. Choose **Set: N%** to use your own level there instead (only for that room, light and time of day), **Set: 0% (stays off)** to keep that light off there at that time, and **Learned** to go back. The learned level keeps being learned beside it from the levels people choose by hand.
+
+**Setting a room's times.** On the same page, **Counts as empty after** reads **Learned: N min** (or **Default** until it has learned), how long the room may be still before it counts as empty at that time of day; choose **Set: N min** to use your own time there. **Dwell time** reads **Setup: N min** (or **Setup: none**), from the room's Setup panel; choose **Set: N min** or **Set: none** to change it for that time of day only. The longer of the two applies. Choose the first entry in either to go back.
 
 **Write the learning report to the Lua log** (Composer's Actions tab) prints, one line per room, sensor and light, what the driver has learned so far: each room's visits by time of day, its Auto settings and the lights learned there in each time band (the share of visits each was turned on in, and whether it is linked), each sensor's rooms and how many motions it reported in the last 7 days, and the devices that aren't on the plan. Open the driver's **Lua** tab first, run the action, then copy the lines between the two markers from Lua Output and send them to the driver developer.
 

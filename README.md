@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Room times by time of day (0.6.11)
+
+- Insights tab, **Rooms** page: **Counts as empty after** is now a picker, like a light's level. It reads **Learned: N min** (or **Default: N min** until it has learned) until you choose **Set: N min** (1 minute to 4 hours) for that room at that time of day. Choose the first entry to go back to learned.
+- A new **Dwell time** column shows the room's dwell time (the shortest time it stays occupied after its last motion). It reads **Setup: N min** (or **Setup: none**), from the room's Setup panel, until you choose **Set: N min** or **Set: none** for that time of day. The longer of the two times applies; when the dwell is the longer one, the empty-after cell says so.
+- Used live, in Shadow and Auto, and by Relearn from history. Kept with the other settings (persist and settings.json, and in backups). The learning report shows them as `timers_set` and `dwells_set` per room. The API is `PUT /api/room-times {room, band, what: "empty" | "dwell", minutes}` (no minutes: back to learned, or the Setup panel's dwell).
+
 ## Solid dialog boxes (0.6.10)
 
 - Confirmations and other dialog boxes (such as **Turn off** a room's TV and speakers on the Floorplan button's page) were nearly transparent on touchscreens, where the frosted blur isn't drawn. They now have a nearly solid background (94% in the dark theme, 95% in the light), on every page.

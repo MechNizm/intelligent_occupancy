@@ -316,12 +316,24 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
       say(v === "" ? `${x.name} in ${r.name}: back to its learned level.` : v === "0" ? `${x.name} in ${r.name} now stays off at this time of day.` : `${x.name} in ${r.name} now turns on at ${v}% at this time of day.`);
     } catch (e) { say(e.message, true); }
   }
+  // a room's times at this time of day, set by hand ("" = back to learned, or to its Setup panel's dwell)
+  async function setTime(r, what, v) {
+    try {
+      await api("/api/room-times", { method: "PUT", body: { room: r.id, band, what, minutes: v === "" ? null : Number(v) } });
+      await load();
+      const m = Number(v);
+      say(what === "empty"
+        ? (v === "" ? `${r.name}: counts as empty after its learned time again.` : `${r.name} now counts as empty after ${dur(m * 60)} still at this time of day.`)
+        : (v === "" ? `${r.name}: dwell time from its Setup panel again.` : m === 0 ? `${r.name}: no dwell time at this time of day.` : `${r.name} now stays occupied at least ${dur(m * 60)} at this time of day.`));
+    } catch (e) { say(e.message, true); }
+  }
+  const choices = (list, cur) => [...new Set([...list, ...(cur != null ? [cur] : [])])].sort((a, b) => a - b);
   return <>
-    <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there and at what level, and how long a still room counts as occupied.</Head>
+    <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there and at what level, how long a still room counts as occupied, and its dwell time.</Head>
     <BandPicker d={d} band={band} setBand={setBand} />
     <div className="card table-card">
       <table>
-        <thead><tr><th>Room</th><th>Visits</th><th>Lights people turn on</th><th>Counts as empty after</th><th /></tr></thead>
+        <thead><tr><th>Room</th><th>Visits</th><th>Lights people turn on</th><th>Counts as empty after</th><th>Dwell time</th><th /></tr></thead>
         <tbody>{arr(d.rooms).map(r => {
           const t = (r.timers || {})[band] || {};
           const links = arr(r.links).filter(x => x.band === band);
@@ -336,15 +348,26 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
                 {[...new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ...(x.set != null ? [x.set] : [])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{v === 0 ? "Set: 0% (stays off)" : `Set: ${v}%`}</option>)}
               </select></div>)
               : <span className="muted">Nothing yet</span>}</td>
-            <td className="num">{t.s ? <span className={t.learned || r.dwell ? "" : "muted"} title={r.dwell ? "Its dwell time, set on the Setup tab" : t.learned ? "Learned from how long people sit still here" : "Not learned yet: the default"}>{r.dwell && r.dwell * 60 > t.s ? `${dur(r.dwell * 60)} (dwell)` : `${dur(t.s)}${t.learned ? "" : " (default)"}`}</span> : "–"}
+            <td>{t.s ? <select className="level-pick time-pick" value={t.set != null ? String(t.set) : ""} aria-label={`${r.name}: counts as empty after`} onChange={e => setTime(r, "empty", e.target.value)}
+                title="How long the room may be still before it counts as empty at this time of day: learned from how long people sit still here, or the time you choose">
+                <option value="">{t.learned ? `Learned: ${dur(t.s)}` : `Default: ${dur(t.s)}`}</option>
+                {choices([1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], t.set).map(v => <option key={v} value={String(v)}>{`Set: ${dur(v * 60)}`}</option>)}
+              </select> : "–"}
+              {t.dwell * 60 > (t.set != null ? t.set * 60 : t.s || 0) && <div className="small-note muted" style={{ fontFamily: "inherit" }}>stays {dur(t.dwell * 60)}: its dwell time is longer</div>}
               {r.until_exit != null && <div className="small-note muted" style={{ fontFamily: "inherit" }}>once they've left (up to {dur(r.until_exit * 60)}){r.waiting && <span className="chip ok">waiting for them to leave</span>}</div>}</td>
+            <td><select className="level-pick time-pick" value={t.dwell_set != null ? String(t.dwell_set) : ""} aria-label={`${r.name}: dwell time`} onChange={e => setTime(r, "dwell", e.target.value)}
+                title="The shortest time the room stays occupied after its last motion, for people who sit still here: from the room's Setup panel, or the time you choose for this time of day">
+                <option value="">{r.dwell ? `Setup: ${dur(r.dwell * 60)}` : "Setup: none"}</option>
+                {choices([0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], t.dwell_set).map(v => <option key={v} value={String(v)}>{v === 0 ? "Set: none" : `Set: ${dur(v * 60)}`}</option>)}
+              </select></td>
             <td><button type="button" className="btn small" onClick={() => forget(r)}>Forget…</button></td>
           </tr>;
         })}</tbody>
       </table>
     </div>
     <p className="muted small-note">A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.
-      Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). It applies while the light is linked. <b>Set: 0%</b> keeps that light off here at this time of day; visits then don't count against it, so its link is kept for when you go back to Learned.</p>
+      Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). It applies while the light is linked. <b>Set: 0%</b> keeps that light off here at this time of day; visits then don't count against it, so its link is kept for when you go back to Learned.<br />
+      <b>Counts as empty after</b>: how long the room may be still (no motion) before it counts as empty, learned from how long people sit still there. <b>Dwell time</b>: the shortest time the room stays occupied after its last motion, whatever was learned; it comes from the room's Setup panel. The longer of the two applies. Choose <b>Set</b> on either to use your own time instead at this time of day, and the first choice to go back.</p>
   </>;
 }
 

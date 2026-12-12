@@ -33,14 +33,15 @@ T.DECLINE_WINDOW = 120   -- s: a light this driver turned on, turned off by a pe
 T.BUSY_MAX = 600       -- s: a sensor still showing motion counts as someone just there, for at most this long
 
 --- fp: the floorplan (lib/floorplan.lua). levels: { [light id] = level } where the lights are now.
-function T.new(fp, sink, timer, levels, hold)
+--- dwell(room, t): the room's dwell time (s) then, in place of the floorplan's room.dwell (optional: set by time of day)
+function T.new(fp, sink, timer, levels, hold, dwell)
   local tr = { sink = sink or {}, timer = timer or function() return 300 end, holdf = hold or function() return nil end, hold_set = {}, seen = {}, cleared = {},
     covers = {}, rooms_of = {}, programmed = {}, adj = {}, names = {}, kind = {},
     occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {},
     auto_lit = {}, auto_at = {} }   -- auto_lit: lights this driver turned on (Auto mode) that nobody has touched since: { [light] = level }
   -- rooms joined by openings or open plan (lib/floorplan.lua)
   tr.adj = require("lib.floorplan").graph(fp)
-  tr.via, tr.dwell, tr.until_exit = {}, {}, {}
+  tr.via, tr.dwell, tr.until_exit, tr.dwellf = {}, {}, {}, dwell
   for _, r in ipairs(fp.rooms) do
     tr.names[r.id] = r.name
     if tonumber(r.dwell) and tonumber(r.dwell) > 0 then tr.dwell[r.id] = tonumber(r.dwell) * 60 end
@@ -351,7 +352,7 @@ end
 function T.tick(tr, t)
   for room, occ in pairs(tr.occupied) do
     -- a watched-through room has no sensor to keep it occupied: it stays until they come out (or VIA_MAX)
-    local limit = tr.via[room] and T.VIA_MAX or math.max(tr.timer(room, t), tr.dwell[room] or 0)
+    local limit = tr.via[room] and T.VIA_MAX or math.max(tr.timer(room, t), (tr.dwellf and tr.dwellf(room, t)) or tr.dwell[room] or 0)
     local v = tr.visit[room]
     if tr.until_exit[room] and v and not v.exited then limit = math.max(limit, tr.until_exit[room]) end
     if occ and not busy(tr, room) and tr.last[room] and t - tr.last[room] > limit then leave(tr, room, t) end

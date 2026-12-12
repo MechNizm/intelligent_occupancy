@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.10"
+DRIVER_VERSION = "0.6.11"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -54,6 +54,10 @@ local function default_settings()
     -- levels set by hand (0.6.3): { ["<room id>|<light id>"] = { ["<band key>"] = level } }, in place of the level
     -- learned for that light in that room at that time of day (lib/shadow.lua SH.lights); missing = learned
     levels = {},
+    -- room times set by hand (0.6.11): { ["<room id>"] = { ["<band key>"] = minutes } }. timers: how long a still
+    -- room counts as occupied (in place of the learned time); dwells: the room's dwell time at that time of day (in
+    -- place of the dwell set on its Setup panel; 0 = none then). Missing = learned / the Setup panel's.
+    timers = {}, dwells = {},
     mode = "Setup",
     -- learning: half-life of the counts (days), how long a still room may stay occupied (minutes), the time bands
     learn = { fade_days = 30, vacancy_min = 2, vacancy_max = 30, bands = J.array(B.DEFAULT) },
@@ -511,8 +515,25 @@ local function held_info(id)
   return { s = h or J.null, n = math.floor((n or 0) + 0.5), need = MD.HOLD_SAMPLES }
 end
 
--- a room's dwell time (s), set on its Setup panel: it stays occupied at least this long
-local function dwell_of(room)
+-- a room time set by hand on the Insights Rooms page (minutes), for a time of day, or nil (0.6.11)
+local function room_time_set(kind, room, band)
+  local o = S.settings[kind] and S.settings[kind][tostring(room)]
+  local v = type(o) == "table" and tonumber(o[band]) or nil
+  return (v and v >= 0 and v <= 240) and math.floor(v + 0.5) or nil
+end
+-- how long a still room counts as occupied at a time of day (s): set by hand, else learned (m: the model)
+local function timer_in(m, room, band)
+  local v = room_time_set("timers", room, band)
+  if v and v > 0 then return v * 60, "set" end
+  local ls = S.settings.learn
+  local s, learned = MD.timer(m, room, band, ls.vacancy_min * 60, ls.vacancy_max * 60, 300)
+  return s, learned and "learned" or "default"
+end
+-- a room's dwell time (s): it stays occupied at least this long. Set for that time of day on the Insights Rooms
+-- page, else on its Setup panel
+local function dwell_of(room, band)
+  local v = band and room_time_set("dwells", room, band)
+  if v then return v * 60 end
   for _, r in ipairs(S.fp and S.fp.rooms or {}) do if r.id == room then return (tonumber(r.dwell) or 0) * 60 end end
   return 0
 end
@@ -530,8 +551,8 @@ local function fan_dwell_of(room)
   return 0
 end
 local function vacancy_timer(room, t)
-  local ls = S.settings.learn
-  local v = math.max(dwell_of(room), fan_dwell_of(room), (MD.timer(L.model, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300)))
+  local band = band_of(t)
+  local v = math.max(dwell_of(room, band), fan_dwell_of(room), (timer_in(L.model, room, band)))
   -- Auto mode: someone came back during the warning before its lights went off: the room waits longer, once more
   -- for each time, until its lights go off without anyone coming back (lib/auto.lua)
   local b = L.auto and L.auto.boost[room]
@@ -852,7 +873,7 @@ end
 -- a new tracker for the current floorplan (the model is kept)
 local function build_tracker()
   L.tracker = TR.new(S.fp, sink_for(L.model, function() return 1 end, true), vacancy_timer, levels_now(),
-    function(sensor) return (MD.hold(L.model, sensor)) end)
+    function(sensor) return (MD.hold(L.model, sensor)) end, function(room, t) return dwell_of(room, band_of(t)) end)
   for _, d in ipairs(S.fp.devices) do if d.kind ~= "fan" then MD.device(L.model, d.id, d.kind, now()) end end
 end
 
@@ -1056,11 +1077,11 @@ function S.relearn(done)
   local tr
   local w_of = function(t) return 0.5 ^ (math.max(0, t_now - t) / 86400 / half) end
   tr = TR.new(S.fp, sink_for(m, w_of, false), function(room, t)
-    local ls = S.settings.learn
-    return (MD.timer(m, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300))
+    local band = band_of(t)
+    return math.max(dwell_of(room, band), (timer_in(m, room, band)))
   end, {}, function(sensor)   -- the hold times learned so far (from before the log too), else what this pass learns
     return (L.model and MD.hold(L.model, sensor)) or (MD.hold(m, sensor))
-  end)
+  end, function(room, t) return dwell_of(room, band_of(t)) end)
   L.relearn = { i = 0, n = #files, events = 0 }
   local function step()
     local r = L.relearn
@@ -1294,7 +1315,8 @@ local function insights()
     local timers, links = {}, J.array({})
     for _, key in ipairs(B.all(edges)) do
       local v, learned = MD.timer(m, r.id, key, S.settings.learn.vacancy_min * 60, S.settings.learn.vacancy_max * 60, 300)
-      timers[key] = { s = v, learned = learned }
+      local ts, ds = room_time_set("timers", r.id, key), room_time_set("dwells", r.id, key)
+      timers[key] = { s = v, learned = learned, set = (ts and ts > 0) and ts or J.null, dwell_set = ds or J.null, dwell = math.floor(dwell_of(r.id, key) / 60 + 0.5) }
       for _, x in ipairs(MD.links(m, key, r.id)) do
         if x.n >= 1 and not (L.tracker and L.tracker.programmed[x.light]) then links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null, linked = x.linked,
           set = level_set(r.id, x.light, key) or J.null } end
@@ -2065,6 +2087,33 @@ local function api_request(method, path, query, body)
     log(3, "%s in %s, %s: %s", device_name(tonumber(light) or light), room_name(room), B.label(band, S.settings.learn.bands), lv and (lv == 0 and "kept off (0%, set by hand)" or (lv .. "% (set by hand)")) or "the learned level")
     return 200, insights()
   end
+  -- a room's times at a time of day, set by hand (0.6.11): what = "empty" (how long a still room counts as occupied)
+  -- or "dwell" (it stays occupied at least this long; 0 = no dwell then); minutes null: back to learned / the Setup panel's
+  if method == "PUT" and path == "/api/room-times" then
+    local b = decoded() or {}
+    local room, band = tostring(b.room or ""), tostring(b.band or "")
+    if not plan_room_of(room) then return 400, { error = "Which room?" } end
+    local okb = false
+    for _, k in ipairs(B.all(S.settings.learn.bands)) do if k == band then okb = true end end
+    if not okb then return 400, { error = "Which time of day?" } end
+    local kind = (b.what == "empty" and "timers") or (b.what == "dwell" and "dwells") or nil
+    if not kind then return 400, { error = "Which time?" } end
+    local v = b.minutes
+    if v ~= nil and v ~= J.null then
+      v = tonumber(v)
+      local lo = kind == "timers" and 1 or 0
+      if not v or v < lo or v > 240 then return 400, { error = ("From %d to 240 minutes"):format(lo) } end
+      v = math.floor(v + 0.5)
+    else v = nil end
+    S.settings[kind] = type(S.settings[kind]) == "table" and S.settings[kind] or {}
+    local o = type(S.settings[kind][room]) == "table" and S.settings[kind][room] or {}
+    o[band] = v
+    S.settings[kind][room] = next(o) and o or nil
+    save_settings()
+    log(3, "%s, %s: %s %s", room_name(room), B.label(band, S.settings.learn.bands), kind == "timers" and "counts as empty after" or "dwell time",
+      v and (v .. " min (set by hand)") or (kind == "timers" and "the learned time" or "the Setup panel's"))
+    return 200, insights()
+  end
   if method == "PUT" and path == "/api/fans" then
     local b = decoded() or {}
     if type(b.fans) ~= "table" then return 400, { error = "Unreadable list" } end
@@ -2392,7 +2441,8 @@ function S.report()
       until_exit = r.until_exit == true, control = CT.room_on(S.settings.control, r.id) and true or false,
       occupied = L.tracker and L.tracker.occupied[r.id] == true or false,
       visits = math.floor(p.visits * 10 + 0.5) / 10, progress = math.floor(p.share * 100 + 0.5), visits_by_band = bands,
-      auto = room_policy(r.id), links = room_links(r.id) })
+      auto = room_policy(r.id), links = room_links(r.id),
+      timers_set = S.settings.timers and S.settings.timers[r.id] or J.null, dwells_set = S.settings.dwells and S.settings.dwells[r.id] or J.null })
   end
   for _, d in ipairs(S.fp.devices) do
     local x = m.devices[tostring(d.id)] or {}
