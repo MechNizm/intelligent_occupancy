@@ -1,7 +1,7 @@
 /* Setup page. Tokens from ../shared/ui.css, plus the plan's own colours. */
-:root{ --av:#b99bff; --accent:#58abf5; --lamp:#ffc24a; --motion:#4fd1c5; --motion-on:#ffb36e; --planbg:#23272b; --gridc:rgba(255,255,255,.05); --gridm:rgba(255,255,255,.11); }
-:root[data-theme="light"]{ --av:#7444d6; --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); }
-@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ --av:#7444d6; --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); } }
+:root{ --pill-shade:rgba(0,0,0,.34); --av:#b99bff; --accent:#58abf5; --lamp:#ffc24a; --motion:#4fd1c5; --motion-on:#ffb36e; --planbg:#23272b; --gridc:rgba(255,255,255,.05); --gridm:rgba(255,255,255,.11); }
+:root[data-theme="light"]{ --pill-shade:rgba(255,255,255,.5); --av:#7444d6; --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); }
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ --pill-shade:rgba(255,255,255,.5); --av:#7444d6; --accent:#1d6fbf; --lamp:#e09a00; --motion:#0f9c90; --motion-on:#e8882f; --planbg:#f7f9fa; --gridc:rgba(0,0,0,.05); --gridm:rgba(0,0,0,.11); } }
 body{overflow:hidden}
 .app{display:grid;grid-template-columns:188px minmax(0,1fr);height:100vh}
 .nav{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -235,9 +235,10 @@ main > .top{position:relative;z-index:7}
 .av-cell{display:inline-flex;align-items:center;gap:8px}
 /* automatic control on the plan: active (green tick), disabled (red, hatched), held off by the whole home (amber) */
 /* a room's automatic control on its name: a pill (green outline; filled red or amber when off) or a dot and a caption */
-.ctl-pill{fill:var(--planbg);stroke:var(--ok)}
-.ctl-off .ctl-pill{fill:var(--crit);stroke:var(--crit)}
-.ctl-home .ctl-pill{fill:var(--warn);stroke:var(--warn)}
+.ctl-pill{fill:var(--pill-shade);stroke:var(--ok)}
+.ctl-off .ctl-pill{fill:var(--crit);fill-opacity:.82;stroke:var(--crit)}
+.ctl-home .ctl-pill{fill:var(--warn);fill-opacity:.82;stroke:var(--warn)}
+.room-label.in-pill{stroke:none}
 .ctl-off .room-label.in-pill,.ctl-home .room-label.in-pill{fill:#fff;stroke:none}
 .ctl-dot{fill:var(--ok);stroke:var(--planbg);stroke-width:1.5px;vector-effect:non-scaling-stroke}
 .ctl-off .ctl-dot{fill:var(--crit)}

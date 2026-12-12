@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Room names: the pill and the dot fit the name (0.6.8)
+
+- Each room's name is measured once drawn, so the pill fits it exactly with the name centred (it was sized from the number of letters, so short names like WIR had too much room and long ones too little), and in Dot and caption the dot is always the same gap before the name. Names in the middle of a room are centred as a whole (dot and name, or the pill); **manual only** sits under the pill, or under the caption.
+- The pill of an active room is now a translucent darkening of the plan behind it (a light wash in the light theme), and the red and amber pills are slightly see-through.
+
 ## The Show list keeps its rooms (0.6.7)
 
 - The Control button's **Show** list (and the Floorplan button's **Start Floor** list) lost its rooms and showed only "Whole home": Composer puts back the list from driver.xml when the project is reloaded, and the button filled it only when the main driver's rooms changed. Now it fills them again at every answer from the main driver (start-up, every 10 minutes, any property change, **Register with the main driver again**) and every 2 minutes. If the list is empty when you open Composer, wait up to 2 minutes or run that action, then open the list again.

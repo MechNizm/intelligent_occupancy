@@ -373,34 +373,9 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             return <rect x={x0} y={y0} width={w} height={h} rx={4 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
               style={{ cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "name", at: nameAt }); }}><title>Drag to move the name</title></rect>;
           })()}
-          {(() => {
-            // the name, and the room's automatic control on it (Control: a pill, or a dot and a caption)
-            const ctl = show.control !== false ? live[`ctl:${r.id}`] : null, cm = ctl ? ctlMode(show.control) : null;
-            const k = ctl ? (ctl.on ? "on" : ctl.why === "home" ? "home" : "off") : null;
-            const names = show.names !== false;
-            const nfs = fs * 1.05, tw = r.name.length * nfs * 0.6;
-            // (in the corner, a pill needs a little more room from the walls)
-            const ty = c[1] + (cm === "pill" && names && anchor === "start" ? nfs * 0.3 : 0), cy = base === "auto" ? ty - nfs * 0.36 : ty;
-            const pad = nfs * 0.6, dotR = nfs * 0.3, gap = nfs * 0.85;
-            // where the name goes: moved right for the pill's padding or the dot (in the corner), or by half the dot (centred)
-            const tx = cm === "pill" && names ? (anchor === "start" ? c[0] + pad : c[0]) : cm === "caption" && names ? c[0] + (anchor === "start" ? gap : gap / 2) : c[0];
-            const left = anchor === "start" ? tx : tx - tw / 2;
-            const label = ctl ? `${r.name}: automatic control ${ctl.on ? "active" : k === "home" ? "held off (the whole home is off)" : "disabled"}` : r.name;
-            const box = cm === "pill" && names ? [left - pad, cy - nfs * 0.78, tw + 2 * pad, nfs * 1.56]
-              : cm === "caption" && names ? [left - gap - 2 * px, cy - nfs * 0.8, tw + gap + 6 * px, nfs * 2.4]
-              : ctl ? [c[0] - dotR * 2, cy - dotR * 2, dotR * 4, dotR * 4] : null;
-            return <g className={"room-name" + (k ? " ctl-" + k : "")}>
-              {ctl && <title>{label}</title>}
-              {cm === "pill" && names && <rect x={box[0]} y={box[1]} width={box[2]} height={box[3]} rx={box[3] / 2} className="ctl-pill" strokeWidth={1.6 * px} style={{ pointerEvents: "none" }} />}
-              {ctl && (cm === "caption" || !names) && <circle cx={names ? left - gap / 2 - 1 * px : c[0]} cy={cy} r={dotR} className="ctl-dot" style={{ pointerEvents: "none" }} />}
-              {names && <text x={tx} y={ty} fontSize={nfs} className={"room-label" + (dragName ? " movable" : "") + (cm === "pill" ? " in-pill" : "")} strokeWidth={3 * px} textAnchor={anchor} dominantBaseline={base}
-                style={{ pointerEvents: "none" }}>{r.name}</text>}
-              {cm === "caption" && names && <text x={left} y={cy + nfs * 1.25} fontSize={fs * 0.85} className="ctl-cap" strokeWidth={3 * px} dominantBaseline="middle" style={{ pointerEvents: "none" }}>{CTL_TEXT[k]}</text>}
-              {names && r.manual_only && <text x={cm === "caption" ? left : tx} y={c[1] + fs * (cm === "caption" ? 2.3 : 1.2)} fontSize={fs * 0.85} className="room-sub" textAnchor={cm === "caption" ? "start" : anchor} dominantBaseline={base} style={{ pointerEvents: "none" }}>manual only</text>}
-              {ctl && onTap && box && <rect x={box[0] - 4 * px} y={box[1] - 4 * px} width={box[2] + 8 * px} height={box[3] + 8 * px} className="tap" fill="transparent" style={{ pointerEvents: "all", cursor: "pointer" }}
-                onPointerDown={e => { e.stopPropagation(); down(e, { kind: "ctl", room: r.id }); }}><title>{label}</title></rect>}
-            </g>;
-          })()}
+          <RoomName r={r} c={c} corner={!own && topLeft} anchor={anchor} base={base} fs={fs} px={px} movable={dragName}
+            names={show.names !== false} ctl={show.control !== false ? live[`ctl:${r.id}`] : null} mode={ctlMode(show.control)}
+            onCtl={onTap ? e => { e.stopPropagation(); down(e, { kind: "ctl", room: r.id }); } : null} />
         </g>;
       })}
 
@@ -637,6 +612,58 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
     {tool === "opening" && <div className="plan-hint">Click on the wall between two rooms. On a room's edge with no room beside it, it becomes stairs.</div>}
     {typeof tool === "object" && tool.place && <div className="plan-hint">Click where {(devices[tool.place] || {}).name || "the device"} is. Esc cancels.</div>}
   </div>;
+}
+
+// A room's name, with its automatic control on it (0.6.6; measured and centred 0.6.8):
+//   mode "pill": the name centred in a pill (a translucent darkening when active; red or amber when off)
+//   mode "caption": a dot a fixed gap before the name, and its state under the name
+// The name's width is measured once drawn (letters differ in width), so the pill and the dot fit it exactly.
+// corner: the name sits in the room's top-left corner (c is where its text started); otherwise it is centred on c.
+function RoomName({ r, c, corner, anchor, base, fs, px, movable, names, ctl, mode, onCtl }) {
+  const ref = useRef(null);
+  const nfs = fs * 1.05;
+  const [w, setW] = useState(() => r.name.length * nfs * 0.6);
+  useLayoutEffect(() => {
+    const measure = () => { try { const n = ref.current && ref.current.getComputedTextLength(); if (n > 0) setW(n); } catch (e) { /* not drawn yet */ } };
+    measure();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
+  }, [r.name, nfs, ctl ? mode : null, names]);
+  const k = ctl ? (ctl.on ? "on" : ctl.why === "home" ? "home" : "off") : null;
+  const label = ctl ? `${r.name}: automatic control ${ctl.on ? "active" : k === "home" ? "held off (the whole home is off)" : "disabled"}` : r.name;
+  const sub = r.manual_only;
+  if (!ctl || !names) {
+    // the name alone as before (and with names hidden, the control as a dot where the name would be)
+    return <g className={"room-name" + (k ? " ctl-" + k : "")}>
+      {names && <text ref={ref} x={c[0]} y={c[1]} fontSize={nfs} className={"room-label" + (movable ? " movable" : "")} strokeWidth={3 * px} textAnchor={anchor} dominantBaseline={base}
+        style={{ pointerEvents: "none" }}>{r.name}</text>}
+      {names && sub && <text x={c[0]} y={c[1] + fs * 1.2} fontSize={fs * 0.85} className="room-sub" textAnchor={anchor} dominantBaseline={base} style={{ pointerEvents: "none" }}>manual only</text>}
+      {ctl && <><title>{label}</title><circle cx={c[0]} cy={c[1]} r={nfs * 0.32} className="ctl-dot" style={{ pointerEvents: "none" }} />
+        {onCtl && <circle cx={c[0]} cy={c[1]} r={nfs} className="tap" fill="transparent" style={{ pointerEvents: "all", cursor: "pointer" }} onPointerDown={onCtl}><title>{label}</title></circle>}</>}
+    </g>;
+  }
+  // the block: its size, then its top-left (in the corner: just inside the walls; otherwise centred on c)
+  const pill = mode === "pill";
+  const padX = nfs * 0.62, h = nfs * 1.55;          // pill
+  const dotR = nfs * 0.28, gap = nfs * 0.4;          // caption: the dot, and the same gap from it to the name every time
+  const capFs = fs * 0.85, capH = capFs * 1.25;
+  const bw = pill ? w + 2 * padX : dotR * 2 + gap + w;
+  const row = pill ? h : nfs * 1.2;                 // the name's row
+  const bh = row + (pill ? 0 : capH);
+  const x0 = corner ? c[0] - 2 * px : c[0] - bw / 2;
+  const y0 = corner ? c[1] - fs * 1.05 : c[1] - row / 2;
+  const rowY = y0 + row / 2;                          // the name's middle
+  const textX = pill ? x0 + padX : x0 + dotR * 2 + gap;
+  const subY = y0 + bh + fs * 0.55;
+  return <g className={"room-name ctl-" + k}>
+    <title>{label}</title>
+    {pill && <rect x={x0} y={y0} width={bw} height={h} rx={h / 2} className="ctl-pill" strokeWidth={1.4 * px} style={{ pointerEvents: "none" }} />}
+    {!pill && <circle cx={x0 + dotR} cy={rowY} r={dotR} className="ctl-dot" style={{ pointerEvents: "none" }} />}
+    <text ref={ref} x={textX} y={rowY} fontSize={nfs} className={"room-label" + (movable ? " movable" : "") + (pill ? " in-pill" : "")} strokeWidth={3 * px}
+      textAnchor="start" dominantBaseline="central" style={{ pointerEvents: "none" }}>{r.name}</text>
+    {!pill && <text x={textX} y={y0 + row + capH / 2} fontSize={capFs} className="ctl-cap" strokeWidth={3 * px} dominantBaseline="central" style={{ pointerEvents: "none" }}>{CTL_TEXT[k]}</text>}
+    {sub && <text x={pill ? x0 + bw / 2 : textX} y={subY} fontSize={capFs} className="room-sub" textAnchor={pill ? "middle" : "start"} dominantBaseline="central" style={{ pointerEvents: "none" }}>manual only</text>}
+    {onCtl && <rect x={x0 - 4 * px} y={y0 - 4 * px} width={bw + 8 * px} height={bh + 8 * px} className="tap" fill="transparent" style={{ pointerEvents: "all", cursor: "pointer" }} onPointerDown={onCtl}><title>{label}</title></rect>}
+  </g>;
 }
 
 // A show / hide button with a menu (lights, sensors): the button shows or hides them; the arrow picks device and
