@@ -61,6 +61,17 @@ Contact sensors (`contactsingle_contactswitch_c4.c4i`, such as door reeds) are p
 
 Doors run by other drivers, such as a garage roller or front door Experience button (`door_autolock.c4z` and similar), are added on the Setup tab's **Devices** page: **Add a door device**, choose the device, then choose the variable that says whether it's open (the one that looks right is picked for you; open and close the door and press **Read again** to check). From then on it works exactly like a contact sensor: place it on its door on the plan. Open counts as open, opened, opening, up, 0 or false; closed as closed, shut, down, secure, 1 or true. If it reads the wrong way round, tick **Reports open the other way round**. A device that shares no variables can't be watched; use the door's own contact sensor instead.
 
+## Extract fans
+
+A bathroom's extract fan can be on a light driver, a fan relay or a fan Experience button. Add it on the Setup tab's **Devices** page: **Add an extract fan**, choose the device, its type (Light driver, Fan relay or Fan Experience button) and the variable that says whether it's running. The one that looks right is picked for you: LIGHT_LEVEL for a light driver, STATE for a relay. Turn the fan on and off and press **Read again** to check. Running counts as a number over 0 (a light's level, a relay's 1), or on, true, closed, active or running. **Off command** is what the driver sends to turn it off: OFF for a light driver, OPEN for a relay, and whatever the button driver takes (it is only sent while the fan is running, so a toggle such as SELECT works too).
+
+A light driver chosen as a fan is a fan only: it is no longer one of the room's lights, so it is never learned from, lit ahead or turned on. If it was already on the plan as a light, the checks ask you to remove that light; place the fan instead. Then place the fan in its room on the plan (Extract fans in the device list). It turns while it runs. If it shows the wrong way round, tick **Reports running the other way round** on its panel.
+
+Two settings on the room's panel, shown once a fan is placed in it:
+
+- **Dwell time while the fan runs**: while the fan is running, someone is probably in the shower, out of the sensor's sight, so the room stays occupied at least this long after its last motion (in place of its usual time when that is shorter). The lights stay on. This works in every mode, since it is how long the room counts as occupied.
+- **Fan run-on**: in Auto mode, a fan left running once the room is empty is turned off after this long. It is counted from when the room empties, or from when the fan is turned on in an empty room (and from a restart of the driver). Motion in the room starts it again from the next time the room empties. Nothing is turned off while automation is paused, while the room's automatic control is off, or when its Automation is On only or None. The driver never turns a fan on. Each run-on shows as **fan off** in the Shadow report's latest decisions.
+
 ## Automatic control on and off
 
 Automatic control can be turned on and off for the whole home and for each room. A room that is off is left alone: Auto mode won't touch it. The driver goes on learning there, and Shadow mode goes on scoring what it would have done, so you can see how well the room is learned before turning control back on. Those decisions are marked "control off: not done" in the Shadow report. A room is controlled only while both the whole home and the room itself are on.

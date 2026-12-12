@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.5.5"
+DRIVER_VERSION = "0.6.0"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -32,6 +32,7 @@ local CT = require("lib.control")
 local AU = require("lib.auto")
 local SUN = require("lib.sun")
 local FB = require("lib.feedback")
+local FN = require("lib.fans")
 
 S = S or {}
 local floor = math.floor
@@ -47,6 +48,9 @@ local function default_settings()
   return { debug = "Error", ui = { theme = "" }, setup = { snap = true, idle_pulse = true },
     -- door devices: other drivers (a door or garage Experience button) and the variable that says it's open
     doors = J.array({}),
+    -- extract fans (0.6.0): a light driver, fan relay or fan Experience button, the variable that says it's running,
+    -- its type (light | relay | button) and the command that turns it off (lib/devices.lua, lib/fans.lua)
+    fans = J.array({}),
     mode = "Setup",
     -- learning: half-life of the counts (days), how long a still room may stay occupied (minutes), the time bands
     learn = { fade_days = 30, vacancy_min = 2, vacancy_max = 30, bands = J.array(B.DEFAULT) },
@@ -126,7 +130,7 @@ end
 --------------------------------------------------------------------------------
 local function inverted()
   local m = {}
-  for _, d in ipairs(S.fp.devices) do if (d.kind == "sensor" or d.kind == "contact") and d.invert then m[d.id] = true end end
+  for _, d in ipairs(S.fp.devices) do if (d.kind == "sensor" or d.kind == "contact" or d.kind == "fan") and d.invert then m[d.id] = true end end
   return m
 end
 
@@ -147,6 +151,7 @@ local function update_checks()
   end
   local text = string.format("%d lights (%d placed), %d motion sensors (%d placed)", n.light, placed.light, n.sensor, placed.sensor)
   if n.contact > 0 then text = text .. string.format(", %d contact sensors (%d placed)", n.contact, placed.contact) end
+  if (n.fan or 0) > 0 then text = text .. string.format(", %d extract fans (%d placed)", n.fan, placed.fan or 0) end
   IO.update_prop("Devices", text)
 end
 
@@ -197,7 +202,7 @@ local function selected()
 end
 
 function S.discover()
-  DV.discover(S.dev, selected(), S.settings.doors)
+  DV.discover(S.dev, selected(), S.settings.doors, S.settings.fans)
   DV.watch(S.dev, now(), inverted())
   log(3, "Found %d lights and motion sensors (%s)", #S.dev.list, S.dev.how)
   update_checks()
@@ -207,14 +212,15 @@ function OnWatchedVariableChanged(idDevice, idVariable, strValue)
   if S.av_heard and S.av_heard(idDevice, idVariable, strValue) then return end
   if not S.dev then return end
   local before = S.dev.live[tonumber(idDevice)]
-  local was_level, was_motion, was_open = before and before.level, before and before.motion, before and before.open
+  local was_level, was_motion, was_open, was_on = before and before.level, before and before.motion, before and before.open, before and before.on
   local d = DV.changed(S.dev, idDevice, idVariable, strValue, now(), inverted())
   if d and S.heard then
     local l = S.dev.live[d.id] or {}
     -- the first reading of a device (at start-up, or when it's first watched) is where it is, not a change
     if d.kind == "light" and l.level ~= was_level and was_level ~= nil then S.heard(d, "light", l.level, was_level)
     elseif d.kind == "sensor" and l.motion ~= was_motion and was_motion ~= nil then S.heard(d, "sensor", l.motion)
-    elseif d.kind == "contact" and l.open ~= was_open and was_open ~= nil then S.heard(d, "contact", l.open) end
+    elseif d.kind == "contact" and l.open ~= was_open and was_open ~= nil then S.heard(d, "contact", l.open)
+    elseif d.kind == "fan" and l.on ~= was_on and was_on ~= nil then log(3, "%s %s", d.name, l.on and "running" or "off") end
   end
   if d then log(4, "%s (%d) variable %s = %s", d.name, d.id, tostring(idVariable), tostring(strValue)) end
   -- a sensor that reports for the first time can clear a setup check
@@ -507,9 +513,22 @@ local function dwell_of(room)
   for _, r in ipairs(S.fp and S.fp.rooms or {}) do if r.id == room then return (tonumber(r.dwell) or 0) * 60 end end
   return 0
 end
+-- the extract fans on the plan, and whether each is running: { { id, room, on } }
+local function plan_fans()
+  local out = {}
+  for _, d in ipairs(S.fp and S.fp.devices or {}) do
+    if d.kind == "fan" then out[#out + 1] = { id = d.id, room = d.room ~= J.null and d.room or nil, on = (S.dev.live[d.id] or {}).on == true } end
+  end
+  return out
+end
+-- a room's fan dwell (s): while a fan in it runs, it stays occupied at least this long (lib/fans.lua)
+local function fan_dwell_of(room)
+  for _, r in ipairs(S.fp and S.fp.rooms or {}) do if r.id == room then return FN.dwell(r, plan_fans()) end end
+  return 0
+end
 local function vacancy_timer(room, t)
   local ls = S.settings.learn
-  local v = math.max(dwell_of(room), (MD.timer(L.model, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300)))
+  local v = math.max(dwell_of(room), fan_dwell_of(room), (MD.timer(L.model, room, band_of(t), ls.vacancy_min * 60, ls.vacancy_max * 60, 300)))
   -- Auto mode: someone came back during the warning before its lights went off: the room waits longer, once more
   -- for each time, until its lights go off without anyone coming back (lib/auto.lua)
   local b = L.auto and L.auto.boost[room]
@@ -782,7 +801,7 @@ end
 local function build_tracker()
   L.tracker = TR.new(S.fp, sink_for(L.model, function() return 1 end, true), vacancy_timer, levels_now(),
     function(sensor) return (MD.hold(L.model, sensor)) end)
-  for _, d in ipairs(S.fp.devices) do MD.device(L.model, d.id, d.kind, now()) end
+  for _, d in ipairs(S.fp.devices) do if d.kind ~= "fan" then MD.device(L.model, d.id, d.kind, now()) end end
 end
 
 local function new_devices()
@@ -835,6 +854,27 @@ function S.dark_check(sensor, t)
   SH.note(L.shadow, { t = t, kind = "dark", room = room, why = text })
 end
 
+-- Auto mode: extract fans left running in empty rooms go off after their run-on time (lib/fans.lua)
+function S.fan_tick(t)
+  L.fans = L.fans or FN.new()
+  FN.tick(L.fans, {
+    fans = plan_fans,
+    room = plan_room_of,
+    occupied = function(room) return L.tracker and L.tracker.occupied[room] == true end,
+    may_off = function(room)
+      if not autoing() or S.paused() or S.control_held(room) then return false end
+      local a = room_policy(room).automation
+      return a == "full" or a == "off_only"
+    end,
+    off = function(f, mins)
+      local d = S.dev.by_id[f.id]
+      local cmd = d and d.off_cmd or "OFF"
+      IO.send_to_device(f.id, cmd, {})
+      log(3, "Auto: %s %s, %s empty %d min (fan run-on)", device_name(f.id), cmd, room_name(f.room), mins)
+      if L.shadow then SH.note(L.shadow, { t = t, kind = "fan_off", room = f.room, lights = { f.id }, after = mins }) end
+    end }, t)
+end
+
 -- a light or sensor changed (OnWatchedVariableChanged)
 function S.heard(d, kind, value, prev)
   if not recording() then return end
@@ -878,6 +918,7 @@ local function learn_tick()
     local v = table.concat(names, ", ")
     if v ~= L.held_var then L.held_var = v; IO.set_var("HELD_ROOMS", v) end
   end
+  if autoing() then S.fan_tick(t) end
   -- a timed pause runs out
   local pu = S.settings.auto.paused_until or 0
   if pu > 0 and t >= pu then S.resume("its time ran out") end
@@ -981,7 +1022,7 @@ function S.relearn(done)
     m.faded_at = t_now
     m.ready_fired = L.model and L.model.ready_fired or false
     m.shadow = L.model and L.model.shadow or nil   -- the Shadow scores aren't in the log: keep them
-    for _, d in ipairs(S.fp.devices) do MD.device(m, d.id, d.kind, (L.model and L.model.devices[tostring(d.id)] or {}).since or t_now) end
+    for _, d in ipairs(S.fp.devices) do if d.kind ~= "fan" then MD.device(m, d.id, d.kind, (L.model and L.model.devices[tostring(d.id)] or {}).since or t_now) end end
     keep_holds(L.model, m)
     MD.lights_ready(m, t_now)
     L.model, L.model_unreadable, L.relearn = m, nil, nil
@@ -1002,7 +1043,7 @@ function S.forget(room)
     local old = L.model
     L.model = MD.new(now())
     L.model_unreadable = nil
-    for _, d in ipairs(S.fp.devices) do MD.device(L.model, d.id, d.kind, now()) end
+    for _, d in ipairs(S.fp.devices) do if d.kind ~= "fan" then MD.device(L.model, d.id, d.kind, now()) end end
     if old then keep_holds(old, L.model) end
     S.publish_status()
   end
@@ -1238,9 +1279,9 @@ local function insights()
   local devices = J.array({})
   for _, d in ipairs(S.fp.devices) do
     local x = m.devices[tostring(d.id)] or {}
-    devices[#devices + 1] = { id = d.id, kind = d.kind, name = device_name(d.id), state = x.state or "learning", since = x.since or J.null,
+    if d.kind ~= "fan" then devices[#devices + 1] = { id = d.id, kind = d.kind, name = device_name(d.id), state = x.state or "learning", since = x.since or J.null,
       starts = x.starts or 0, checks = x.checks or 0, agree = x.agree or 0, ready_at = x.ready_at or J.null,
-      held = d.kind == "sensor" and held_info(d.id) or J.null, hold = d.kind == "sensor" and d.hold or J.null }
+      held = d.kind == "sensor" and held_info(d.id) or J.null, hold = d.kind == "sensor" and d.hold or J.null } end
   end
   local recent = J.array({})
   for i = #L.log.recent, 1, -1 do
@@ -1624,7 +1665,8 @@ local function device_list()
   local out = J.array({})
   for _, d in ipairs(S.dev.list) do
     out[#out + 1] = { id = d.id, kind = d.kind, name = d.name, room_name = d.room_name or J.null, selected = d.selected == true,
-      found = d.found == true, vars = d.vars, vars_by_name = d.vars_by_name == true, door = d.door == true, door_var = d.door_var or J.null }
+      found = d.found == true, vars = d.vars, vars_by_name = d.vars_by_name == true, door = d.door == true, door_var = d.door_var or J.null,
+      fan_var = d.fan_var or J.null, fan_type = d.fan_type or J.null, off_cmd = d.off_cmd or J.null }
     if d.kind == "sensor" then out[#out].held = held_info(d.id) end
   end
   return out
@@ -1633,7 +1675,7 @@ end
 local function live_list()
   local out = {}
   for id, l in pairs(S.dev.live) do
-    out[tostring(id)] = { level = l.level, motion = l.motion, open = l.open, raw = l.raw, t = l.t, seen = l.seen == true }
+    out[tostring(id)] = { level = l.level, motion = l.motion, open = l.open, on = l.on, raw = l.raw, t = l.t, seen = l.seen == true }
   end
   for k, l in pairs(S.scene_live) do out[k] = { on = l.on, t = l.t, seen = true } end
   for id, x in pairs(S.av.live) do if x ~= J.null then out["av:" .. id] = x end end
@@ -1887,7 +1929,8 @@ local function api_request(method, path, query, body)
   -- door devices: every other device in the project, one device's variables, and the chosen list
   if method == "GET" and path == "/api/project/devices" then
     local skip = { [IO.device_id()] = true }
-    for _, d in ipairs(S.dev.list) do if not d.door then skip[d.id] = true end end
+    -- (for fans: lights too, as a fan on a light driver)
+    for _, d in ipairs(S.dev.list) do if not (d.door or (query["for"] == "fan" and (d.kind == "light" or d.kind == "fan"))) then skip[d.id] = true end end
     local out = J.array({})
     for id, v in pairs(IO.all_devices() or {}) do
       id = tonumber(id)
@@ -1923,6 +1966,26 @@ local function api_request(method, path, query, body)
       end
     end
     S.settings.doors = list
+    save_settings()
+    S.discover()
+    return 200, state()
+  end
+  if method == "PUT" and path == "/api/fans" then
+    local b = decoded() or {}
+    if type(b.fans) ~= "table" then return 400, { error = "Unreadable list" } end
+    local list, seen = J.array({}), {}
+    for _, x in ipairs(b.fans) do
+      local id = tonumber(type(x) == "table" and x.id)
+      local var = type(x) == "table" and x.var ~= nil and tostring(x.var) or ""
+      local off = type(x) == "table" and type(x.off) == "string" and x.off:gsub("[^%w_%-]", "") or ""
+      if id and id > 0 and var ~= "" and #var <= 80 and not seen[id] and #list < 40 then
+        seen[id] = true
+        local ty = DV.FAN_TYPES[x.type] and x.type or "button"
+        list[#list + 1] = { id = math.floor(id), var = var, type = ty, off = off ~= "" and off:sub(1, 40) or DV.FAN_OFF[ty],
+          name = type(x.name) == "string" and x.name:sub(1, 80) or nil }
+      end
+    end
+    S.settings.fans = list
     save_settings()
     S.discover()
     return 200, state()
@@ -2227,6 +2290,7 @@ function S.report()
     local p = pr.rooms[r.id] or { visits = 0, share = 0 }
     line({ room = r.id, name = r.name, type = r.type, floor = r.floor, sensors = J.array(sensors),
       watched_through = r.via or J.null, manual_only = r.manual_only == true, dwell = r.dwell or J.null,
+      fan_dwell = r.fan_dwell or J.null, fan_runon = r.fan_runon or J.null,
       until_exit = r.until_exit == true, control = CT.room_on(S.settings.control, r.id) and true or false,
       occupied = L.tracker and L.tracker.occupied[r.id] == true or false,
       visits = math.floor(p.visits * 10 + 0.5) / 10, progress = math.floor(p.share * 100 + 0.5), visits_by_band = bands,
@@ -2241,6 +2305,11 @@ function S.report()
         checks = x.checks or 0, agree = x.agree or 0, hold = (MD.hold(m, d.id)) or J.null,
         motions_7d = counts[tostring(d.id)] or 0, raw = live.raw or J.null,
         now = d.kind == "sensor" and (live.motion == nil and J.null or (live.motion and "motion" or "clear")) or (live.open == nil and J.null or (live.open and "open" or "closed")),
+        found = S.dev.by_id[d.id] ~= nil })
+    elseif d.kind == "fan" then
+      local dv, live = S.dev.by_id[d.id] or {}, S.dev.live[d.id] or {}
+      line({ fan = d.id, name = device_name(d.id), room = d.room or J.null, type = dv.fan_type or J.null, var = dv.fan_var or J.null,
+        off = dv.off_cmd or J.null, invert = d.invert == true, raw = live.raw or J.null, running = live.on == nil and J.null or live.on,
         found = S.dev.by_id[d.id] ~= nil })
     elseif d.kind == "light" then
       line({ light = d.id, name = device_name(d.id), room = d.room or J.null, shared = J.array(d.shared or {}),

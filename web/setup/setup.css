@@ -205,6 +205,18 @@ main > .top{position:relative;z-index:7}
 .hidden-note{position:absolute;right:12px;bottom:10px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px;pointer-events:none}
 .openplan{stroke:var(--fg);stroke-opacity:.55;pointer-events:none}
 /* contact sensors: two halves, apart when open */
+.fan{cursor:move}
+.fan-ring{fill:var(--panel);stroke:#3fb6c8}
+.fan-blades path{fill:var(--muted,#8a94a6)}
+.fan.on .fan-blades path{fill:#3fb6c8}
+.fan.on .fan-blades{animation:fan-spin 1.2s linear infinite}
+@keyframes fan-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.fan.on .fan-blades{animation:none}}
+.fan.sel .fan-ring{stroke:var(--accent)}
+.fan.missing .fan-ring{stroke:var(--crit)}
+.fan.name-only:not(.sel) .fan-ring,.fan.name-only:not(.sel) .fan-blades{display:none}
+.state.fan{border-radius:50%;border-color:#3fb6c8}
+.state.fan.on{background:#3fb6c8;box-shadow:0 0 8px #3fb6c8}
 .contact{cursor:move}
 .contact-icon{fill:var(--panel);stroke:var(--warn)}
 .contact.open .contact-icon{fill:var(--warn)}
@@ -269,6 +281,7 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 .light.name-only.on .dev-label{fill:var(--lamp);font-weight:700}
 .sensor.name-only.motion .dev-label{fill:var(--motion-on);font-weight:700}
 .contact.name-only.open .dev-label{fill:var(--warn);font-weight:700}
+.fan.name-only.on .dev-label{fill:#3fb6c8;font-weight:700}
 /* the show / hide buttons with a menu: device and name, device only, name only */
 .show-split{position:relative;display:inline-flex}
 .show-split > .btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0;border-right:0}

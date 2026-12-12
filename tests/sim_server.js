@@ -7,6 +7,8 @@
 //   with a sample list of its actions to score
 //   /sim/av?id=601&video=61 turns a room's TV on (&audio=70 plays music; neither turns it off)
 //   FAIL_RATE=0.2 node tests/sim_server.js   makes a fifth of requests fail, to check the page's retries
+//   FANS=1   adds a bathroom off the hall with an extract fan on a light driver (205, running), a 30 min fan dwell
+//   and a 10 min run-on, and a fan relay (611) not chosen yet
 // People "walk" through the sample home every few seconds, so sensors and lights change.
 const http = require("http");
 const fs = require("fs");
@@ -32,6 +34,9 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   mock.devices[501] = { c4i = "door_autolock.c4z", name = "Front Door", room = "Hall",
     vars = { [1] = { name = "LAST_MENU_SELECTED", value = "" }, [1001] = { name = "DOOR_STATE", value = "Closed" }, [1002] = { name = "LOCK_STATE", value = "Locked" } } }
   mock.devices[502] = { c4i = "garage_roller.c4z", name = "Garage Roller", room = "Garage", vars = { [1000] = { name = "STATE", value = "Down" } } }
+  ${process.env.FANS ? `mock.add_light(205, "Bathroom Fan", "Bathroom", 100)
+  mock.add_sensor(304, "Bathroom Motion", "Bathroom", "1")
+  mock.devices[611] = { c4i = "relaysingle_relay_c4.c4i", name = "Ensuite Fan Relay", room = "Ensuite", vars = { [1000] = { name = "STATE", value = "0" } } }` : ""}
   mock.add_contact(401, "Kitchen Door", "Kitchen", "1")   -- a door reed (opened with /sim/contact?id=401&open=1)
   -- Control4 rooms with audio and video (/sim/av?id=601&video=61 or &audio=70; neither = off)
   mock.add_room(601, "Living Room", { video = 81, audio = { 82 } })
@@ -42,7 +47,14 @@ run(`package.path = "${root}/drivers/main/?.lua;${root}/tests/?.lua;" .. package
   -- start from the sample plan, as if it had been saved before
   local St = require("lib.store")
   local FP = require("lib.floorplan")
-  St.save("floorplan", FP.clean(X.plan()), mock.clock - 3600)`}
+  local plan = X.plan()
+  ${process.env.FANS ? `table.insert(plan.rooms, { id = "bath", floor = "f1", name = "Bathroom", type = "bathroom", color = "#3d9c9c",
+    points = { { 0, 8 }, { 3, 8 }, { 3, 11 }, { 0, 11 } }, fan_dwell = 30, fan_runon = 10 })
+  table.insert(plan.openings, { id = "o4", type = "door", floor = "f1", x = 1.5, y = 8, rooms = { "hall", "bath" } })
+  table.insert(plan.devices, { id = 304, kind = "sensor", floor = "f1", x = 1.5, y = 9.5, radius = 2, covers = { "bath" } })
+  table.insert(plan.devices, { id = 205, kind = "fan", floor = "f1", x = 0.8, y = 10.2, room = "bath" })
+  St.save("settings", { fans = { { id = 205, var = "LIGHT_LEVEL", type = "light", off = "OFF", name = "Bathroom Fan" } } }, mock.clock - 3600)` : ""}
+  St.save("floorplan", FP.clean(plan), mock.clock - 3600)`}
   mock.boot()
   ${process.env.LEARN ? `
   -- three weeks of mornings in Record mode, ending now

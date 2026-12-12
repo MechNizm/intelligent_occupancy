@@ -60,6 +60,8 @@ function T.new(fp, sink, timer, levels, hold)
       local o = d.opening and doors[d.opening]
       if o then tr.door_of[d.id] = { o.rooms[1], o.rooms[2] }
       elseif d.room and d.room ~= "" and type(d.room) == "string" then tr.covers[d.id] = { d.room } end
+    elseif d.kind == "fan" then
+      -- an extract fan isn't one of the room's lights: it only lengthens the room's vacancy time (lib/fans.lua)
     else
       local rs = {}
       if d.room and d.room ~= "" and tr.adj[d.room] then rs[#rs + 1] = d.room end

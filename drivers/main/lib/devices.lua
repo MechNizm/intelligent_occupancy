@@ -6,6 +6,10 @@
     2. the Lights and Motion Sensors properties in Composer (multi-select device selectors), which always work, and
     3. door devices chosen on the Setup page: any other device (a door or garage driver such as an Experience
        button) with the variable that says whether it is open. They work as contact sensors from then on.
+    4. extract fans chosen on the Setup page (0.6.0): a light driver, a fan relay or a fan Experience button, with
+       the variable that says whether it is running (a number over 0, or on / true / closed / active / running).
+       A device chosen as a fan is a fan only: it isn't listed as a light (or anything else) too.
+       Each fan: { id, var, name, type = light | relay | button, off = the command that turns it off }.
   For each device the level / state variable is found by name (C4:GetDeviceVariables), falling back to the usual
   proxy variable ids, then watched with C4:RegisterVariableListener. Nothing here ever sends a command.
 
@@ -33,7 +37,11 @@ D.VARS = {
   sensor = { state = { names = { "STATE", "MOTION", "SENSOR_STATE" }, id = 1000 } },
   -- SDK CHECK: STATE is 1 while the contact is closed (the door shut), 0 when it opens; Invert swaps them
   contact = { state = { names = { "STATE", "CONTACT_STATE" }, id = 1000 } },
+  fan = { state = { names = {}, id = nil } },   -- (always the variable chosen for it)
 }
+D.FAN_TYPES = { light = true, relay = true, button = true }
+-- the usual command that turns each type off (SDK CHECK: light_v2 OFF; the relay proxy's OPEN opens the contact)
+D.FAN_OFF = { light = "OFF", relay = "OPEN", button = "OFF" }
 D.MAX = 400
 
 function D.new() return { list = {}, by_id = {}, live = {}, key = 0, how = nil } end
@@ -63,9 +71,9 @@ local function ids_of(prop)
 end
 
 --- Find the devices. selected = { light = "<ids>", sensor = "<ids>" } from the Composer properties.
---- doors = [{ id, var }] chosen on the Setup page (var: the variable's name, or its id).
---- Keeps the live state of devices that are still there.
-function D.discover(st, selected, doors)
+--- doors = [{ id, var }] and fans = [{ id, var, type, off }] chosen on the Setup page (var: the variable's name,
+--- or its id). Keeps the live state of devices that are still there.
+function D.discover(st, selected, doors, fans)
   local reg = { list = {}, by_key = {} }
   local how = {}
   for kind, names in pairs(D.C4I) do
@@ -91,23 +99,52 @@ function D.discover(st, selected, doors)
       if d then d.door, d.door_var = true, tostring(x.var or "") end
     end
   end
+  local fan_ids = {}
+  for _, x in ipairs(fans or {}) do
+    local id = tonumber(x.id)
+    if id then
+      id = math.floor(id)
+      add(reg, id, "fan", x.name, x.room, "fan")
+      local d = reg.by_key[id .. ":fan"]
+      if d then
+        d.fan, d.fan_var = true, tostring(x.var or "")
+        d.fan_type = D.FAN_TYPES[x.type] and x.type or "button"
+        d.off_cmd = (type(x.off) == "string" and x.off ~= "") and x.off or D.FAN_OFF[d.fan_type]
+        fan_ids[id] = d
+      end
+    end
+  end
+  -- a fan is only a fan (a light driver running one isn't a light as well): it keeps the light's name and room
+  if next(fan_ids) then
+    local keep = {}
+    for _, d in ipairs(reg.list) do
+      local f = fan_ids[d.id]
+      if f and d.kind ~= "fan" then
+        if not f.name or f.name == "" then f.name = d.name end
+        if not f.room_name or f.room_name == "" then f.room_name = d.room_name end
+        reg.by_key[d.id .. ":" .. d.kind] = nil
+      else keep[#keep + 1] = d end
+    end
+    reg.list = keep
+  end
   table.sort(reg.list, function(a, b)
     if a.kind ~= b.kind then return a.kind < b.kind end
     return (a.name or "") < (b.name or "")
   end)
   -- variables to watch
   for _, d in ipairs(reg.list) do
-    if not d.name or d.name == "" then d.name = IO.device_name(d.id) or ((d.kind == "light" and "Light " or "Sensor ") .. d.id) end
+    if not d.name or d.name == "" then d.name = IO.device_name(d.id) or (({ light = "Light ", fan = "Fan " })[d.kind] or "Sensor ") .. d.id end
     local vars = IO.device_vars(d.id)
     d.vars = {}
     for role, spec in pairs(D.VARS[d.kind]) do
       local found
-      if d.door then
+      local chosen = d.door and d.door_var or d.fan and d.fan_var or nil
+      if chosen then
         -- the variable chosen for it: by name, else by its id
         if vars then for vid, v in pairs(vars) do
-          if type(v) == "table" and (v.name or v.varName) == d.door_var then found = tonumber(vid) end
+          if type(v) == "table" and (v.name or v.varName) == chosen then found = tonumber(vid) end
         end end
-        found = found or tonumber(d.door_var)
+        found = found or tonumber(chosen)
         spec = { names = {}, id = found }
       end
       if vars then
@@ -144,7 +181,7 @@ end
 function D.apply(st, d, role, value, t, invert)
   local l = st.live[d.id] or {}
   st.live[d.id] = l
-  local before = tostring(l.level) .. "|" .. tostring(l.motion) .. "|" .. tostring(l.open)
+  local before = tostring(l.level) .. "|" .. tostring(l.motion) .. "|" .. tostring(l.open) .. "|" .. tostring(l.on)
   if d.kind == "light" then
     if role == "level" then
       local n = tonumber(value)
@@ -152,6 +189,14 @@ function D.apply(st, d, role, value, t, invert)
     elseif role == "state" and not l.has_level then   -- the level, once read, says more than on / off
       if not truthy(value) then l.level = 0 elseif (l.level or 0) == 0 then l.level = 100 end
     end
+  elseif d.kind == "fan" then
+    -- running: a level over 0 (a light driver, a relay's 1), or a word (on, true, closed, active, running)
+    local n = tonumber(value)
+    local on
+    if n then on = n > 0 else on = truthy(value) or tostring(value):lower() == "running" end
+    if invert then on = not on end
+    l.raw = tostring(value)
+    l.on = on
   elseif d.kind == "contact" then
     local closed = truthy(value)
     if invert then closed = not closed end
@@ -165,7 +210,7 @@ function D.apply(st, d, role, value, t, invert)
   end
   if d.kind == "light" then l.level = l.level or 0 end
   -- t: when it last changed (not the first reading at start-up)
-  if before ~= tostring(l.level) .. "|" .. tostring(l.motion) .. "|" .. tostring(l.open) then
+  if before ~= tostring(l.level) .. "|" .. tostring(l.motion) .. "|" .. tostring(l.open) .. "|" .. tostring(l.on) then
     if l.seen then l.t = t end
     st.key = st.key + 1
   end

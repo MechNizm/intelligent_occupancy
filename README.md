@@ -6,6 +6,13 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Extract fans (0.6.0)
+
+- A new device type for the floorplan: an extract fan on a light driver, a fan relay or a fan Experience button. Chosen on the Devices page (**Add an extract fan**: the device, its type, the variable that says it's running, and the command that turns it off), then placed in its room on the plan, where it turns while it runs. A light chosen as a fan is a fan only: never learned from, lit ahead or turned on.
+- **Dwell time while the fan runs** (room panel): while the fan runs, the room stays occupied at least this long after its last motion, so someone in the shower isn't left in the dark.
+- **Fan run-on** (room panel): in Auto mode, a fan left running in an empty room is turned off after this long (not while paused, with the room's control off, or its Automation On only or None). Shown as **fan off** in the Shadow report; the learning report lists each fan and each room's fan settings.
+- SDK CHECK: the relay proxy's OPEN command, and Experience button fan drivers' commands and variables, need confirming on a controller.
+
 ## Stayed dark in a room that was already occupied (0.5.5)
 
 - Lights are switched on only at the start of a visit (a room going from empty to occupied). Motion in a room that already counts as occupied isn't a new visit, so 0.5.4 said nothing about it. Now, once a visit, the first motion in an occupied room whose lights are all off gets a **stayed dark** entry (and a Lua log line) saying since when it has counted as occupied, and what would stop its lights coming on now: a hold, the room's settings, nothing linked yet, or no lights on the floorplan for it.

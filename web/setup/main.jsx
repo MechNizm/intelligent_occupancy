@@ -601,15 +601,16 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
     const key = devKey(d), p = placed.get(key), l = live[d.id] || {};
     const placing = typeof tool === "object" && tool.place === key;
     return <li key={key} className={placing ? "placing" : ""} draggable onDragStart={e => { e.dataTransfer.setData("text/x-io-device", key); e.dataTransfer.effectAllowed = "copy"; }}>
-      <span className={"state " + d.kind + (d.kind === "light" ? ((l.level || 0) > 0 ? " on" : "") : d.kind === "contact" ? (l.open ? " on" : "") : (l.motion ? " on" : ""))} />
+      <span className={"state " + d.kind + (d.kind === "light" ? ((l.level || 0) > 0 ? " on" : "") : d.kind === "contact" ? (l.open ? " on" : "") : d.kind === "fan" ? (l.on ? " on" : "") : (l.motion ? " on" : ""))} />
       <span className="name"><b>{d.name}</b><small>{d.room_name || "No room in the project"}{d.kind === "light" ? ` · ${l.level ?? "–"}%`
         : d.kind === "contact" ? (l.seen ? (l.open ? " · open" : ` · closed${l.t ? " " + ago(l.t, now) : ""}`) : " · not heard yet")
+        : d.kind === "fan" ? (l.seen ? (l.on ? " · running" : " · off") : " · not heard yet")
         : l.motion ? " · motion" : l.seen ? ` · clear${l.t ? " " + ago(l.t, now) : ""}` : " · not heard yet"}</small></span>
       {p ? <button type="button" className="btn small" onClick={() => { setFloorId(p.floor); setSel({ kind: "device", id: key }); }}>Show</button>
         : <button type="button" className="btn small" aria-pressed={placing} onClick={() => setTool(placing ? "select" : { place: key })}>{placing ? "Cancel" : "Place"}</button>}
     </li>;
   };
-  const counts = { light: Object.values(devices).filter(d => d.kind === "light"), sensor: Object.values(devices).filter(d => d.kind === "sensor"), contact: Object.values(devices).filter(d => d.kind === "contact") };
+  const counts = { light: Object.values(devices).filter(d => d.kind === "light"), sensor: Object.values(devices).filter(d => d.kind === "sensor"), contact: Object.values(devices).filter(d => d.kind === "contact"), fan: Object.values(devices).filter(d => d.kind === "fan") };
   return <div className="palette">
     <div className="seg small" role="group" aria-label="Which devices">
       <button type="button" aria-pressed={show === "unplaced"} onClick={() => setShow("unplaced")}>Not placed</button>
@@ -617,10 +618,10 @@ function DevicePalette({ fp, devices, live, setTool, tool, setSel, setSide, sel,
       <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>All</button>
     </div>
     <p className="hint">{show === "placed" ? "The lights and sensors already on the plan. Show takes you to one." : "Drag a device onto the plan, or press Place and click where it is."}</p>
-    {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors and doors"]].filter(([kind]) => kind !== "contact" || counts.contact.length).map(([kind, label]) => <section key={kind}>
+    {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors and doors"], ["fan", "Extract fans"]].filter(([kind]) => (kind !== "contact" && kind !== "fan") || counts[kind].length).map(([kind, label]) => <section key={kind}>
       <h3>{label} <span className="muted num">{counts[kind].filter(d => placed.has(devKey(d))).length} of {counts[kind].length} placed</span></h3>
       {group(kind).length ? <ul className="devs">{group(kind).map(item)}</ul>
-        : <p className="muted small-note">{show === "placed" ? (kind === "light" ? "No lights placed yet." : kind === "contact" ? "No contact sensors placed yet." : "No motion sensors placed yet.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
+        : <p className="muted small-note">{show === "placed" ? (kind === "light" ? "No lights placed yet." : kind === "contact" ? "No contact sensors placed yet." : kind === "fan" ? "No extract fans placed yet." : "No motion sensors placed yet.") : counts[kind].length ? "All placed." : kind === "light" ? "No lights found. Add them in the driver's Lights property in Composer." : "No motion sensors found. Add them in the driver's Motion Sensors property in Composer."}</p>}
     </section>)}
   </div>;
 }
@@ -829,6 +830,7 @@ function Inspector(props) {
     const set = (k, v) => edit(p => { p.rooms.find(x => x.id === r.id)[k] = v; });
     const lights = fp.devices.filter(d => d.kind === "light" && (d.room === r.id || arr(d.shared).includes(r.id)));
     const sensors = fp.devices.filter(d => d.kind === "sensor" && arr(d.covers).includes(r.id));
+    const fans = fp.devices.filter(d => d.kind === "fan" && d.room === r.id);
     const doors = fp.openings.filter(o => o.rooms.includes(r.id));
     // rooms it joins: through a door, archway or stairs, or open plan (edges that meet)
     const openNext = openPlanPairs(fp.rooms.filter(x => x.floor === r.floor)).filter(x => x.a === r.id || x.b === r.id)
@@ -848,6 +850,7 @@ function Inspector(props) {
       <dl className="facts">
         <dt>Corners</dt><dd>{r.points.length}</dd>
         <dt>Lights</dt><dd>{lights.length ? lights.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "None"}</dd>
+        {fans.length > 0 && <><dt>Extract fan</dt><dd>{fans.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ")}</dd></>}
         <dt>Covered by</dt><dd>{sensors.length ? sensors.map(d => (devices[devKey(d)] || {}).name || d.id).join(", ") : "No sensor"}</dd>
         <dt>Scenes</dt><dd>{arr(fp.scenes).filter(x => x.room === r.id || arr(x.shared).includes(r.id)).map(x => x.name).join(", ") || "None"}</dd>
         <dt>Openings</dt><dd>{[...doors.map(o => { const other = fp.rooms.find(x => x.id === o.rooms.find(y => y !== r.id)); return `${OPENING_TYPES.find(t => t[0] === o.type)[1]} to ${other ? other.name : "?"}`; }),
@@ -865,6 +868,18 @@ function Inspector(props) {
           <select value={String(r.exit_max || 240)} onChange={e => set("exit_max", Number(e.target.value))}>
             {[...new Set([30, 60, 120, 180, 240, 360, 480, 720, r.exit_max || 240])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{mins(v)}</option>)}
           </select></Field>}
+      </>}
+      {fans.length > 0 && !r.manual_only && <>
+        <Field label="Dwell time while the fan runs" hint="While its extract fan is running, someone is probably in the shower, out of the motion sensor's sight. The room then stays occupied at least this long after its last motion (in place of its usual time when that is shorter), so the lights stay on.">
+          <select value={r.fan_dwell == null ? "" : String(r.fan_dwell)} onChange={e => set("fan_dwell", e.target.value === "" ? null : Number(e.target.value))}>
+            <option value="">No longer than usual</option>
+            {[...new Set([10, 15, 20, 30, 45, 60, 90, ...(r.fan_dwell == null ? [] : [r.fan_dwell])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{mins(v)}</option>)}
+          </select></Field>
+        <Field label="Fan run-on" hint="In Auto mode, a fan left running once the room is empty is turned off after this long, to clear the steam. Counted from when the room empties (or the fan is turned on in an empty room). Not while automation is paused, or when the room's automatic control is off or its Automation is On only or None. The driver never turns a fan on.">
+          <select value={r.fan_runon == null ? "" : String(r.fan_runon)} onChange={e => set("fan_runon", e.target.value === "" ? null : Number(e.target.value))}>
+            <option value="">Never: leave it to the fan</option>
+            {[...new Set([5, 10, 15, 20, 30, 45, 60, ...(r.fan_runon == null ? [] : [r.fan_runon])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{mins(v)}</option>)}
+          </select></Field>
       </>}
       {lights.length > 0 && !r.manual_only && <>
         <LightAheadField r={r} set={set} conf={(data && data.settings && data.settings.auto && data.settings.auto.confidence) || 60} />
@@ -933,10 +948,19 @@ function Inspector(props) {
     const floorRooms = fp.rooms.filter(r => r.floor === d.floor);
     const roomName = id => (fp.rooms.find(r => r.id === id) || {}).name || "?";
     return <div className="inspect">
-      <h3>{d.kind === "light" ? "Light" : d.kind === "contact" ? "Contact sensor" : "Motion sensor"}</h3>
+      <h3>{d.kind === "light" ? "Light" : d.kind === "contact" ? "Contact sensor" : d.kind === "fan" ? "Extract fan" : "Motion sensor"}</h3>
       <p className="devname"><b>{info ? info.name : `Device ${d.id}`}</b><small className="muted">{info ? `${info.room_name || "No room"} in the project · id ${d.id}` : "Not in this project any more"}</small></p>
       {!info && <p className="err small-note">This device isn't in the project any more. Remove it, or add it back in Composer.</p>}
-      {d.kind === "contact" ? <>
+      {d.kind === "fan" ? <>
+        <div className="livebox"><span className={"state fan" + (l.on ? " on" : "")} />
+          <span>{!l.seen ? "Not heard from yet" : l.on ? <b>Running</b> : <>Off{l.t ? <> · last change {ago(l.t, now)}</> : null}</>}</span>
+          {l.raw !== undefined && <small className="muted num">reports {l.raw}</small>}</div>
+        <p className="hint">Turn the fan on and off: it should show Running, then Off, here.</p>
+        <Field label="In room"><b className="plain">{d.room ? roomName(d.room) : "Not inside a room"}</b></Field>
+        {info && <Field label="Turned off with"><b className="plain num">{info.off_cmd}</b></Field>}
+        <p className="hint">Set its dwell time and run-on on the room's panel. Its type and off command are on the Devices page.</p>
+        <Check label="Reports running the other way round" checked={d.invert} onChange={v => set(x => { x.invert = v; })} hint="Tick this if it shows Running while the fan is off. Takes effect when you save." />
+      </> : d.kind === "contact" ? <>
         <div className="livebox"><span className={"state contact" + (l.open ? " on" : "")} />
           <span>{!l.seen ? "Not heard from yet" : l.open ? <b>Open</b> : <>Closed{l.t ? <> · last change {ago(l.t, now)}</> : null}</>}</span>
           {l.raw !== undefined && <small className="muted num">reports {l.raw}</small>}</div>
@@ -1243,6 +1267,7 @@ function DevicesSection({ fp, devices, live, data, loaded, say, setSection, setS
       <span className="muted small-note">Missing one? Add it to the driver's Lights, Motion Sensors or Contact Sensors property in Composer.</span></div>
     {missing.length > 0 && <div className="banner bad">{missing.length} device{missing.length === 1 ? " on the plan isn't" : "s on the plan aren't"} in the project any more: {missing.map(d => d.id).join(", ")}.</div>}
     <DoorDevices data={data} devices={devices} live={live} loaded={loaded} say={say} />
+    <FanDevices data={data} devices={devices} live={live} loaded={loaded} say={say} placed={placed} roomName={roomName} />
     {[["light", "Lights"], ["sensor", "Motion sensors"], ["contact", "Contact sensors"]].map(([kind, label]) => {
       const list = Object.values(devices).filter(d => d.kind === kind);
       if (kind === "contact" && !list.length) return null;
@@ -1349,6 +1374,108 @@ function DoorDevices({ data, devices, live, loaded, say }) {
         <button type="button" className="btn" onClick={() => setStep(null)}>Cancel</button>
       </div>
       <small className="muted">Open counts as: open, opened, opening, up, 0 or false. Closed: closed, shut, down, secure, 1 or true. If it shows the wrong way round, tick Reports open the other way round on its panel.</small>
+    </div>}
+  </div>;
+}
+
+// Extract fans (0.6.0): a light driver, fan relay or fan Experience button, the variable that says it's running and
+// the command that turns it off. Placed in its room on the plan; the room's panel sets the fan dwell and run-on.
+const FAN_TYPES = [["light", "Light driver", "OFF"], ["relay", "Fan relay", "OPEN"], ["button", "Fan Experience button", "OFF"]];
+function guessFanType(dev) {
+  const f = `${dev.driver || ""} ${dev.kind || ""}`.toLowerCase();
+  return dev.kind === "light" || /light|dimmer|switch/.test(f) ? "light" : /relay/.test(f) ? "relay" : "button";
+}
+function guessFanVar(vars, type) {
+  const by = n => vars.find(v => v.name === n);
+  if (type === "light") return by("LIGHT_LEVEL") || by("LIGHT_STATE") || by("Brightness Percent") || null;
+  if (type === "relay") return by("STATE") || by("RELAY_STATE") || null;
+  let best = null, bestScore = 0;
+  for (const v of vars) {
+    let sc = 0;
+    if (/fan/i.test(v.name)) sc += 3;
+    if (/state|status|power|running|on/i.test(v.name)) sc += 2;
+    if (/^(on|off|0|1|true|false|running|stopped)$/i.test(String(v.value).trim())) sc += 3;
+    if (/menu|icon|url|time|name|version|speed|battery/i.test(v.name)) sc -= 4;
+    if (sc > bestScore) { best = v; bestScore = sc; }
+  }
+  return best;
+}
+function FanDevices({ data, devices, live, loaded, say, placed, roomName }) {
+  const fans = arr(data.settings.fans);
+  const [step, setStep] = useState(null);     // null | { list } | { dev, vars, pick, type, off }
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(list, msg) {
+    setBusy(true);
+    try { const s = await api("/api/fans", { method: "PUT", body: { fans: list } }); loaded(s, true); say(msg); setStep(null); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  async function open() {
+    setBusy(true);
+    try { const r = await api("/api/project/devices?for=fan"); setStep({ list: arr(r.devices), can: r.can_list }); setQ(""); }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  async function choose(dev, keep) {
+    setBusy(true);
+    try {
+      const r = await api(`/api/project/vars?id=${dev.id}`); const vars = arr(r.vars);
+      const type = keep ? keep.type : guessFanType({ ...dev, kind: (devices[`${dev.id}:light`] ? "light" : "") });
+      const g = guessFanVar(vars, type);
+      setStep({ dev, vars, type, pick: keep ? keep.pick : g ? g.name : null, guessed: !!g, off: keep ? keep.off : FAN_TYPES.find(t => t[0] === type)[2] });
+    }
+    catch (e) { say(e.message, true); } finally { setBusy(false); }
+  }
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = step && step.list ? step.list.filter(d => words.every(w => `${d.name} ${d.room || ""} ${d.driver || ""}`.toLowerCase().includes(w))).slice(0, 200) : [];
+  return <div className="card table-card">
+    <h2>Extract fans <span className="muted num">{fans.length}</span></h2>
+    <p className="muted">A bathroom's extract fan, on a light driver, a fan relay or a fan Experience button. Choose the device and the variable that says whether it's running, then place it in its room on the plan. While it runs, the room can stay occupied longer (someone in the shower), and in Auto mode the driver can turn it off a while after the room empties. Set both on the room's panel.</p>
+    {fans.length > 0 && <table>
+      <thead><tr><th>Device</th><th>Type</th><th>Variable</th><th>Off command</th><th>Now</th><th>On the plan</th><th /></tr></thead>
+      <tbody>{fans.map(x => {
+        const d = devices[`${x.id}:fan`] || {}, l = live[x.id] || {}, p = placed.get(`fan:${x.id}`);
+        return <tr key={x.id}>
+          <td><b>{d.name || x.name || `Device ${x.id}`}</b><br /><small className="muted num">id {x.id}</small></td>
+          <td>{(FAN_TYPES.find(t => t[0] === x.type) || [])[1] || x.type}</td>
+          <td className="num">{x.var}{d.vars && d.vars.state == null ? <small className="bad-word"> not found on the device</small> : null}</td>
+          <td className="num">{x.off}</td>
+          <td className="num">{l.seen ? <>{l.on ? <b className="motion-word">Running</b> : "Off"} <small className="muted">reports {l.raw}</small></> : <span className="muted">Not heard</span>}</td>
+          <td>{p ? (roomName(p.room) || "Outside any room") : <span className="muted">Not placed</span>}</td>
+          <td><button type="button" className="btn small" disabled={busy} onClick={() => save(fans.filter(y => y.id !== x.id), "Extract fan removed. If it's a light driver, it's a light again.")}>Remove</button></td>
+        </tr>;
+      })}</tbody>
+    </table>}
+    {!step && <div className="row"><button type="button" className="btn" onClick={open} disabled={busy}>{busy ? "Looking…" : "Add an extract fan"}</button></div>}
+    {step && step.list && <div className="stack">
+      {!step.can && <div className="banner bad">This controller can't list its devices for the driver (it needs OS 3 or later).</div>}
+      <div className="row"><input type="search" placeholder="Search by name, room or driver file" value={q} onChange={e => setQ(e.target.value)} autoFocus style={{ flex: 1 }} />
+        <button type="button" className="btn small" onClick={() => setStep(null)}>Cancel</button></div>
+      <div className="pick-list"><table><thead><tr><th>Device</th><th>Room</th><th>Driver</th><th /></tr></thead>
+        <tbody>{shown.map(d => <tr key={d.id}><td><b>{d.name}</b></td><td>{d.room || <span className="muted">–</span>}</td><td className="num small-note">{d.driver || ""}</td>
+          <td><button type="button" className="btn small" disabled={busy} onClick={() => choose(d)}>Choose</button></td></tr>)}</tbody></table>
+        {!shown.length && <p className="muted">No devices match.</p>}</div>
+    </div>}
+    {step && step.dev && <div className="stack">
+      <p><b>{step.dev.name}</b> <span className="muted">{step.dev.driver}</span></p>
+      <div className="row">
+        <Field label="Type"><select value={step.type} onChange={e => { const t = e.target.value; const g = guessFanVar(step.vars, t); setStep(s => ({ ...s, type: t, off: FAN_TYPES.find(x => x[0] === t)[2], pick: g ? g.name : s.pick })); }}>
+          {FAN_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+        <Field label="Off command" hint="Sent to the device to turn the fan off (only while it's running, so a toggle such as SELECT works too). A light driver takes OFF; a relay, OPEN.">
+          <input type="text" value={step.off} maxLength={40} onChange={e => setStep(s => ({ ...s, off: e.target.value.replace(/[^\w-]/g, "") }))} /></Field>
+      </div>
+      <p className="muted">{step.vars.length ? (step.guessed ? "The variable that looks right is picked. Turn the fan on and off, press Read again, and check its value changes." : "Pick the variable that changes when the fan turns on and off.") : ""}</p>
+      {step.vars.length ? <table><thead><tr><th /><th>Variable</th><th>Now</th></tr></thead>
+        <tbody>{step.vars.map(v => <tr key={v.id} onClick={() => setStep(s => ({ ...s, pick: v.name }))} style={{ cursor: "pointer" }}>
+          <td><input type="radio" name="fanvar" checked={step.pick === v.name} onChange={() => setStep(s => ({ ...s, pick: v.name }))} /></td>
+          <td className="num">{v.name} <small className="muted">id {v.id}</small></td><td className="num">{v.value}</td></tr>)}</tbody></table>
+        : <div className="banner bad">This device shares no variables with other drivers, so whether the fan runs can't be watched.</div>}
+      <div className="row">
+        <button type="button" className="btn primary" disabled={busy || !step.pick || !step.off} onClick={() => save([...fans.filter(y => y.id !== step.dev.id), { id: step.dev.id, var: step.pick, type: step.type, off: step.off, name: step.dev.name }], `${step.dev.name} added. Place it in its room on the plan, then set its dwell time and run-on on the room's panel.`)}>Add</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => choose(step.dev, step)}>Read again</button>
+        <button type="button" className="btn" onClick={open} disabled={busy}>Back</button>
+        <button type="button" className="btn" onClick={() => setStep(null)}>Cancel</button>
+      </div>
+      <small className="muted">Running counts as: a number over 0 (a light's level, a relay's 1), or on, true, closed, active or running. If it shows the wrong way round, tick Reports running the other way round on its panel on the plan.</small>
     </div>}
   </div>;
 }

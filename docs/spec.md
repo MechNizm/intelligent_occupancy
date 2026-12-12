@@ -70,6 +70,7 @@ The setup page is where the driver learns the shape of the home: which rooms exi
 - A motion sensor gets a coverage circle the installer can resize and rotate as a cone. A sensor can cover part of a room (a zone), a whole room, or more than one room.
 - Each device shows its live state on the plan (light level, motion now), so the installer can walk the house and check that the right sensor flashes.
 - A device type chooser for lights: dimmer, switch, or colour/tunable. Switches never get a path level, only on or off.
+- Extract fans (0.6.0): a light driver, fan relay or fan Experience button chosen on the Devices page (device, type, the variable that says it's running, and its off command) and placed in its room. A room with a fan has a fan dwell time (it stays occupied at least this long after its last motion while the fan runs: someone in the shower) and a fan run-on (Auto mode turns the fan off once the room has been empty this long). A fan is never treated as a light and is never turned on.
 
 **Checks before Record can start**
 

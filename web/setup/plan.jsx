@@ -24,6 +24,7 @@ export function settleDevice(fp, d, pairsByFloor) {
     const r = roomAt([d.x, d.y], rooms); d.room = d.opening ? null : (r ? r.id : null);
     return d;
   }
+  if (d.kind === "fan") { const r = roomAt([d.x, d.y], rooms); d.room = r ? r.id : null; return d; }
   if (d.kind === "light") { const r = roomAt([d.x, d.y], rooms); d.room = r ? r.id : null; d.shared = (d.shared || []).filter(id => fp.rooms.some(x => x.id === id) && id !== d.room); }
   else if (d.covers_auto !== false) d.covers = coveredRooms(d, rooms, pairsByFloor && pairsByFloor[d.floor]);
   return d;
@@ -140,6 +141,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       const x = d.kind === "light"
         ? { id: d.id, kind: "light", floor: floor.id, x: round(pt[0]), y: round(pt[1]), light_type: "dimmer", shared: [] }
         : d.kind === "contact" ? { id: d.id, kind: "contact", floor: floor.id, x: round(pt[0]), y: round(pt[1]), opening: null, opening_auto: true, invert: false }
+        : d.kind === "fan" ? { id: d.id, kind: "fan", floor: floor.id, x: round(pt[0]), y: round(pt[1]), invert: false }
         : { id: d.id, kind: "sensor", floor: floor.id, x: round(pt[0]), y: round(pt[1]), radius: 4, cone: 360, dir: 0, covers: [], covers_auto: true, invert: false, hold: null };
       p.devices.push(settleDevice(p, x));
     });
@@ -520,6 +522,22 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             : <circle cx={d.x} cy={d.y} r={2.5 * ip} className="bulb-core" />}
           <title>{(known && known.name) || `Light ${d.id}`}{` (${lvl}%)`}</title>
           {labelOn(lightMode, selected) && <text x={d.x} y={labelY(lightMode, d, 18)} fontSize={fsi * 0.85} className="dev-label" strokeWidth={3 * ip} textAnchor="middle" style={{ pointerEvents: "none" }}>{(known && known.name) || `Light ${d.id}`}</text>}
+        </g>;
+      })}
+
+      {/* extract fans: three blades in a ring, turning while it runs (shown with the lights) */}
+      {lightMode && placed.filter(d => d.kind === "fan").map(d => {
+        const key = devKey(d), l = live[d.id] || {}, known = devices[key], selected = isSel("device", key);
+        const name = (known && known.name) || `Fan ${d.id}`;
+        const blade = a => { const r = (a * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+          const p = (x, y) => `${d.x + (x * c - y * s) * ip} ${d.y + (x * s + y * c) * ip}`;
+          return `M${p(0, 0)} C${p(2, -3)} ${p(6, -3)} ${p(6.5, 0)} C${p(5, 1)} ${p(2, 1.5)} ${p(0, 0)}Z`; };
+        return <g key={key} className={"fan" + (l.on ? " on" : "") + (selected ? " sel" : "") + (known ? "" : " missing") + (lightMode === "name" ? " name-only" : "")}
+          onPointerDown={e => { e.stopPropagation(); down(e, { kind: "device", id: key }); }}>
+          <circle cx={d.x} cy={d.y} r={8 * ip} className="fan-ring" strokeWidth={(selected ? 3 : 1.5) * ip} strokeDasharray={known ? undefined : `${3 * ip} ${2 * ip}`} />
+          <g className="fan-blades" style={{ transformOrigin: `${d.x}px ${d.y}px` }}>{[0, 120, 240].map(a => <path key={a} d={blade(a)} />)}</g>
+          <title>{name}{l.seen ? (l.on ? " (running)" : " (off)") : ""}</title>
+          {labelOn(lightMode, selected) && <text x={d.x} y={labelY(lightMode, d, 18)} fontSize={fsi * 0.85} className="dev-label" strokeWidth={3 * ip} textAnchor="middle" style={{ pointerEvents: "none" }}>{name}</text>}
         </g>;
       })}
 

@@ -20,6 +20,9 @@
                    light_type = dimmer|switch|colour, programmed (lights: switched by the home's own programming), radius, cone, dir, covers = [ids], covers_auto, invert,
                    hold (sensors: seconds, or null = learned) } ],
                contact sensors (kind = contact): opening = <opening id> (a door reed) or room (a cupboard, a pantry), invert
+               extract fans (kind = fan, 0.6.0): room (where it is placed), invert (reports running the other way round)
+    rooms also have fan_dwell = <minutes it stays occupied at least while a fan in it runs, or null> and
+    fan_runon = <minutes a fan is left running once the room is empty before Auto mode turns it off, or null = never>
   }
   Room, floor and opening ids are strings made by the page and never reused, so programming that names a room
   (phase 2) keeps working when rooms are renamed or reordered.
@@ -97,6 +100,10 @@ function F.clean(raw)
           -- walking out, for at most exit_max minutes (lib/tracker.lua)
           dwell = (tonumber(r.dwell) and tonumber(r.dwell) >= 1 and tonumber(r.dwell) <= 240) and math.floor(tonumber(r.dwell) + 0.5) or J.null,
           until_exit = r.until_exit == true,
+          -- extract fans (0.6.0): stays occupied at least fan_dwell minutes while a fan in it runs (in the shower);
+          -- Auto mode turns a fan off once the room has been empty fan_runon minutes (null: neither)
+          fan_dwell = (tonumber(r.fan_dwell) and tonumber(r.fan_dwell) >= 1 and tonumber(r.fan_dwell) <= 240) and math.floor(tonumber(r.fan_dwell) + 0.5) or J.null,
+          fan_runon = (tonumber(r.fan_runon) and tonumber(r.fan_runon) >= 1 and tonumber(r.fan_runon) <= 240) and math.floor(tonumber(r.fan_runon) + 0.5) or J.null,
           -- Auto mode (0.4.1): automation full | off_only | on_only | none; vacancy_all: a vacancy turns off every
           -- light, not only those the driver turned on; night (bedrooms unless set) and after_dark (outside rooms
           -- unless set): true / false, null = by the room's type (lib/auto.lua AU.room_policy)
@@ -149,7 +156,7 @@ function F.clean(raw)
   for _, d in ipairs(list(raw.devices)) do
     local id = tonumber(d.id)
     local key = id and (tostring(math.floor(id)) .. ":" .. tostring(d.kind)) or nil
-    if id and id > 0 and (d.kind == "light" or d.kind == "sensor" or d.kind == "contact") and floors[tostring(d.floor)] and not devs[key] then
+    if id and id > 0 and (d.kind == "light" or d.kind == "sensor" or d.kind == "contact" or d.kind == "fan") and floors[tostring(d.floor)] and not devs[key] then
       if #fp.devices >= F.LIMITS.devices then return nil, "Too many devices" end
       local x = { id = math.floor(id), kind = d.kind, floor = tostring(d.floor), x = num(d.x, -10, 400, 0), y = num(d.y, -10, 400, 0),
         room = rooms[tostring(d.room or "")] and tostring(d.room) or J.null }
@@ -157,6 +164,8 @@ function F.clean(raw)
         x.light_type = F.LIGHT_TYPES[d.light_type] and d.light_type or "dimmer"
         x.shared = room_list(d.shared)
         x.programmed = d.programmed == true
+      elseif d.kind == "fan" then
+        x.invert = d.invert == true
       elseif d.kind == "contact" then
         x.opening = seen[tostring(d.opening or "")] and tostring(d.opening) or J.null
         x.opening_auto = d.opening_auto ~= false
@@ -294,11 +303,15 @@ function F.checks(fp, known, live)
   local placed_lights, placed_sensors, placed_contacts = 0, 0, 0
   for _, d in ipairs(fp.devices) do
     local k = known[d.id]
+    if k and k.kind and k.kind ~= d.kind then k = nil end   -- (a light that has been chosen as a fan since)
     local label = (k and k.name) or ("Device " .. d.id)
     if not k then
-      add(blocks, label .. " isn't a " .. (d.kind == "light" and "light" or d.kind == "contact" and "contact sensor" or "motion sensor") .. " in this project any more. Remove it from the plan or add it back.", { device = d.id })
+      add(blocks, label .. " isn't a " .. (d.kind == "light" and "light" or d.kind == "contact" and "contact sensor" or d.kind == "fan" and "chosen extract fan" or "motion sensor") .. " in this project any more. Remove it from the plan or add it back"
+        .. (d.kind == "light" and " (a light chosen as an extract fan is placed as the fan instead)" or "") .. ".", { device = d.id })
     end
-    if d.kind == "contact" then
+    if d.kind == "fan" then
+      if not (d.room and d.room ~= J.null) then add(warnings, label .. " isn't inside a room.", { device = d.id }) end
+    elseif d.kind == "contact" then
       placed_contacts = placed_contacts + 1
       -- a door reed watches the rooms either side of its door; one in a room (a pantry door) watches that room
       local o
