@@ -351,7 +351,7 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
             <td><b>{r.name}</b>{r.occupied && <span className="chip ok">occupied</span>}</td>
             <td className="num">{n1(t.visits || 0)}</td>
             <td>{links.length ? links.map(x => <div key={x.light} className={"link" + (x.linked ? " on" : "")}>
-              <span>{x.name}</span> <span className="num muted">{pct(x.p)} of {n1(x.n)}</span>{x.linked && <span className="chip ok">linked</span>}
+              <span>{x.name}</span> <span className="num muted">{pct(x.p)} of {n1(x.n)}</span>{x.linked && <span className="chip ok" title={x.learned === false ? "Linked because its level is set: Auto turns it on here at this time of day" : "Linked: people turn it on in most visits here at this time of day"}>{x.learned === false ? "linked (set)" : "linked"}</span>}
               <select className="level-pick" value={x.set != null ? String(x.set) : ""} aria-label={`${x.name}: level in ${r.name}`} onChange={e => setLevel(r, x, e.target.value)}
                 title="The level it turns on to here at this time of day: learned from how people set it, or the level you choose">
                 <option value="">{x.level ? `Learned: ${x.level}%` : "Learned: not yet"}</option>
@@ -379,7 +379,7 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
       </table>
     </div>
     <p className="muted small-note">A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.
-      Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). It applies while the light is linked. <b>Set: 0%</b> keeps that light off here at this time of day; visits then don't count against it, so its link is kept for when you go back to Learned.<br />
+      Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). Choosing a <b>Set</b> level also links the light (<b>linked (set)</b>), so Auto turns it on here at this time of day even before it has learned to. <b>Set: 0%</b> keeps that light off here at this time of day; visits then don't count against it, so its link is kept for when you go back to Learned.<br />
       <b>Counts as empty after</b>: how long the room may be still (no motion) before it counts as empty, learned from how long people sit still there. <b>Dwell time</b>: the shortest time the room stays occupied after its last motion, whatever was learned; it comes from the room's Setup panel. The longer of the two applies. Choose <b>Set</b> on either to use your own time instead at this time of day, and the first choice to go back. <b>All times</b> beside any picker uses its choice at every time of day.</p>
   </>;
 }

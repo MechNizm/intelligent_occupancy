@@ -100,4 +100,27 @@ T.eq(landing_on(), 65, "Auto uses it")
 mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", all = true })
 T.eq(link("land", 204, "wd:morning").set, nil, "all back to learned")
 
+-- a level set links the light: Auto turns it on where nothing was learned yet (0.6.13). Weekend mornings: never learned.
+local function weekend_on()
+  while os.date("*t", mock.clock).wday ~= 7 do H.next_day() end
+  H.at(7, 30); mock.sent_devices = {}
+  H.motion(303)
+  local lv
+  for _, x in ipairs(mock.sent_devices) do if x.id == 204 and x.cmd == "RAMP_TO_LEVEL" then lv = x.params.LEVEL; mock.set_var(204, 1001, tostring(lv)) end end
+  mock.advance(3)
+  H.wait(1500); mock.set_var(204, 1001, "0"); H.next_day()
+  return lv
+end
+T.eq(link("land", 204, "we:morning"), nil, "nothing learned for weekend mornings")
+T.eq(weekend_on(), nil, "so it stays dark")
+mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "we:morning", level = 45 })
+x = link("land", 204, "we:morning")
+T.ok(x and x.linked, "the level set links it"); T.eq(x.learned, false, "not learned"); T.eq(x.set, 45, "at 45%")
+T.eq(weekend_on(), 45, "Auto turns it on at the level set")
+mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "we:morning", level = 0 })
+T.eq(weekend_on(), nil, "0% keeps it off")
+mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "we:morning" })
+x = link("land", 204, "we:morning")
+T.ok(not x or x.learned ~= false or not x.linked, "back to learned: linked only if it was learned")
+
 return T.n

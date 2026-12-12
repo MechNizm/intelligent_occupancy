@@ -221,7 +221,7 @@ function A.enter(st, env, model, ctx, room, t)
   local no = A.blocked(st, env, ctx, room, t)
   if no then return why(no) end
   local on = {}
-  local linked = SH.lights(model, ctx.band(t), room, ctx.skip, ctx.over)
+  local linked = SH.lights(model, ctx.band(t), room, ctx.skip, ctx.over, ctx.sets)
   if #linked == 0 then return why("unlinked") end   -- (the driver lists what has been learned so far)
   for _, x in ipairs(linked) do
     local cur = env.level(x.light) or 0

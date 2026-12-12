@@ -100,13 +100,19 @@ end
 
 --- the lights linked to a room at this time of day: [{ light, level }]
 --- (over(room, light, band) -> a level set by hand for that time of day, or nil: the learned level; 0.6.3)
-function SH.lights(model, band, room, skip, over)
-  local out = {}
+--- A level set by hand (above 0%) links the light there too, learned or not (0.6.13); sets(room, band) -> the lights
+--- with a level set there: { { light, level } }, for those with nothing learned there yet.
+function SH.lights(model, band, room, skip, over, sets)
+  local out, seen = {}, {}
   for _, x in ipairs(MD.links(model, band, room)) do
+    seen[x.light] = true
     local set = over and over(room, x.light, band)
-    if x.linked and not (skip and skip[x.light]) and set ~= 0 then   -- (set to 0%: kept off there then)
+    if (x.linked or (set and set > 0)) and not (skip and skip[x.light]) and set ~= 0 then   -- (set to 0%: kept off there then)
       out[#out + 1] = { light = x.light, level = set or x.level or 100, set = set ~= nil }
     end
+  end
+  for _, x in ipairs(sets and sets(room, band) or {}) do
+    if not seen[x.light] and x.level > 0 and not (skip and skip[x.light]) then out[#out + 1] = { light = x.light, level = x.level, set = true } end
   end
   return out
 end
@@ -185,7 +191,7 @@ function SH.path(st, model, ctx, rooms, t)
   if level <= 0 then return path end
   for _, r in ipairs(rooms) do
     if not (ctx.occupied and ctx.occupied(r.room)) then
-      for _, x in ipairs(SH.lights(model, ctx.band(t), r.room, ctx.skip, ctx.over)) do
+      for _, x in ipairs(SH.lights(model, ctx.band(t), r.room, ctx.skip, ctx.over, ctx.sets)) do
         if not (ctx.skip_path and ctx.skip_path(x.light)) then path[#path + 1] = { light = x.light, level = math.min(level, x.level), room = r.room } end
       end
     end
@@ -197,7 +203,7 @@ end
 function SH.enter(st, stats, model, ctx, room, t)
   local want = {}
   local list = {}
-  for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip, ctx.over)) do
+  for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip, ctx.over, ctx.sets)) do
     if (ctx.levels[x.light] or 0) == 0 or (ctx.ahead and ctx.ahead[x.light]) then want[x.light] = x.level; list[#list + 1] = x end
   end
   st.would_on[room] = want

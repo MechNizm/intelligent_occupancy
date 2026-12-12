@@ -28,7 +28,7 @@
       (IO_CONTROL_KEYPAD { ROOM, KIND }); their LEDs follow the main driver's LED colours, which come with the
       state (IO_VIEW_INFO / IO_VIEW_STATE { ICON, WHY, LEDS }).
 ]]
-DRIVER_VERSION = "0.6.12"
+DRIVER_VERSION = "0.6.13"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"

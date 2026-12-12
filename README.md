@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## A level set links the light (0.6.13)
+
+- Choosing **Set: N%** (above 0%) for a light on the Insights Rooms page now also links it there at that time of day, so Auto turns it on at that level as people come in (and lights the way with it at the path level), without waiting for it to be learned. Its chip reads **linked (set)** until it is linked by learning too. Choosing Learned again goes back to learning it.
+- A level set for a time of day where the light has nothing learned yet (for example with **All times**) still shows, and is used, for that time of day, while the light is on the plan.
+- The learning report shows `linked` (learned or set) and `learned` for each link. When a room stays dark because nothing is linked, the Lua log now says a light can also be linked by setting its level.
+
 ## All times at once (0.6.12)
 
 - Insights tab, **Rooms** page: an **All times** button beside each picker (a light's level, **Counts as empty after** and **Dwell time**) uses the choice shown for the time of day you're looking at at every time of day, after asking. It replaces what's chosen at the other times of day; a Learned or Setup choice puts every time of day back to that.
@@ -52,7 +58,7 @@ It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pa
 ## Set a light's level by time of day (0.6.3)
 
 - Insights tab, **Rooms** page: each linked light now has a level picker for the time of day shown. It reads **Learned: N%** (the level Auto uses now, learned from how people set it) until you choose **Set: N%** (10 to 100%). Auto then turns that light on at the set level in that room at that time of day, and lights the way ahead at no more than it. Choose Learned again to go back.
-- The set level is used while the light is linked (turned on in enough visits). It doesn't change what is learned: visits where the driver used a set level still count as the light being wanted, but not as people wanting that level, so the learned level stays beside it. A level changed by hand during a visit is still learned.
+- The set level is used while the light is linked (turned on in enough visits; from 0.6.13 a level set links it). It doesn't change what is learned: visits where the driver used a set level still count as the light being wanted, but not as people wanting that level, so the learned level stays beside it. A level changed by hand during a visit is still learned.
 - Kept with the other settings (persist and settings.json, and in backups). The learning report shows it as `set` in each room's links. The API is `PUT /api/levels {room, light, band, level}` (no level: back to learned).
 
 ## Stayed on, and both in the event list (0.6.2)

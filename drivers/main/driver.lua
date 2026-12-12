@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.12"
+DRIVER_VERSION = "0.6.13"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -576,11 +576,35 @@ local function level_set(room, light, band)
   local v = type(o) == "table" and tonumber(o[band]) or nil
   return (v and v >= 0 and v <= 100) and math.floor(v + 0.5) or nil   -- (0: kept off there then, 0.6.5)
 end
+-- the lights still on the plan with a level set by hand in a room at a time of day: { { light, level } }, sorted
+-- (0.6.13: a level set links the light there, so these are turned on even before anything is learned)
+local function on_plan(l)
+  if SC.is_key(l) then
+    local a, n = SC.parse_key(l)
+    for _, x in ipairs(S.fp and S.fp.scenes or {}) do if x.agent == a and x.id == n then return true end end
+    return false
+  end
+  for _, d in ipairs(S.fp and S.fp.devices or {}) do if d.kind == "light" and d.id == l then return true end end
+  return false
+end
+local function levels_set_in(room, band)
+  local out, pre = {}, tostring(room) .. "|"
+  for k in pairs(type(S.settings.levels) == "table" and S.settings.levels or {}) do
+    if k:sub(1, #pre) == pre then
+      local part = k:sub(#pre + 1)
+      local l = tonumber(part) or part
+      local v = level_set(room, l, band)
+      if v and on_plan(l) then out[#out + 1] = { light = l, level = v } end
+    end
+  end
+  table.sort(out, function(a, b) return tostring(a.light) < tostring(b.light) end)
+  return out
+end
 local function shadow_ctx()
   local a = S.settings.auto
   local conf = (a.confidence or 60) / 100
   return { band = band_of, conf = conf, min_n = a.min_n or 10, levels = L.tracker and L.tracker.levels or {},
-    skip = L.tracker and L.tracker.programmed or {}, over = level_set,
+    skip = L.tracker and L.tracker.programmed or {}, over = level_set, sets = levels_set_in,
     ahead = L.tracker and L.tracker.auto_lit or {},
     thr = function(room) return SH.threshold(ahead_of(room), conf) end,
     skip_path = function(l) return S.skip_path and S.skip_path(l) or false end,
@@ -686,7 +710,7 @@ local function why_text(room, reason, t)
       parts[#parts + 1] = string.format("%s on in %d%% of %s visits%s", device_name(x.light), math.floor(x.p * 100 + 0.5), n1(x.n), prog)
     end
   end
-  return string.format("no light is linked to it for %s yet (%s; a light is linked once it was turned on in %d%% of %d or more visits)",
+  return string.format("no light is linked to it for %s yet (%s; a light is linked once it was turned on in %d%% of %d or more visits, or once its level is set on the Insights Rooms page)",
     band, #parts > 0 and table.concat(parts, "; ") or "no light has been turned on there at this time of day yet",
     math.floor(MD.LINK * 100 + 0.5), MD.LIGHT_SAMPLES)
 end
@@ -920,7 +944,7 @@ function S.dark_check(sensor, t)
   L.dark_noted[room] = v.t0
   local env, ctx = auto_env(), shadow_ctx()
   local reason = AU.blocked(L.auto, env, ctx, room, t)
-  if not reason and #SH.lights(L.model, band_of(t), room, ctx.skip, ctx.over) == 0 then reason = "unlinked" end
+  if not reason and #SH.lights(L.model, band_of(t), room, ctx.skip, ctx.over, ctx.sets) == 0 then reason = "unlinked" end
   local text = string.format("it has counted as occupied since %s, so this motion isn't a new visit and nothing is switched on; %s",
     os.date("%H:%M", math.floor(v.t0)), reason and ("and " .. why_text(room, reason, t)) or "its lights are linked, and would come on at a new visit")
   log(3, "Auto: motion in %s, no light turned on: %s", room_name(room), text)
@@ -1317,9 +1341,20 @@ local function insights()
       local v, learned = MD.timer(m, r.id, key, S.settings.learn.vacancy_min * 60, S.settings.learn.vacancy_max * 60, 300)
       local ts, ds = room_time_set("timers", r.id, key), room_time_set("dwells", r.id, key)
       timers[key] = { s = v, learned = learned, set = (ts and ts > 0) and ts or J.null, dwell_set = ds or J.null, dwell = math.floor(dwell_of(r.id, key) / 60 + 0.5) }
+      local shown = {}
       for _, x in ipairs(MD.links(m, key, r.id)) do
-        if x.n >= 1 and not (L.tracker and L.tracker.programmed[x.light]) then links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null, linked = x.linked,
-          set = level_set(r.id, x.light, key) or J.null } end
+        if x.n >= 1 and not (L.tracker and L.tracker.programmed[x.light]) then
+          local set = level_set(r.id, x.light, key)
+          shown[x.light] = true
+          links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null,
+            linked = x.linked or (set ~= nil and set > 0), learned = x.linked, set = set or J.null }
+        end
+      end
+      -- (0.6.13) lights with a level set there and nothing learned there yet: linked by the level set
+      for _, x in ipairs(levels_set_in(r.id, key)) do
+        if not shown[x.light] and not (L.tracker and L.tracker.programmed[x.light]) then
+          links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = 0, n = 0, level = J.null, linked = x.level > 0, learned = false, set = x.level }
+        end
       end
       local b = m.bands[key]
       local rv = b and b.rooms[r.id]
@@ -2401,7 +2436,7 @@ local function room_links(room)
     for _, x in ipairs(MD.links(L.model, key, room)) do
       if x.n > 0 then
         out[#out + 1] = { band = key, light = x.light, name = device_name(x.light), p = math.floor(x.p * 100 + 0.5), n = math.floor(x.n * 10 + 0.5) / 10,
-          level = x.level or J.null, set = level_set(room, x.light, key) or J.null, linked = x.linked == true, programmed = (L.tracker and L.tracker.programmed[x.light]) == true }
+          level = x.level or J.null, set = level_set(room, x.light, key) or J.null, linked = x.linked == true or (level_set(room, x.light, key) or 0) > 0, learned = x.linked == true, programmed = (L.tracker and L.tracker.programmed[x.light]) == true }
       end
     end
   end
