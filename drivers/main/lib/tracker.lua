@@ -255,7 +255,11 @@ function T.light(tr, t, light, level, prev, who)
     tr.auto_at[light] = t
     for _, room in ipairs(tr.rooms_of[light] or {}) do
       local v = tr.visit[room]
-      if v and level > 0 then v.auto = v.auto or {}; v.auto[light] = level; v.before[light] = nil end
+      if v and level > 0 then
+        v.auto = v.auto or {}; v.auto[light] = level; v.before[light] = nil
+        -- (at a level set by hand: it keeps the light linked, but isn't learned as the level people want)
+        v.auto_set = v.auto_set or {}; v.auto_set[light] = (tr.hand and tr.hand[light]) or nil
+      end
     end
     return
   end

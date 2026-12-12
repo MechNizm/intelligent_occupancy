@@ -184,6 +184,10 @@ A home that is already in Auto mode can gain lights and sensors without dropping
 - To speed this up, the dealer can choose **Learn like** another light in the same room. The new light then starts with that light's levels and links at a low weight (worth 3 samples), so its own use takes over within days.
 - Vacancy shut-off can include a Learning light straight away if the dealer ticks **Turn off with the room**. The default is on, because turning off an empty room is the safe direction.
 
+**A level set by hand** (0.6.3)
+
+- On the Insights Rooms page, a linked light's level can be set for one room and time of day, in place of the learned level. The learned level is shown beside it and keeps being learned from levels people choose; a visit lit at the set level counts as the light being wanted, but not as a level people chose. Stored in settings (`levels`), so it is kept through restarts and backups.
+
 **Replacing, moving and removing**
 
 - **Replace** on the plan swaps a failed or upgraded device for a new one in the same spot. The new device takes over the old one's learned data and its Ready state, so a hardware swap costs nothing.

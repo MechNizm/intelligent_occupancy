@@ -1,0 +1,68 @@
+-- Levels set by hand (0.6.3): a light's level in a room at a time of day, in place of the learned one
+local T = require("t")
+local X = require("fixtures")
+local mock = require("c4mock")
+
+X.project(mock)
+mock.clock = os.time({ year = 2026, month = 11, day = 2, hour = 6, min = 0, sec = 0 })
+mock.boot()
+mock.api("PUT", "/api/floorplan", { floorplan = X.plan(), base_rev = 0 })
+mock.api("PUT", "/api/mode", { mode = "Record" })
+X.mornings(mock, 15)
+mock.api("PUT", "/api/learning/settings", { auto = { warn_s = 0 } })
+mock.api("PUT", "/api/mode", { mode = "Auto" })
+local H = X.mornings(mock, 0)
+local function weekday() while os.date("*t", mock.clock).wday == 1 or os.date("*t", mock.clock).wday == 7 do H.next_day() end end
+local function landing_on()
+  weekday(); H.at(7, 30); mock.sent_devices = {}
+  H.motion(303)
+  local lv
+  for _, x in ipairs(mock.sent_devices) do if x.id == 204 and x.cmd == "RAMP_TO_LEVEL" then lv = x.params.LEVEL; mock.set_var(204, 1001, tostring(lv)) end end
+  mock.advance(3)   -- (light changes are tagged a moment after they happen: before the visit ends, as on a controller)
+  H.wait(1500); mock.set_var(204, 1001, "0"); H.next_day()
+  return lv
+end
+local function link(room, light, band)
+  local _, i = mock.api("GET", "/api/insights")
+  for _, r in ipairs(i.rooms) do if r.id == room then for _, x in ipairs(r.links) do if x.light == light and x.band == band then return x end end end end
+end
+
+T.eq(landing_on(), 40, "learned: the landing light at 40%")
+local x = link("land", 204, "wd:morning")
+T.eq(x.level, 40, "the learned level shows"); T.eq(x.set, nil, "nothing set")
+
+-- set by hand for weekday mornings
+local st = mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 70 })
+T.eq(st, 200, "level set")
+x = link("land", 204, "wd:morning")
+T.eq(x.set, 70, "the set level shows"); T.ok(x.level ~= nil, "with the learned level beside it")
+T.eq(landing_on(), 70, "Auto turns it on at the level set")
+for _ = 1, 6 do landing_on() end
+T.eq(link("land", 204, "wd:morning").level, 40, "the learned level isn't moved by the level set")
+-- (another time of day keeps its learned level)
+T.eq(link("land", 204, "we:morning") and link("land", 204, "we:morning").set, nil, "weekends: not set")
+
+-- checked
+T.eq((mock.api("PUT", "/api/levels", { room = "nowhere", light = 204, band = "wd:morning", level = 50 })), 400, "an unknown room")
+T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:never", level = 50 })), 400, "an unknown time of day")
+T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 0 })), 400, "0% isn't a level to turn on to")
+T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 101 })), 400, "nor over 100%")
+
+-- kept through a restart (settings: persist + settings.json)
+OnDriverDestroyed()
+mock.boot()
+T.eq(link("land", 204, "wd:morning").set, 70, "kept after a restart")
+
+-- back to learned
+mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning" })
+T.eq(link("land", 204, "wd:morning").set, nil, "back to learned")
+T.eq(S.settings.levels["land|204"], nil, "nothing left stored for it")
+local lv = landing_on()
+T.ok(lv and lv ~= 70, "learned level again: " .. tostring(lv))
+
+-- the learning report shows both
+mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 55 })
+local found
+for _, l in ipairs(S.report()) do if l:find('"room":"land"', 1, true) and l:find('"links"', 1, true) then found = l end end
+T.ok(found and found:find('"set":55', 1, true), "the report shows the level set")
+return T.n

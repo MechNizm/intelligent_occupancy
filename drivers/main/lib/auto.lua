@@ -39,7 +39,8 @@
          off_at = { [room] = t },         -- a light there was last turned off, not by this driver (Manual Off Delay)
          walked = { [room] = t } }        -- they walked out of it, just after turning it dark (the visit ended)
   env (from the driver):
-    send(light, level)          switch a light (0 = off); marks it as this driver's (lib/recorder.lua)
+    send(light, level, set)     switch a light (0 = off); marks it as this driver's (lib/recorder.lua); set: the level
+                                was set by hand (Insights, Rooms), so the visit doesn't learn it as a wanted level
     level(light) -> level       where it is now
     occupied(room) -> bool
     rooms_of(light) -> { room ids }
@@ -124,8 +125,8 @@ local function busy_elsewhere(env, light, room)
   return false
 end
 
-local function turn_on(st, env, room, light, level, why, t)
-  env.send(light, level)
+local function turn_on(st, env, room, light, level, why, t, set)
+  env.send(light, level, set)   -- (set: a level chosen by hand, not learned from)
   st.lit[light] = { room = room, level = level, t = t, why = why }
   st.mine[light] = true
 end
@@ -220,13 +221,13 @@ function A.enter(st, env, model, ctx, room, t)
   local no = A.blocked(st, env, ctx, room, t)
   if no then return why(no) end
   local on = {}
-  local linked = SH.lights(model, ctx.band(t), room, ctx.skip)
+  local linked = SH.lights(model, ctx.band(t), room, ctx.skip, ctx.over)
   if #linked == 0 then return why("unlinked") end   -- (the driver lists what has been learned so far)
   for _, x in ipairs(linked) do
     local cur = env.level(x.light) or 0
     local mine = st.lit[x.light]
     if (cur == 0 or (mine and mine.why == "ahead")) and cur < x.level then
-      turn_on(st, env, room, x.light, x.level, "visit", t); on[#on + 1] = x.light
+      turn_on(st, env, room, x.light, x.level, "visit", t, x.set); on[#on + 1] = x.light
     elseif mine and mine.why == "ahead" then mine.why = "visit"; mine.room = room end
   end
   if #on > 0 then env.count("auto_on", t); env.note({ t = t, kind = "auto_on", room = room, lights = on })

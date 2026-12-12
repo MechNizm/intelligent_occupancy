@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.2"
+DRIVER_VERSION = "0.6.3"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -51,6 +51,9 @@ local function default_settings()
     -- extract fans (0.6.0): a light driver, fan relay or fan Experience button, the variable that says it's running,
     -- its type (light | relay | button) and the command that turns it off (lib/devices.lua, lib/fans.lua)
     fans = J.array({}),
+    -- levels set by hand (0.6.3): { ["<room id>|<light id>"] = { ["<band key>"] = level } }, in place of the level
+    -- learned for that light in that room at that time of day (lib/shadow.lua SH.lights); missing = learned
+    levels = {},
     mode = "Setup",
     -- learning: half-life of the counts (days), how long a still room may stay occupied (minutes), the time bands
     learn = { fade_days = 30, vacancy_min = 2, vacancy_max = 30, bands = J.array(B.DEFAULT) },
@@ -545,11 +548,18 @@ local function ahead_of(room)
   for _, r in ipairs(S.fp and S.fp.rooms or {}) do if r.id == room then return r.ahead end end
   return nil
 end
+-- the level set by hand for a light in a room at a time of day (Insights, Rooms), or nil: the learned level
+local function level_set(room, light, band)
+  light = tonumber(light) and math.floor(tonumber(light)) or light
+  local o = S.settings.levels and S.settings.levels[tostring(room) .. "|" .. tostring(light)]
+  local v = type(o) == "table" and tonumber(o[band]) or nil
+  return (v and v >= 1 and v <= 100) and math.floor(v + 0.5) or nil
+end
 local function shadow_ctx()
   local a = S.settings.auto
   local conf = (a.confidence or 60) / 100
   return { band = band_of, conf = conf, min_n = a.min_n or 10, levels = L.tracker and L.tracker.levels or {},
-    skip = L.tracker and L.tracker.programmed or {},
+    skip = L.tracker and L.tracker.programmed or {}, over = level_set,
     ahead = L.tracker and L.tracker.auto_lit or {},
     thr = function(room) return SH.threshold(ahead_of(room), conf) end,
     skip_path = function(l) return S.skip_path and S.skip_path(l) or false end,
@@ -571,8 +581,10 @@ function S.skip_path(l) return is_switch(l) and not S.settings.auto.path_switche
 local RATE_S = 2
 L.sent_at, L.waiting = L.sent_at or {}, L.waiting or {}
 local send_now
-function S.auto_send(light, level)
+function S.auto_send(light, level, set)
   local t = now()
+  -- (a level set by hand: the tracker keeps it out of the learned levels, lib/model.lua M.leave)
+  if L.tracker then L.tracker.hand = L.tracker.hand or {}; L.tracker.hand[light] = (set and level > 0) or nil end
   local last = L.sent_at[light]
   if last and t - last < RATE_S then
     local first = L.waiting[light] == nil
@@ -877,7 +889,7 @@ function S.dark_check(sensor, t)
   L.dark_noted[room] = v.t0
   local env, ctx = auto_env(), shadow_ctx()
   local reason = AU.blocked(L.auto, env, ctx, room, t)
-  if not reason and #SH.lights(L.model, band_of(t), room, ctx.skip) == 0 then reason = "unlinked" end
+  if not reason and #SH.lights(L.model, band_of(t), room, ctx.skip, ctx.over) == 0 then reason = "unlinked" end
   local text = string.format("it has counted as occupied since %s, so this motion isn't a new visit and nothing is switched on; %s",
     os.date("%H:%M", math.floor(v.t0)), reason and ("and " .. why_text(room, reason, t)) or "its lights are linked, and would come on at a new visit")
   log(3, "Auto: motion in %s, no light turned on: %s", room_name(room), text)
@@ -1274,7 +1286,8 @@ local function insights()
       local v, learned = MD.timer(m, r.id, key, S.settings.learn.vacancy_min * 60, S.settings.learn.vacancy_max * 60, 300)
       timers[key] = { s = v, learned = learned }
       for _, x in ipairs(MD.links(m, key, r.id)) do
-        if x.n >= 1 and not (L.tracker and L.tracker.programmed[x.light]) then links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null, linked = x.linked } end
+        if x.n >= 1 and not (L.tracker and L.tracker.programmed[x.light]) then links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = x.p, n = x.n, level = x.level or J.null, linked = x.linked,
+          set = level_set(r.id, x.light, key) or J.null } end
       end
       local b = m.bands[key]
       local rv = b and b.rooms[r.id]
@@ -2011,6 +2024,32 @@ local function api_request(method, path, query, body)
     S.discover()
     return 200, state()
   end
+  -- a light's level in a room at a time of day, set by hand (level null: back to the learned level)
+  if method == "PUT" and path == "/api/levels" then
+    local b = decoded() or {}
+    local room, band = tostring(b.room or ""), tostring(b.band or "")
+    if not plan_room_of(room) then return 400, { error = "Which room?" } end
+    local okb = false
+    for _, k in ipairs(B.all(S.settings.learn.bands)) do if k == band then okb = true end end
+    if not okb then return 400, { error = "Which time of day?" } end
+    local light = b.light
+    if type(light) ~= "number" and not (type(light) == "string" and light:match("^[%w_]+$")) then return 400, { error = "Which light?" } end
+    local lv = b.level
+    if lv ~= nil and lv ~= J.null then
+      lv = tonumber(lv)
+      if not lv or lv < 1 or lv > 100 then return 400, { error = "A level from 1 to 100%" } end
+      lv = math.floor(lv + 0.5)
+    else lv = nil end
+    S.settings.levels = type(S.settings.levels) == "table" and S.settings.levels or {}
+    light = tonumber(light) and math.floor(tonumber(light)) or light   -- (201, not 201.0)
+    local key = room .. "|" .. tostring(light)
+    local o = type(S.settings.levels[key]) == "table" and S.settings.levels[key] or {}
+    o[band] = lv
+    S.settings.levels[key] = next(o) and o or nil
+    save_settings()
+    log(3, "%s in %s, %s: %s", device_name(tonumber(light) or light), room_name(room), B.label(band, S.settings.learn.bands), lv and (lv .. "% (set by hand)") or "the learned level")
+    return 200, insights()
+  end
   if method == "PUT" and path == "/api/fans" then
     local b = decoded() or {}
     if type(b.fans) ~= "table" then return 400, { error = "Unreadable list" } end
@@ -2294,7 +2333,7 @@ local function room_links(room)
     for _, x in ipairs(MD.links(L.model, key, room)) do
       if x.n > 0 then
         out[#out + 1] = { band = key, light = x.light, name = device_name(x.light), p = math.floor(x.p * 100 + 0.5), n = math.floor(x.n * 10 + 0.5) / 10,
-          level = x.level or J.null, linked = x.linked == true, programmed = (L.tracker and L.tracker.programmed[x.light]) == true }
+          level = x.level or J.null, set = level_set(room, x.light, key) or J.null, linked = x.linked == true, programmed = (L.tracker and L.tracker.programmed[x.light]) == true }
       end
     end
   end

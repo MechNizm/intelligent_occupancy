@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Set a light's level by time of day (0.6.3)
+
+- Insights tab, **Rooms** page: each linked light now has a level picker for the time of day shown. It reads **Learned: N%** (the level Auto uses now, learned from how people set it) until you choose **Set: N%** (10 to 100%). Auto then turns that light on at the set level in that room at that time of day, and lights the way ahead at no more than it. Choose Learned again to go back.
+- The set level is used while the light is linked (turned on in enough visits). It doesn't change what is learned: visits where the driver used a set level still count as the light being wanted, but not as people wanting that level, so the learned level stays beside it. A level changed by hand during a visit is still learned.
+- Kept with the other settings (persist and settings.json, and in backups). The learning report shows it as `set` in each room's links. The API is `PUT /api/levels {room, light, band, level}` (no level: back to learned).
+
 ## Stayed on, and both in the event list (0.6.2)
 
 - When a room empties in Auto mode and lights in it are left on, the driver now says why, in the Lua log (Info) and as **stayed on**: Turn Off Empty Rooms is off, automation paused, automatic control off for the room, its Automation On only or None, motion in the last 60 s, or light by light: it also lights a room someone is in, it wasn't turned on by this driver (and Vacancy applies to all lights isn't ticked), or a person turned it on in a night mode room. Also when a warning ends and the lights can't go off.

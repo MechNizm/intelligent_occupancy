@@ -96,8 +96,11 @@ function M.leave(m, key, r, visit, w)
       local lv = M.wanted(visit, l)
       if lv then
         s.on = s.on + w
-        local b = tostring(math.max(1, math.min(10, math.ceil(lv / 10))))
-        s.lvl[b] = (s.lvl[b] or 0) + w
+        -- (not a level this driver used because it was set by hand: the learned level stays what people choose)
+        if visit.on[l] or not (visit.auto_set and visit.auto_set[l]) then
+          local b = tostring(math.max(1, math.min(10, math.ceil(lv / 10))))
+          s.lvl[b] = (s.lvl[b] or 0) + w
+        end
       else s.no = s.no + w end
     end
   end

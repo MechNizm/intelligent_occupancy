@@ -299,8 +299,16 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
       <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button>
         <button className="btn danger" type="button" onClick={async () => { setSheet(null); try { await api("/api/learning/forget", { method: "POST", body: { room: r.id } }); await load(); say(`Forgot ${r.name}.`); } catch (e) { say(e.message, true); } }}>Forget</button></div></>);
   }
+  // a light's level here at this time of day, set by hand ("" = back to the learned level)
+  async function setLevel(r, x, v) {
+    try {
+      await api("/api/levels", { method: "PUT", body: { room: r.id, light: x.light, band, level: v === "" ? null : Number(v) } });
+      await load();
+      say(v === "" ? `${x.name} in ${r.name}: back to its learned level.` : `${x.name} in ${r.name} now turns on at ${v}% at this time of day.`);
+    } catch (e) { say(e.message, true); }
+  }
   return <>
-    <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there, and how long a still room counts as occupied.</Head>
+    <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there and at what level, and how long a still room counts as occupied.</Head>
     <BandPicker d={d} band={band} setBand={setBand} />
     <div className="card table-card">
       <table>
@@ -312,7 +320,12 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
             <td><b>{r.name}</b>{r.occupied && <span className="chip ok">occupied</span>}</td>
             <td className="num">{n1(t.visits || 0)}</td>
             <td>{links.length ? links.map(x => <div key={x.light} className={"link" + (x.linked ? " on" : "")}>
-              <span>{x.name}</span> <span className="num muted">{pct(x.p)} of {n1(x.n)}{x.level ? ` · ${x.level}%` : ""}</span>{x.linked && <span className="chip ok">linked</span>}</div>)
+              <span>{x.name}</span> <span className="num muted">{pct(x.p)} of {n1(x.n)}</span>{x.linked && <span className="chip ok">linked</span>}
+              <select className="level-pick" value={x.set != null ? String(x.set) : ""} aria-label={`${x.name}: level in ${r.name}`} onChange={e => setLevel(r, x, e.target.value)}
+                title="The level it turns on to here at this time of day: learned from how people set it, or the level you choose">
+                <option value="">{x.level ? `Learned: ${x.level}%` : "Learned: not yet"}</option>
+                {[...new Set([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ...(x.set != null ? [x.set] : [])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{`Set: ${v}%`}</option>)}
+              </select></div>)
               : <span className="muted">Nothing yet</span>}</td>
             <td className="num">{t.s ? <span className={t.learned || r.dwell ? "" : "muted"} title={r.dwell ? "Its dwell time, set on the Setup tab" : t.learned ? "Learned from how long people sit still here" : "Not learned yet: the default"}>{r.dwell && r.dwell * 60 > t.s ? `${dur(r.dwell * 60)} (dwell)` : `${dur(t.s)}${t.learned ? "" : " (default)"}`}</span> : "–"}
               {r.until_exit != null && <div className="small-note muted" style={{ fontFamily: "inherit" }}>once they've left (up to {dur(r.until_exit * 60)}){r.waiting && <span className="chip ok">waiting for them to leave</span>}</div>}</td>
@@ -321,7 +334,8 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
         })}</tbody>
       </table>
     </div>
-    <p className="muted small-note">A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.</p>
+    <p className="muted small-note">A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.
+      Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). It applies while the light is linked.</p>
   </>;
 }
 
