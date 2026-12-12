@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Fans under the Lights button (0.6.1)
+
+- Extract fans are shown and hidden with the lights (their names follow the Lights arrow's choice). Placing a fan now shows the lights again if they were hidden, so it doesn't vanish when it's dropped, and hiding the lights (not the sensors) lets go of a selected fan.
+
 ## Extract fans (0.6.0)
 
 - A new device type for the floorplan: an extract fan on a light driver, a fan relay or a fan Experience button. Chosen on the Devices page (**Add an extract fan**: the device, its type, the variable that says it's running, and the command that turns it off), then placed in its room on the plan, where it turns while it runs. A light chosen as a fan is a fan only: never learned from, lit ahead or turned on.

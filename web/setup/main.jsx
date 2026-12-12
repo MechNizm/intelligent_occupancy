@@ -264,6 +264,8 @@ function App() {
 // lights switched by a tap and a room's audio and video turned off by a tap on its TV and speaker.
 const VIEW_KEY = "io-plan-view-" + (params.get("v") || "");   // this button's view, kept by the screen too
 const SHOW_ITEMS = [["names", "Names"], ["doors", "Doors"], ["lights", "Lights"], ["sensors", "Sensors"], ["av", "AV"], ["control", "Control"]];
+// which show / hide button a device is under: lights (and extract fans, drawn with them) or sensors
+const showKindOf = key => (key.startsWith("light:") || key.startsWith("fan:") ? "lights" : "sensors");
 function LiveView({ fp, data, live, setLive, floorId, setFloorId, images }) {
   const devices = {};
   for (const d of arr(data.devices)) devices[devKey(d)] = d;
@@ -492,9 +494,9 @@ function PlanSection(props) {
     return n;
   });
   useEffect(() => {   // placing a light or sensor shows that kind again, so it doesn't vanish when it's dropped
-    if (typeof tool === "object" && tool.place) { const k = tool.place.startsWith("light:") ? "lights" : "sensors"; if (!show[k]) setShow(x => ({ ...x, [k]: "both" })); }
+    if (typeof tool === "object" && tool.place) { const k = showKindOf(tool.place); if (!show[k]) setShow(x => ({ ...x, [k]: "both" })); }
   }, [tool]);
-  const setKind = (k, v) => { setShow(x => ({ ...x, [k]: v })); if (!v && sel && sel.kind === "device" && (k === "lights" ? sel.id.startsWith("light:") : k === "sensors" && !sel.id.startsWith("light:"))) setSel(null); };
+  const setKind = (k, v) => { setShow(x => ({ ...x, [k]: v })); if (!v && sel && sel.kind === "device" && showKindOf(sel.id) === k) setSel(null); };
   const toggle = k => setKind(k, !show[k]);
   const empty = !images[floor.id] && !fp.rooms.some(r => r.floor === floor.id);
   const showCard = tool === "select" && (card[floor.id] === "open" || (empty && card[floor.id] !== "closed"));
@@ -511,7 +513,7 @@ function PlanSection(props) {
           data-tip={show.doors ? "Hide the doors, archways, stairs and open-plan joins" : "Show the doors, archways and stairs again"}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 13h10M4 13V4M4 4a9 9 0 019 9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>Doors</button>
         <ShowSplit label="Lights" value={show.lights} onChange={v => setKind("lights", v)}
-          tip={"Show or hide the lights; the arrow chooses the light and its name, the light only, or its name only"}
+          tip={"Show or hide the lights and extract fans; the arrow chooses the device and its name, the device only, or its name only"}
           icon={<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="4.5" fill={show.lights ? "var(--lamp)" : "none"} stroke="var(--lamp)" strokeWidth="1.6" /></svg>} />
         <ShowSplit label="Sensors" value={show.sensors} onChange={v => setKind("sensors", v)}
           tip={"Show or hide the motion and contact sensors; the arrow chooses the sensor and its name, the sensor only, or its name only"}
