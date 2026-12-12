@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Room names on top (0.6.9)
+
+- Room names (with their pill, or dot and caption) are drawn last, over the lights' glow, the sensors' ranges, the devices and the TV and speaker tiles, so a lit light never washes them out.
+
 ## Room names: the pill and the dot fit the name (0.6.8)
 
 - Each room's name is measured once drawn, so the pill fits it exactly with the name centred (it was sized from the number of letters, so short names like WIR had too much room and long ones too little), and in Dot and caption the dot is always the same gap before the name. Names in the middle of a room are centred as a whole (dot and name, or the pill); **manual only** sits under the pill, or under the caption.

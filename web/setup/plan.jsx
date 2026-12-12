@@ -347,16 +347,7 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
       <rect data-bg="1" x="0" y="0" width={floor.w} height={floor.h} fill="url(#grid-major)" className="floor-edge" strokeWidth={1.5 * px} />
 
       {rooms.map(r => {
-        // the name sits in the room's top-left corner (a light is often in the middle); the middle if that corner is outside it
-        const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
-        const corner = [Math.min(...xs) + 6 * px, Math.min(...ys) + 6 * px + fs];
-        const topLeft = inPolygon(corner, r.points) && Math.max(...xs) - Math.min(...xs) > 50 * px;
         const selected = isSel("room", r.id);
-        const own = r.marks && r.marks.name;   // moved by hand: centred on that point
-        const c = own ? r.marks.name : topLeft ? corner : centroid(r.points);
-        const anchor = own ? "middle" : topLeft ? "start" : "middle", base = own ? "middle" : topLeft ? "auto" : "middle";
-        const nameAt = own ? r.marks.name : topLeft ? [corner[0] + (r.name.length * fs * 0.31), corner[1] - fs * 0.38] : c;   // its middle, for dragging
-        const dragName = selected && tool === "select" && show.names !== false;
         return <g key={r.id} className={"room" + (selected ? " sel" : "")}>
           <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={r.color} fillOpacity={selected ? 0.3 : 0.18} stroke={r.color}
             strokeWidth={(selected ? 3 : 2) * px} strokeLinejoin="round" onPointerDown={e => { e.stopPropagation(); down(e, { kind: "room", id: r.id }); }} />
@@ -366,16 +357,6 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
             if (!ctl || ctl.on) return null;
             return <polygon points={r.points.map(p => p.join(",")).join(" ")} fill={`url(#${ctl.why === "home" ? "ctl-hatch-home" : "ctl-hatch"})`} style={{ pointerEvents: "none" }} />;
           })()}
-          {dragName && (() => {
-            // a box round the name to grab it by (the letters alone are hard to hit)
-            const w = r.name.length * fs * 0.62 + 10 * px, h = fs * 1.5;
-            const x0 = anchor === "start" ? c[0] - 5 * px : c[0] - w / 2, y0 = base === "auto" ? c[1] - fs * 1.15 : c[1] - h / 2;
-            return <rect x={x0} y={y0} width={w} height={h} rx={4 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
-              style={{ cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "name", at: nameAt }); }}><title>Drag to move the name</title></rect>;
-          })()}
-          <RoomName r={r} c={c} corner={!own && topLeft} anchor={anchor} base={base} fs={fs} px={px} movable={dragName}
-            names={show.names !== false} ctl={show.control !== false ? live[`ctl:${r.id}`] : null} mode={ctlMode(show.control)}
-            onCtl={onTap ? e => { e.stopPropagation(); down(e, { kind: "ctl", room: r.id }); } : null} />
         </g>;
       })}
 
@@ -564,6 +545,33 @@ export function Plan({ fp, floorId, devices, live, sel, setSel, tool, setTool, e
                 </>}
               </g>
             </g>)}
+        </g>;
+      })}
+
+      {/* room names (with their automatic control) on top of everything drawn in the rooms, so a light's glow
+          never covers them (0.6.9) */}
+      {rooms.map(r => {
+        // the name sits in the room's top-left corner (a light is often in the middle); the middle if that corner is outside it
+        const xs = r.points.map(p => p[0]), ys = r.points.map(p => p[1]);
+        const corner = [Math.min(...xs) + 6 * px, Math.min(...ys) + 6 * px + fs];
+        const topLeft = inPolygon(corner, r.points) && Math.max(...xs) - Math.min(...xs) > 50 * px;
+        const selected = isSel("room", r.id);
+        const own = r.marks && r.marks.name;   // moved by hand: centred on that point
+        const c = own ? r.marks.name : topLeft ? corner : centroid(r.points);
+        const anchor = own ? "middle" : topLeft ? "start" : "middle", base = own ? "middle" : topLeft ? "auto" : "middle";
+        const nameAt = own ? r.marks.name : topLeft ? [corner[0] + (r.name.length * fs * 0.31), corner[1] - fs * 0.38] : c;   // its middle, for dragging
+        const dragName = selected && tool === "select" && show.names !== false;
+        return <g key={"name" + r.id} className="room-names">
+          {dragName && (() => {
+            // a box round the name to grab it by (the letters alone are hard to hit)
+            const w = r.name.length * fs * 0.62 + 10 * px, h = fs * 1.5;
+            const x0 = anchor === "start" ? c[0] - 5 * px : c[0] - w / 2, y0 = base === "auto" ? c[1] - fs * 1.15 : c[1] - h / 2;
+            return <rect x={x0} y={y0} width={w} height={h} rx={4 * px} className="mark-handle" strokeWidth={1.2 * px} strokeDasharray={`${3 * px} ${2 * px}`}
+              style={{ cursor: "move" }} onPointerDown={e => { e.stopPropagation(); down(e, { kind: "mark", room: r.id, which: "name", at: nameAt }); }}><title>Drag to move the name</title></rect>;
+          })()}
+          <RoomName r={r} c={c} corner={!own && topLeft} anchor={anchor} base={base} fs={fs} px={px} movable={dragName}
+            names={show.names !== false} ctl={show.control !== false ? live[`ctl:${r.id}`] : null} mode={ctlMode(show.control)}
+            onCtl={onTap ? e => { e.stopPropagation(); down(e, { kind: "ctl", room: r.id }); } : null} />
         </g>;
       })}
 
