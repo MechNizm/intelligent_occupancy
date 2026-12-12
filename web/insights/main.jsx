@@ -91,9 +91,18 @@ function Mark() {
     <path d="M9 23V13l7-5 7 5v10" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="16" cy="17" r="2.6" fill="var(--lamp)" /></svg>;
 }
 function Head({ title, children }) { return <div className="page-head"><h1>{title}</h1>{children && <p>{children}</p>}</div>; }
+// "Monday to Friday, 12:00 to 17:00" for a band
+function bandHours(b) {
+  if (!b || b.from == null || b.to == null) return "";
+  const hh = h => String(h % 24).padStart(2, "0") + ":00";
+  const days = String(b.key).startsWith("we:") ? "Saturday and Sunday" : "Monday to Friday";
+  return `${days}, ${hh(b.from)} to ${hh(b.to)}${b.to >= 24 ? " (midnight)" : ""}`;
+}
 function BandPicker({ d, band, setBand }) {
-  return <label className="f band-pick"><span>Time of day</span>
-    <select value={band || ""} onChange={e => setBand(e.target.value)}>{arr(d.bands).map(b => <option key={b.key} value={b.key}>{b.label}</option>)}</select></label>;
+  const cur = arr(d.bands).find(b => b.key === band);
+  return <div className="band-row"><label className="f band-pick"><span>Time of day</span>
+    <select value={band || ""} onChange={e => setBand(e.target.value)}>{arr(d.bands).map(b => <option key={b.key} value={b.key}>{b.label}</option>)}</select></label>
+    {cur && bandHours(cur) && <span className="band-hours num">{bandHours(cur)}</span>}</div>;
 }
 
 // Auto mode now: the pause (for a party or a cleaner), rooms on hold, rooms in their warning

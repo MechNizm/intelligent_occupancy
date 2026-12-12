@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Hours beside the time of day (0.6.4)
+
+- On the Insights Rooms and Routes pages, the hours of the chosen time of day show beside its picker ("Monday to Friday, 12:00 to 17:00"), from the band start hours in Learning settings.
+
 ## Set a light's level by time of day (0.6.3)
 
 - Insights tab, **Rooms** page: each linked light now has a level picker for the time of day shown. It reads **Learned: N%** (the level Auto uses now, learned from how people set it) until you choose **Set: N%** (10 to 100%). Auto then turns that light on at the set level in that room at that time of day, and lights the way ahead at no more than it. Choose Learned again to go back.

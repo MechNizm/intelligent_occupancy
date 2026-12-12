@@ -27,6 +27,13 @@ local function link(room, light, band)
   for _, r in ipairs(i.rooms) do if r.id == room then for _, x in ipairs(r.links) do if x.light == light and x.band == band then return x end end end end
 end
 
+do -- each time of day comes with its hours (shown beside the picker)
+  local _, i = mock.api("GET", "/api/insights")
+  local h = {}
+  for _, b in ipairs(i.bands) do h[b.key] = b end
+  T.eq(h["wd:afternoon"].from, 12, "weekday afternoon from 12"); T.eq(h["wd:afternoon"].to, 17, "to 17")
+  T.eq(h["we:late"].from, 22, "weekend late from 22"); T.eq(h["we:late"].to, 24, "to midnight")
+end
 T.eq(landing_on(), 40, "learned: the landing light at 40%")
 local x = link("land", 204, "wd:morning")
 T.eq(x.level, 40, "the learned level shows"); T.eq(x.set, nil, "nothing set")

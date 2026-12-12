@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.3"
+DRIVER_VERSION = "0.6.4"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1347,7 +1347,12 @@ local function insights()
   end
   if added then table.sort(recent, function(a, c) return a.t > c.t end) end
   local bands = J.array({})
-  for _, key in ipairs(B.all(edges)) do bands[#bands + 1] = { key = key, label = B.label(key, edges) } end
+  for _, key in ipairs(B.all(edges)) do
+    -- (and its hours: from its start to the next band's, the last one to midnight)
+    local id, from, to = key:match(":(.+)$"), nil, 24
+    for i, e in ipairs(edges or B.DEFAULT) do if e.id == id then from = e.from; to = (edges or B.DEFAULT)[i + 1] and (edges or B.DEFAULT)[i + 1].from or 24 end end
+    bands[#bands + 1] = { key = key, label = B.label(key, edges), from = from or J.null, to = to }
+  end
   return { mode = S.settings.mode, started_at = S.settings.started_at or 0, progress = { home = pr.home, visits = pr.visits, ready = pr.ready },
     rooms = rooms, routes = routes, devices = devices, recent = recent, bands = bands, settings = S.settings.learn,
     now = { occupied = L.tracker and J.array(TR.occupied_rooms(L.tracker)) or J.array({}), room = L.tracker and L.tracker.cur or J.null },

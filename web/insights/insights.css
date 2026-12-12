@@ -35,3 +35,6 @@ table.bands select{min-height:34px;padding:4px 8px}
 tr.now td{background:color-mix(in srgb,var(--accent, #7fb3d5) 10%,transparent)}
 .decision-word{color:var(--warn,#e0a040)}
 .level-pick{margin-left:8px;padding:2px 6px;font-size:12px}
+.band-row{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.band-row .band-pick{flex:0 1 280px}
+.band-hours{color:var(--muted,#9aa3ad);padding-bottom:10px;font-size:.95em}
