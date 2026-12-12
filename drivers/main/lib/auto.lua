@@ -54,6 +54,8 @@
     quiet_s                     the Manual Off Delay (s; 0: off)
     room_lights(room) -> { light ids }   the room's lights (those of its current visit)
     override(room)              a person took over a room (the Override Detected event)
+    why(room, reason, t)        (optional) someone came into a room and no light was turned on: why not. reason is
+                                text, or "unlinked": no light is linked to the room at this time of day yet
     count(field, t)             day stats: ahead, ahead_used, ahead_off, auto_on, auto_off, warned, came_back, holds
     note(item)                  recent decisions (the Shadow report's list)
 ]]
@@ -87,11 +89,15 @@ function A.held(st, room, t)
   return h ~= nil
 end
 
+-- may it turn lights on in a room? false, and why not (for the log: A.enter's env.why)
 local function may_on(st, env, ctx, room, t)
-  if env.paused() or (ctx.held and ctx.held(room)) or A.held(st, room, t) or A.quiet(st, env, room, t) then return false end
+  if env.paused() then return false, "automation is paused" end
+  if ctx.held and ctx.held(room) then return false, "automatic control is off for this room" end
+  if A.held(st, room, t) then return false, "on hold: a light there was changed by hand" end
+  if A.quiet(st, env, room, t) then return false, "Manual Off Delay: a light there was just turned off by hand" end
   local p = policy(env, room)
-  if p.automation ~= "full" and p.automation ~= "on_only" then return false end
-  if p.after_dark and not env.dark(t) then return false end
+  if p.automation ~= "full" and p.automation ~= "on_only" then return false, "its Automation is set to " .. tostring(p.automation) end
+  if p.after_dark and not env.dark(t) then return false, "after dark only, and it isn't dark" end
   return true
 end
 
@@ -183,8 +189,9 @@ end
 --- someone came into a room: back from a warning, or its linked lights to their usual level
 function A.enter(st, env, model, ctx, room, t)
   if st.ahead[room] then st.ahead[room] = nil; env.count("ahead_used", t) end
+  local function why(reason) if env.why then env.why(room, reason, t) end end
   local w = st.warn[room]
-  if w and A.quiet(st, env, room, t) then return end   -- a light turned off by hand during the warning: no coming back
+  if w and A.quiet(st, env, room, t) then return why("a light was turned off by hand during the warning") end   -- no coming back
   if w then
     -- motion during the warning: back as they were, and the room waits longer next time
     st.warn[room] = nil
@@ -193,18 +200,22 @@ function A.enter(st, env, model, ctx, room, t)
     env.count("came_back", t)
     env.note({ t = t, kind = "came_back", room = room })
   end
-  if not may_on(st, env, ctx, room, t) then return end
+  local ok, no = may_on(st, env, ctx, room, t)
+  if not ok then return why(no) end
   local p = policy(env, room)
-  if p.night and env.night_band(t) then return end   -- night mode: no automatic on at night (path lights only)
+  if p.night and env.night_band(t) then return why("night mode room, at night") end   -- path lights only
   local on = {}
-  for _, x in ipairs(SH.lights(model, ctx.band(t), room, ctx.skip)) do
+  local linked = SH.lights(model, ctx.band(t), room, ctx.skip)
+  if #linked == 0 then return why("unlinked") end   -- (the driver lists what has been learned so far)
+  for _, x in ipairs(linked) do
     local cur = env.level(x.light) or 0
     local mine = st.lit[x.light]
     if (cur == 0 or (mine and mine.why == "ahead")) and cur < x.level then
       turn_on(st, env, room, x.light, x.level, "visit", t); on[#on + 1] = x.light
     elseif mine and mine.why == "ahead" then mine.why = "visit"; mine.room = room end
   end
-  if #on > 0 then env.count("auto_on", t); env.note({ t = t, kind = "auto_on", room = room, lights = on }) end
+  if #on > 0 then env.count("auto_on", t); env.note({ t = t, kind = "auto_on", room = room, lights = on })
+  else why("its linked lights are already on") end
 end
 
 -- the lights a vacancy turns off: those it turned on, or all with Vacancy applies to all lights (not, in a night

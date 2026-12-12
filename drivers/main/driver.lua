@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.5.2"
+DRIVER_VERSION = "0.5.3"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -611,6 +611,23 @@ local function motion_age(room, t)
   return last > 0 and t - last or nil
 end
 local function room_policy(room) return AU.room_policy(plan_room_of(room)) end
+local function n1(x) return string.format("%g", math.floor(x * 10 + 0.5) / 10) end
+-- why someone came into a room and no light was turned on (lib/auto.lua A.enter), for the log. "unlinked": what
+-- was learned there at this time of day so far, light by light
+local function why_text(room, reason, t)
+  if reason ~= "unlinked" then return reason end
+  local band = B.label(band_of(t), S.settings.learn.bands)
+  local parts = {}
+  for _, x in ipairs(MD.links(L.model, band_of(t), room)) do
+    if x.n > 0 then
+      local prog = L.tracker and L.tracker.programmed[x.light] and ", programmed: never switched by this driver" or ""
+      parts[#parts + 1] = string.format("%s on in %d%% of %s visits%s", device_name(x.light), math.floor(x.p * 100 + 0.5), n1(x.n), prog)
+    end
+  end
+  return string.format("no light is linked to it for %s yet (%s; a light is linked once it was turned on in %d%% of %d or more visits)",
+    band, #parts > 0 and table.concat(parts, "; ") or "no light has been turned on there at this time of day yet",
+    math.floor(MD.LINK * 100 + 0.5), MD.LIGHT_SAMPLES)
+end
 local function auto_env()
   local a = S.settings.auto
   return { send = S.auto_send, level = live_level, off_empty = a.off_empty ~= false,
@@ -622,6 +639,7 @@ local function auto_env()
     night_band = function(t) local id = band_of(t):match(":(.+)$"); return id == "night" or id == "late" end,
     dark = S.dark, motion_age = motion_age, skip_path = S.skip_path, is_switch = is_switch,
     override = function(room) log(3, "Auto: %s taken over by hand: on hold", room_name(room)); fire("Override Detected") end,
+    why = function(room, reason, t) log(3, "Auto: %s entered, no light turned on: %s", room_name(room), why_text(room, reason, t)) end,
     count = function(field, t) SH.count(stats(), t, field) end,
     note = function(item)
       if L.shadow then SH.note(L.shadow, item) end
@@ -2128,6 +2146,19 @@ end
 -- line of JSON at a time, so it can be copied from Composer's Lua Output when its tab browser won't download or copy.
 -- Rooms: their settings, sensors and visits by time band; sensors: their rooms, learning state and how many motions
 -- each reported in the last 7 days; lights: their rooms. No pictures, no event log.
+-- a room's learned lights, every time band: { { band, light, name, p (% of visits turned on), n (visits), level, linked, programmed } }
+local function room_links(room)
+  local out = J.array({})
+  for _, key in ipairs(B.all(S.settings.learn.bands)) do
+    for _, x in ipairs(MD.links(L.model, key, room)) do
+      if x.n > 0 then
+        out[#out + 1] = { band = key, light = x.light, name = device_name(x.light), p = math.floor(x.p * 100 + 0.5), n = math.floor(x.n * 10 + 0.5) / 10,
+          level = x.level or J.null, linked = x.linked == true, programmed = (L.tracker and L.tracker.programmed[x.light]) == true }
+      end
+    end
+  end
+  return out
+end
 function S.report()
   local t, m = now(), L.model
   local out = {}
@@ -2161,7 +2192,8 @@ function S.report()
       watched_through = r.via or J.null, manual_only = r.manual_only == true, dwell = r.dwell or J.null,
       until_exit = r.until_exit == true, control = CT.room_on(S.settings.control, r.id) and true or false,
       occupied = L.tracker and L.tracker.occupied[r.id] == true or false,
-      visits = math.floor(p.visits * 10 + 0.5) / 10, progress = math.floor(p.share * 100 + 0.5), visits_by_band = bands })
+      visits = math.floor(p.visits * 10 + 0.5) / 10, progress = math.floor(p.share * 100 + 0.5), visits_by_band = bands,
+      auto = room_policy(r.id), links = room_links(r.id) })
   end
   for _, d in ipairs(S.fp.devices) do
     local x = m.devices[tostring(d.id)] or {}

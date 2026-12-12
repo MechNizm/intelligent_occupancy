@@ -130,6 +130,35 @@ E.occ.study = true
 AU.enter(st, env, m, ctx, "study", 100)
 T.eq(#E.sent, 0, "paused: nothing sent")
 
+-- why no light was turned on (env.why, for the log)
+local function why_of(rs, o, prep)
+  local st2, env2, ctx2, E2 = setup(rs, o)
+  local got
+  env2.why = function(r, reason) got = reason end
+  if prep then prep(st2, env2, ctx2, E2) end
+  return function(room, t) got = nil; AU.enter(st2, env2, m, ctx2, room, t or 100); return got end, E2
+end
+local enter = why_of(rooms, nil, function(_, _, _, E2) E2.paused = true end)
+T.eq(enter("study"), "automation is paused", "why: paused")
+enter = why_of(rooms, nil, function(_, _, c) c.held = function() return true end end)
+T.eq(enter("study"), "automatic control is off for this room", "why: control off")
+enter = why_of({ study = { automation = "off_only" } })
+T.eq(enter("study"), "its Automation is set to off_only", "why: the room's Automation")
+enter = why_of(rooms, { dark = false })
+T.eq(enter("garden"), "after dark only, and it isn't dark", "why: daylight")
+enter = why_of(rooms, { night = true })
+T.eq(enter("bed"), "night mode room, at night", "why: night mode")
+enter = why_of(rooms, nil, function(s2, e2) AU.touched(s2, e2, 3, 70, "person", 50) end)
+T.ok(enter("study"):find("on hold", 1, true), "why: on hold")
+enter = why_of(rooms)
+T.eq(enter("hall"), "unlinked", "why: nothing linked in the hall")
+local E3
+enter, E3 = why_of(rooms)
+E3.levels[3] = 100
+T.eq(enter("study"), "its linked lights are already on", "why: already on")
+enter = why_of(rooms)
+T.eq(enter("study"), nil, "turned on: no why")
+
 -- sunrise and sunset: London on midsummer's day, about 03:43 and 20:21 UTC; Sydney in December
 local r, s = SUN.times(os.time({ year = 2026, month = 6, day = 21, hour = 12 }), 51.5, -0.13)
 local function hm(x) local d = os.date("!*t", x); return d.hour * 60 + d.min end

@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Why a room stayed dark (0.5.3)
+
+- When someone comes into a room in Auto mode and no light is turned on, the Lua log now says why (Debug Level Info): paused, automatic control off for the room, on hold after a change by hand, the Manual Off Delay, the room's Automation setting, after dark only, night mode, its linked lights already on, or nothing linked yet. For nothing linked, it lists each light learned there at that time of day, with the share of visits it was turned on in, and says which are programmed (never switched by this driver).
+- The learning report adds each room's Auto settings (`auto`) and its learned lights in every time band (`links`: share of visits turned on, visits, level, linked, programmed).
+
 ## Merge with main (0.5.2)
 
 - Brings in main's What-if scoring (0.4.7) and Manual Off Delay (0.4.8). The button and feedback work from 0.4.7 to 0.5.1 was built alongside them, so two version numbers appear twice below; 0.5.2 has both.

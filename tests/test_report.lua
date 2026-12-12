@@ -21,6 +21,11 @@ local hall = find("room", "hall")
 T.ok(hall and hall.visits >= 5, "hall visits: " .. tostring(hall and hall.visits))
 T.ok(hall.visits_by_band["wd:morning"] ~= nil, "by band")
 T.eq(hall.sensors[1], 301, "the hall's sensor")
+T.eq(hall.auto.automation, "full", "the room's Automation")
+T.ok(type(hall.links) == "table", "the hall's learned lights")
+local any
+for _, r in ipairs(rows) do for _, x in ipairs(r.links or {}) do if x.band == "wd:morning" and x.n > 0 then any = x end end end
+T.ok(any and any.name and any.p and any.linked ~= nil and any.programmed ~= nil, "a learned light, with its share and visits")
 local s302 = find("sensor", 302)
 T.ok(s302.motions_7d >= 18, "kitchen sensor motions in 7 days: " .. s302.motions_7d)
 T.eq(#s302.covers, 2, "covers kitchen and living room")
