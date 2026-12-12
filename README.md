@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Solid dialog boxes (0.6.10)
+
+- Confirmations and other dialog boxes (such as **Turn off** a room's TV and speakers on the Floorplan button's page) were nearly transparent on touchscreens, where the frosted blur isn't drawn. They now have a nearly solid background (94% in the dark theme, 95% in the light), on every page.
+
 ## Room names on top (0.6.9)
 
 - Room names (with their pill, or dot and caption) are drawn last, over the lights' glow, the sensors' ranges, the devices and the TV and speaker tiles, so a lit light never washes them out.

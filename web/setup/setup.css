@@ -370,7 +370,7 @@ td .state.ctl{display:inline-block;vertical-align:-1px;margin-right:6px}
 html[data-look] .railview .rail,html[data-look] .railview .view-panel,html[data-look] .railview .sheet .box,html[data-look] .railview .floors,html[data-look] .railview .plan-hint{
   -webkit-backdrop-filter:none;backdrop-filter:none}
 html[data-look] .railview .rail{background:color-mix(in srgb,var(--panel) 92%,transparent)}
-html[data-look] .railview .sheet .box{background:var(--panel)}
+html[data-look] .railview .sheet .box{background:var(--sheet-box)}
 html[data-look] .railview .sheet{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(0,0,0,.5)}
 html[data-look] .railview .plan-wrap{margin:0}
 /* View in the column: compact, so it fits a 528 px high touchscreen */
@@ -386,3 +386,7 @@ html[data-look] .railview .plan-wrap{margin:0}
 /* the show / hide menus open over the plan and the side panel (the toolbar is its own glass card) */
 .floors{position:relative;z-index:30}
 .show-menu{background:color-mix(in srgb,var(--bg) 88%,var(--fg) 12%);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+/* dialog boxes (confirmations, sheets): nearly solid, so the plan behind doesn't show through (touchscreens draw no blur) */
+html[data-look]{--sheet-box:rgba(26,30,37,.94)}
+html[data-look][data-theme="light"]{--sheet-box:rgba(250,252,253,.95)}
+html[data-look] .sheet .box{background:var(--sheet-box)}
