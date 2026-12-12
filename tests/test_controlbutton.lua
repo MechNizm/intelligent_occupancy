@@ -46,6 +46,14 @@ T.eq(Properties["Status"], "the whole home: On (4 rooms in Show)", "status: what
 mock.sent_devices = {}
 mock.advance(20)
 T.eq(#mock.sent_devices, 0, "answered: no more registering")
+-- Composer forgot the list (a project reload puts back driver.xml's "Whole home"): filled again (0.6.7)
+mock.prop_lists["Show"] = "Whole home"
+as_button(); ExecuteCommand(info.cmd, info.params)
+T.ok(mock.prop_lists["Show"]:find("Kitchen", 1, true), "filled again at each answer, even with the same rooms")
+mock.prop_lists["Show"] = "Whole home"
+as_button(); mock.advance(125)
+T.ok(mock.prop_lists["Show"]:find("Kitchen", 1, true), "and every 2 minutes")
+mock.sent_devices = {}
 
 -- one room: the kitchen
 Properties["Show"] = "Kitchen"

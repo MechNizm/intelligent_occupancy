@@ -28,7 +28,7 @@
       (IO_CONTROL_KEYPAD { ROOM, KIND }); their LEDs follow the main driver's LED colours, which come with the
       state (IO_VIEW_INFO / IO_VIEW_STATE { ICON, WHY, LEDS }).
 ]]
-DRIVER_VERSION = "0.6.6"
+DRIVER_VERSION = "0.6.7"
 -- One source, two drivers (the build stamps this line): "control" = Intelligent Occupancy Control (automatic
 -- control switches), "plan" = Intelligent Occupancy Floorplan (the locked floorplan: lights and room AV by touch)
 VIEW_KIND = "control"
@@ -290,6 +290,22 @@ local function keypad(b, cmd)
   send_leds(false, b)
 end
 
+-- Composer forgets a list filled by UpdatePropertyList (it goes back to driver.xml's "Whole home" when the project
+-- is reloaded), and says nothing when it does: so the lists are filled again at each answer from the main driver
+-- and every LIST_REFRESH, not only when the rooms change (0.6.7)
+local LIST_REFRESH = 120000
+local function fill_lists()
+  if not has("UpdatePropertyList") then S.list_error = "this controller has no UpdatePropertyList" return end
+  if S.room_list then
+    local ok, err = pcall(function() C4:UpdatePropertyList("Show", S.room_list, prop("Show") ~= "" and prop("Show") or "Whole home") end)
+    S.list_error = (not ok) and tostring(err) or nil
+  end
+  if VIEW_KIND == "plan" and S.floor_list and S.floor_list ~= "" then
+    local first = S.floor_list:match("^[^,]*")
+    pcall(function() C4:UpdatePropertyList("Start Floor", S.floor_list, prop("Start Floor") ~= "" and prop("Start Floor") or first) end)
+  end
+end
+
 -- the main driver's rooms ("id=name|id=name"), for the Show property's list
 local function set_rooms(text)
   local rooms, names = {}, { "Whole home" }
@@ -302,11 +318,6 @@ local function set_rooms(text)
   if list ~= S.room_list then
     S.room_list = list
     persist_set("rooms", text)
-    S.list_error = nil
-    if has("UpdatePropertyList") then
-      local ok, err = pcall(function() C4:UpdatePropertyList("Show", list, prop("Show") ~= "" and prop("Show") or "Whole home") end)
-      if not ok then S.list_error = tostring(err) end
-    else S.list_error = "this controller has no UpdatePropertyList" end
     log("Show list: %s", list)
   end
 end
@@ -323,7 +334,6 @@ local function set_floors(text)
   if list ~= S.floor_list and #names > 0 then
     S.floor_list = list
     persist_set("floors", text)
-    if has("UpdatePropertyList") then pcall(function() C4:UpdatePropertyList("Start Floor", list, prop("Start Floor") ~= "" and prop("Start Floor") or names[1]) end) end
   end
 end
 
@@ -336,6 +346,7 @@ function ExecuteCommand(strCommand, tParams)
     S.main = tonumber(tParams.DEVICE_ID) or S.main
     set_rooms(tParams.ROOMS)
     if VIEW_KIND == "plan" then set_floors(tParams.FLOORS) end
+    fill_lists()
     set_url(tParams.WEB_URL)
     set_state(tParams)
     if S.label then update("Status", status_text(S.label)) end
@@ -382,8 +393,10 @@ function OnDriverLateInit()
   -- straight after a reboot: the last page and rooms, until the main driver answers
   set_rooms(persist_get("rooms"))
   if VIEW_KIND == "plan" then set_floors(persist_get("floors")) end
+  fill_lists()
   set_url(persist_get("url"))
   register()
+  timer("lists", LIST_REFRESH, fill_lists, true)
   timer("again", 600000, register, true)   -- a restarted main driver relearns its buttons
 end
 

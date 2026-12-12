@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## The Show list keeps its rooms (0.6.7)
+
+- The Control button's **Show** list (and the Floorplan button's **Start Floor** list) lost its rooms and showed only "Whole home": Composer puts back the list from driver.xml when the project is reloaded, and the button filled it only when the main driver's rooms changed. Now it fills them again at every answer from the main driver (start-up, every 10 minutes, any property change, **Register with the main driver again**) and every 2 minutes. If the list is empty when you open Composer, wait up to 2 minutes or run that action, then open the list again.
+
 ## Room control on the room's name (0.6.6)
 
 - The round badge in each room's corner is gone: automatic control now shows on the room's name. The arrow beside **Control** (Setup tab toolbar, and View on the Floorplan button's page) chooses **Name in a pill** (green outline when active, filled red when disabled, amber when the whole home is off) or **Dot and caption** (a coloured dot before the name, "Auto on", "Auto off" or "Home off" under it). Rooms that are off are still hatched. With room names hidden, a coloured dot shows it.
