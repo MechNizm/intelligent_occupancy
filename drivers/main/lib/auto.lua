@@ -56,6 +56,10 @@
     override(room)              a person took over a room (the Override Detected event)
     why(room, reason, t)        (optional) someone came into a room and no light was turned on: why not. reason is
                                 text, or "unlinked": no light is linked to the room at this time of day yet
+    why_on(room, reason, t, lights)   (optional) a room is empty and lights in it stay on: why. reason is text with
+                                lights a list of light ids, or "lights" with lights a list of { light, why = "shared"
+                                (also lights a room someone is in) | "not_mine" (not turned on by this driver) |
+                                "night" (a person's, in a night mode room) }
     count(field, t)             day stats: ahead, ahead_used, ahead_off, auto_on, auto_off, warned, came_back, holds
     note(item)                  recent decisions (the Shadow report's list)
 ]]
@@ -102,12 +106,15 @@ local function may_on(st, env, ctx, room, t)
   return true
 end
 
+-- may it turn lights off in a room? false, and why not (for the log: env.why_on)
 local function may_off(st, env, ctx, room, t)
-  if env.paused() or (ctx.held and ctx.held(room)) or A.held(st, room, t) then return false end
+  if env.paused() then return false, "automation is paused" end
+  if ctx.held and ctx.held(room) then return false, "automatic control is off for this room" end
+  if A.held(st, room, t) then return false, "on hold: a light there was changed by hand" end
   local p = policy(env, room)
-  if p.automation ~= "full" and p.automation ~= "off_only" then return false end
+  if p.automation ~= "full" and p.automation ~= "off_only" then return false, "its Automation is set to " .. tostring(p.automation) end
   local age = env.motion_age(room, t)
-  if age and age < A.OFF_GUARD then return false end
+  if age and age < A.OFF_GUARD then return false, string.format("motion there %d s ago (nothing is turned off within %d s of motion)", math.floor(age + 0.5), A.OFF_GUARD) end
   return true
 end
 
@@ -228,13 +235,28 @@ end
 
 -- the lights a vacancy turns off: those it turned on, or all with Vacancy applies to all lights (not, in a night
 -- mode room, ones a person turned on)
+-- and the lights left on, each with why: { { light, why = "shared" | "not_mine" | "night" } }
 local function vacancy_lights(st, env, room, lights)
   local p = policy(env, room)
-  local out = {}
+  local out, kept = {}, {}
   for _, l in ipairs(lights or {}) do
-    if (env.level(l) or 0) > 0 and not busy_elsewhere(env, l, room) and (st.mine[l] or (p.vacancy_all and not p.night)) then out[#out + 1] = l end
+    if (env.level(l) or 0) > 0 then
+      if busy_elsewhere(env, l, room) then kept[#kept + 1] = { light = l, why = "shared" }
+      elseif st.mine[l] or (p.vacancy_all and not p.night) then out[#out + 1] = l
+      else kept[#kept + 1] = { light = l, why = (p.vacancy_all and p.night) and "night" or "not_mine" } end
+    end
   end
+  return out, kept
+end
+-- the room's lights that are on
+local function lit(env, lights)
+  local out = {}
+  for _, l in ipairs(lights or {}) do if (env.level(l) or 0) > 0 then out[#out + 1] = l end end
   return out
+end
+-- the room is empty and some of its lights stay on: say why (env.why_on: the log, and "stayed on" in the lists)
+local function stayed_on(env, room, t, reason, lights)
+  if env.why_on then env.why_on(room, reason, t, lights) end
 end
 
 local function finish_off(st, env, room, lights, t)
@@ -248,8 +270,13 @@ end
 function A.leave(st, env, ctx, room, visit, t)
   st.ahead[room] = nil
   st.hold[room] = nil   -- a hold lasts until the room is vacant
-  if not env.off_empty or not may_off(st, env, ctx, room, t) then return end
-  local list = vacancy_lights(st, env, room, visit.lights)
+  local on = lit(env, visit.lights)
+  if #on == 0 then return end   -- (dark already: nothing to say)
+  if not env.off_empty then return stayed_on(env, room, t, "Turn Off Empty Rooms is off", on) end
+  local ok, no = may_off(st, env, ctx, room, t)
+  if not ok then return stayed_on(env, room, t, no, on) end
+  local list, kept = vacancy_lights(st, env, room, visit.lights)
+  if #kept > 0 then stayed_on(env, room, t, "lights", kept) end
   if #list == 0 then return end
   if (env.warn_s or 0) <= 0 then return finish_off(st, env, room, list, t) end
   local levels = {}
@@ -273,10 +300,15 @@ function A.tick(st, env, ctx, t)
   for room, w in pairs(st.warn) do
     if t - w.t >= (env.warn_s or 0) then
       st.warn[room] = nil
-      if not env.occupied(room) and may_off(st, env, ctx, room, t) then
+      local ok, no = may_off(st, env, ctx, room, t)
+      if not env.occupied(room) and ok then
         local list = {}
         for l in pairs(w.levels) do list[#list + 1] = l end
         finish_off(st, env, room, list, t)
+      elseif not env.occupied(room) then
+        local list = {}
+        for l in pairs(w.levels) do if (env.level(l) or 0) > 0 then list[#list + 1] = l end end
+        if #list > 0 then stayed_on(env, room, t, "after the warning: " .. no, list) end
       end
     end
   end

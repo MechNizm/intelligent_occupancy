@@ -33,3 +33,4 @@ table.bands select{min-height:34px;padding:4px 8px}
 .chip.bad{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 45%,var(--line))}
 .autonow{margin-top:12px;display:grid;gap:6px}
 tr.now td{background:color-mix(in srgb,var(--accent, #7fb3d5) 10%,transparent)}
+.decision-word{color:var(--warn,#e0a040)}

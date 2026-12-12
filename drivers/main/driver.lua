@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.1"
+DRIVER_VERSION = "0.6.2"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -652,6 +652,27 @@ local function why_text(room, reason, t)
     band, #parts > 0 and table.concat(parts, "; ") or "no light has been turned on there at this time of day yet",
     math.floor(MD.LINK * 100 + 0.5), MD.LIGHT_SAMPLES)
 end
+-- why lights stayed on in an empty room (lib/auto.lua env.why_on), for the log and the lists
+local function why_on_text(room, reason, lights)
+  local names = {}
+  if reason ~= "lights" then
+    for _, l in ipairs(lights or {}) do names[#names + 1] = device_name(l) end
+    return table.concat(names, ", ") .. " left on: " .. reason
+  end
+  for _, x in ipairs(lights or {}) do
+    local why
+    if x.why == "shared" then
+      local busy = {}
+      for _, r in ipairs(L.tracker and L.tracker.rooms_of[x.light] or {}) do
+        if r ~= room and L.tracker.occupied[r] then busy[#busy + 1] = room_name(r) end
+      end
+      why = "it also lights " .. (#busy > 0 and table.concat(busy, ", ") or "another room") .. ", where someone is"
+    elseif x.why == "night" then why = "a person turned it on, in a night mode room (its lights a person turned on aren't turned off)"
+    else why = "it wasn't turned on by this driver (only lights it turned on go off, unless the room's Vacancy applies to all lights is ticked)" end
+    names[#names + 1] = device_name(x.light) .. " left on: " .. why
+  end
+  return table.concat(names, "; ")
+end
 local function auto_env()
   local a = S.settings.auto
   return { send = S.auto_send, level = live_level, off_empty = a.off_empty ~= false,
@@ -663,6 +684,15 @@ local function auto_env()
     night_band = function(t) local id = band_of(t):match(":(.+)$"); return id == "night" or id == "late" end,
     dark = S.dark, motion_age = motion_age, skip_path = S.skip_path, is_switch = is_switch,
     override = function(room) log(3, "Auto: %s taken over by hand: on hold", room_name(room)); fire("Override Detected") end,
+    why_on = function(room, reason, t, lights)
+      local text = why_on_text(room, reason, lights)
+      log(3, "Auto: %s empty, %s", room_name(room), text)
+      if L.shadow then
+        local ids = {}
+        for _, x in ipairs(lights or {}) do ids[#ids + 1] = type(x) == "table" and x.light or x end
+        SH.note(L.shadow, { t = t, kind = "stayed_on", room = room, why = text, lights = ids })
+      end
+    end,
     why = function(room, reason, t)
       local text = why_text(room, reason, t)
       log(3, "Auto: %s entered, no light turned on: %s", room_name(room), text)
@@ -1292,6 +1322,17 @@ local function insights()
     recent[#recent + 1] = { t = ev.t, what = what, device = id, name = device_name(id), level = ev.v or J.null, prev = ev.p or J.null,
       who = ev.w or J.null, together = ev.g == 1 }
   end
+  -- Auto mode's "stayed dark" and "stayed on" decisions, with their reasons, among the events (shown here only:
+  -- they aren't in the event log files, so relearning doesn't see them)
+  local oldest = #L.log.recent > 0 and L.log.recent[1].t or 0
+  local added = false
+  for _, e in ipairs(L.shadow and L.shadow.recent or {}) do
+    if (e.kind == "dark" or e.kind == "stayed_on") and e.t >= oldest then
+      recent[#recent + 1] = { t = e.t, what = e.kind == "dark" and "stayed dark" or "stayed on", name = room_name(e.room), why = e.why or J.null, who = "driver" }
+      added = true
+    end
+  end
+  if added then table.sort(recent, function(a, c) return a.t > c.t end) end
   local bands = J.array({})
   for _, key in ipairs(B.all(edges)) do bands[#bands + 1] = { key = key, label = B.label(key, edges) } end
   return { mode = S.settings.mode, started_at = S.settings.started_at or 0, progress = { home = pr.home, visits = pr.visits, ready = pr.ready },

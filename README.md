@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Stayed on, and both in the event list (0.6.2)
+
+- When a room empties in Auto mode and lights in it are left on, the driver now says why, in the Lua log (Info) and as **stayed on**: Turn Off Empty Rooms is off, automation paused, automatic control off for the room, its Automation On only or None, motion in the last 60 s, or light by light: it also lights a room someone is in, it wasn't turned on by this driver (and Vacancy applies to all lights isn't ticked), or a person turned it on in a night mode room. Also when a warning ends and the lights can't go off.
+- **Stayed on** and **stayed dark** now also show, with their reasons, in the Insights tab's event list (Latest), among the motion and light events, as well as in the Shadow report's latest decisions. They're shown there only, never written to the event log files, so relearning is unchanged.
+
 ## Fans under the Lights button (0.6.1)
 
 - Extract fans are shown and hidden with the lights (their names follow the Lights arrow's choice). Placing a fan now shows the lights again if they were hidden, so it doesn't vanish when it's dropped, and hiding the lights (not the sensors) lets go of a selected fan.

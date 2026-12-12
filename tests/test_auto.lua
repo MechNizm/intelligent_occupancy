@@ -338,6 +338,23 @@ local last = S.L.shadow.recent[#S.L.shadow.recent]
 T.ok(last.why:find("counted as occupied since", 1, true) and last.why:find("no light is linked", 1, true), "why: " .. last.why)
 H.wait(20); H.motion(303)
 T.eq(darks("land"), 2, "once a visit")
+-- the "stayed dark" entry is in the Insights event list too
+local function in_log(what, name) local _, i = mock.api("GET", "/api/insights"); for _, e in ipairs(i.recent) do if e.what == what and e.name == name then return e end end end
+local dl = in_log("stayed dark", "Landing")
+T.ok(dl and dl.why:find("no light is linked", 1, true) and dl.who == "driver", "stayed dark in the event list")
+-- a light a person turned on there, then everyone leaves: it stays on, and says why
+H.light(204, 50)
+S.L.auto.mine[204] = nil   -- (the driver lit it earlier in this test: now it's only the person's)
+S.fp.rooms[4].vacancy_all = false   -- (set above: then every light there goes off)
+T.eq(S.L.tracker.occupied.land, true, "(still in the landing)")
+for _ = 1, 4 do H.wait(600) end; sent()
+T.eq(S.L.tracker.occupied.land, false, "(the landing is empty)")
+local so = in_log("stayed on", "Landing")
+T.ok(so and so.why:find("Landing Light left on: it wasn't turned on by this driver", 1, true), "stayed on, and why: " .. tostring(so and so.why))
+local _, iso = mock.api("GET", "/api/insights")
+local dec
+for _, e in ipairs(iso.shadow.recent) do if e.kind == "stayed_on" then dec = e end end
+T.ok(dec and dec.room == "Landing", "and in the latest decisions")
 mock.api("PUT", "/api/mode", { mode = "Shadow" })
 T.eq(S.L.auto, nil, "Shadow: Auto's state gone")
 T.ok(mock.props_updated["Status"]:find("No lights are switched", 1, true), "Shadow switches nothing")

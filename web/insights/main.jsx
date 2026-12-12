@@ -225,6 +225,7 @@ function Shadow({ d, setD, say }) {
     if (e.kind === "came_back") return <>Back in {e.room} during the warning: lights back on, and it waits longer next time</>;
     if (e.kind === "walked_out") return <>Left {e.room} after turning it dark: the next visit turns its lights on</>;
     if (e.kind === "fan_off") return <>{e.room} empty {Math.round(e.after || 0)} min: extract fan turned off ({L})</>;
+    if (e.kind === "stayed_on") return <>{e.room} empty: {e.why}</>;
     if (e.kind === "dark") return <>Into {e.room}: stayed dark, {e.why}</>;
     if (e.kind === "hold") return <>{e.room}: a light changed by hand, on hold{e.why === "dark" ? " (kept dark until it's empty)" : ""}</>;
     return e.kind;
@@ -264,7 +265,7 @@ function Shadow({ d, setD, say }) {
     <WhatIf sh={sh} g={g} per={per} useLevel={useLevel} />
     <div className="card table-card"><h2>Latest decisions</h2>
       {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
-        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold", walked_out: "left dark", dark: "stayed dark", fan_off: "fan off" }[e.kind] || e.kind}</span></td>
+        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold", walked_out: "left dark", dark: "stayed dark", stayed_on: "stayed on", fan_off: "fan off" }[e.kind] || e.kind}</span></td>
         <td>{said(e)}{e.ctl_off ? <span className="muted"> (control off: not done)</span> : null}</td></tr>)}</tbody></table>
         : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;
@@ -389,6 +390,7 @@ function Log({ d, load, say }) {
         <tbody>{arr(d.recent).map((e, i) => <tr key={i}>
           <td className="num">{new Date(e.t * 1000).toDateString() === new Date().toDateString() ? hm(e.t) : `${day(e.t)} ${hm(e.t)}`}</td><td>{e.name}</td>
           <td>{e.what === "light" ? <span className="num">{e.prev}% → {e.level}%</span> : e.what === "motion" ? <b className="motion-word">Motion</b>
+            : e.what === "stayed dark" || e.what === "stayed on" ? <><b className="decision-word">{e.what === "stayed dark" ? "Stayed dark" : "Stayed on"}</b><br /><small className="muted">{e.why}</small></>
             : e.what === "open" ? "Opened" : e.what === "closed" ? "Closed" : e.what === "scene on" ? "Scene ran" : e.what === "scene off" ? "Scene off" : "Clear"}</td>
           <td className="small-note">{e.who ? (e.who === "person" && e.together ? "A person (with other lights in the room)" : WHO[e.who] || e.who) : ""}</td></tr>)}</tbody>
       </table> : <p className="muted">Nothing logged since the driver started{d.mode === "Record" ? "" : " (it only logs while recording)"}.</p>}

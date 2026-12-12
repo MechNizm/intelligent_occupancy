@@ -159,6 +159,36 @@ T.eq(enter("study"), "its linked lights are already on", "why: already on")
 enter = why_of(rooms)
 T.eq(enter("study"), nil, "turned on: no why")
 
+-- why lights stayed on in an empty room (env.why_on)
+local function on_of(rs, o, prep)
+  local st2, env2, ctx2, E2 = setup(rs, o)
+  local got
+  env2.why_on = function(r, reason, t, lights) got = { reason = reason, lights = lights } end
+  if prep then prep(st2, env2, ctx2, E2) end
+  return function(room, lights, t) got = nil; AU.leave(st2, env2, ctx2, room, { lights = lights }, t or 400); return got end, E2, st2, env2, ctx2
+end
+local leave, E4 = on_of(rooms, nil, function(_, _, _, E2) E2.paused = true; E2.levels[3] = 100 end)
+T.eq(leave("study", { 3 }).reason, "automation is paused", "stayed on: paused")
+leave = on_of(rooms, nil, function(_, _, _, E2) E2.levels[3] = 100; E2.ages.study = 20 end)
+T.ok(leave("study", { 3 }).reason:find("motion there 20 s ago", 1, true), "stayed on: motion just now")
+leave = on_of({ study = { automation = "on_only" } }, nil, function(_, _, _, E2) E2.levels[3] = 100; E2.ages.study = 300 end)
+T.eq(leave("study", { 3 }).reason, "its Automation is set to on_only", "stayed on: the room's Automation")
+leave = on_of(rooms, nil, function(_, _, _, E2) E2.levels[3] = 100; E2.ages.study = 300 end)
+local g = leave("study", { 3 })
+T.eq(g.reason, "lights", "stayed on: by light"); T.eq(g.lights[1].why, "not_mine", "a person's light")
+leave = on_of(rooms, nil, function(s2, _, _, E2) E2.levels[3] = 100; s2.mine[3] = true; E2.ages.study = 300 end)
+T.eq(leave("study", { 3 }), nil, "its own light goes off: nothing to say")
+leave = on_of(rooms, nil, function(_, _, _, E2) E2.ages.study = 300 end)
+T.eq(leave("study", { 3 }), nil, "dark already: nothing to say")
+-- after the warning, automation paused meanwhile: stayed on
+local _, E5, st5, env5, ctx5 = on_of(rooms, { warn_s = 20 }, function(s2, _, _, E2) E2.levels[3] = 100; s2.mine[3] = true; E2.ages.study = 300 end)
+local got5
+env5.why_on = function(r, reason) got5 = reason end
+AU.leave(st5, env5, ctx5, "study", { lights = { 3 } }, 400)
+E5.paused = true
+AU.tick(st5, env5, ctx5, 421)
+T.eq(got5, "after the warning: automation is paused", "stayed on after the warning")
+
 -- sunrise and sunset: London on midsummer's day, about 03:43 and 20:21 UTC; Sydney in December
 local r, s = SUN.times(os.time({ year = 2026, month = 6, day = 21, hour = 12 }), 51.5, -0.13)
 local function hm(x) local d = os.date("!*t", x); return d.hour * 60 + d.min end
