@@ -103,8 +103,8 @@ end
 function SH.lights(model, band, room, skip, over)
   local out = {}
   for _, x in ipairs(MD.links(model, band, room)) do
-    if x.linked and not (skip and skip[x.light]) then
-      local set = over and over(room, x.light, band)
+    local set = over and over(room, x.light, band)
+    if x.linked and not (skip and skip[x.light]) and set ~= 0 then   -- (set to 0%: kept off there then)
       out[#out + 1] = { light = x.light, level = set or x.level or 100, set = set ~= nil }
     end
   end

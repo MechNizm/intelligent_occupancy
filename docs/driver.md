@@ -147,7 +147,7 @@ Counts fade by half every 30 days (Learning Fade), so a new routine takes over i
 | Event log | The latest events and who changed each light |
 | Learning settings | Fade, vacancy limits, times of day; Relearn from history; Forget everything |
 
-**Setting a light's level.** On the Rooms page, each linked light has a picker that reads **Learned: N%**, the level Auto turns it on to at that time of day. Choose **Set: N%** to use your own level there instead (only for that room, light and time of day), and **Learned** to go back. The learned level keeps being learned beside it from the levels people choose by hand.
+**Setting a light's level.** On the Rooms page, each linked light has a picker that reads **Learned: N%**, the level Auto turns it on to at that time of day. Choose **Set: N%** to use your own level there instead (only for that room, light and time of day), **Set: 0% (stays off)** to keep that light off there at that time, and **Learned** to go back. The learned level keeps being learned beside it from the levels people choose by hand.
 
 **Write the learning report to the Lua log** (Composer's Actions tab) prints, one line per room, sensor and light, what the driver has learned so far: each room's visits by time of day, its Auto settings and the lights learned there in each time band (the share of visits each was turned on in, and whether it is linked), each sensor's rooms and how many motions it reported in the last 7 days, and the devices that aren't on the plan. Open the driver's **Lua** tab first, run the action, then copy the lines between the two markers from Lua Output and send them to the driver developer.
 

@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.4"
+DRIVER_VERSION = "0.6.5"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -553,7 +553,7 @@ local function level_set(room, light, band)
   light = tonumber(light) and math.floor(tonumber(light)) or light
   local o = S.settings.levels and S.settings.levels[tostring(room) .. "|" .. tostring(light)]
   local v = type(o) == "table" and tonumber(o[band]) or nil
-  return (v and v >= 1 and v <= 100) and math.floor(v + 0.5) or nil
+  return (v and v >= 0 and v <= 100) and math.floor(v + 0.5) or nil   -- (0: kept off there then, 0.6.5)
 end
 local function shadow_ctx()
   local a = S.settings.auto
@@ -653,6 +653,11 @@ local function why_text(room, reason, t)
   end
   if not any then return "it has no lights on the floorplan that this driver may switch (programmed lights are left alone)" end
   local band = B.label(band_of(t), S.settings.learn.bands)
+  local zero = {}
+  for _, x in ipairs(MD.links(L.model, band_of(t), room)) do
+    if x.linked and level_set(room, x.light, band_of(t)) == 0 then zero[#zero + 1] = device_name(x.light) end
+  end
+  if #zero > 0 then return string.format("its linked light%s set to 0%% for %s (Insights, Rooms): %s", #zero > 1 and "s are" or " is", band, table.concat(zero, ", ")) end
   local parts = {}
   for _, x in ipairs(MD.links(L.model, band_of(t), room)) do
     if x.n > 0 then
@@ -798,6 +803,11 @@ local function sink_for(m, w_of, live)
         SH.leave(L.shadow, stats(), ctx, room, visit, t)
         if L.auto and autoing() then AU.leave(L.auto, auto_env(), ctx, room, visit, t) end
         publish_prediction()
+      end
+      -- (a light set to 0% there then wasn't offered: not a visit that didn't want it, unless someone turned it on)
+      visit.held = nil
+      for _, l in ipairs(visit.lights or {}) do
+        if level_set(room, l, band_of(visit.t0)) == 0 then visit.held = visit.held or {}; visit.held[l] = true end
       end
       MD.leave(m, band_of(visit.t0), room, visit, w_of(t))
     end,
@@ -2042,7 +2052,7 @@ local function api_request(method, path, query, body)
     local lv = b.level
     if lv ~= nil and lv ~= J.null then
       lv = tonumber(lv)
-      if not lv or lv < 1 or lv > 100 then return 400, { error = "A level from 1 to 100%" } end
+      if not lv or lv < 0 or lv > 100 then return 400, { error = "A level from 0 to 100%" } end
       lv = math.floor(lv + 0.5)
     else lv = nil end
     S.settings.levels = type(S.settings.levels) == "table" and S.settings.levels or {}
@@ -2052,7 +2062,7 @@ local function api_request(method, path, query, body)
     o[band] = lv
     S.settings.levels[key] = next(o) and o or nil
     save_settings()
-    log(3, "%s in %s, %s: %s", device_name(tonumber(light) or light), room_name(room), B.label(band, S.settings.learn.bands), lv and (lv .. "% (set by hand)") or "the learned level")
+    log(3, "%s in %s, %s: %s", device_name(tonumber(light) or light), room_name(room), B.label(band, S.settings.learn.bands), lv and (lv == 0 and "kept off (0%, set by hand)" or (lv .. "% (set by hand)")) or "the learned level")
     return 200, insights()
   end
   if method == "PUT" and path == "/api/fans" then

@@ -186,7 +186,7 @@ A home that is already in Auto mode can gain lights and sensors without dropping
 
 **A level set by hand** (0.6.3)
 
-- On the Insights Rooms page, a linked light's level can be set for one room and time of day, in place of the learned level. The learned level is shown beside it and keeps being learned from levels people choose; a visit lit at the set level counts as the light being wanted, but not as a level people chose. Stored in settings (`levels`), so it is kept through restarts and backups.
+- On the Insights Rooms page, a linked light's level can be set for one room and time of day, in place of the learned level. The learned level is shown beside it and keeps being learned from levels people choose; a visit lit at the set level counts as the light being wanted, but not as a level people chose. A level of 0% keeps the light off there at that time (not lit ahead either); those visits aren't counted against it unless someone turns it on. Stored in settings (`levels`), so it is kept through restarts and backups.
 
 **Replacing, moving and removing**
 

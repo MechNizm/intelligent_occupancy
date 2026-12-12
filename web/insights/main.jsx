@@ -313,7 +313,7 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
     try {
       await api("/api/levels", { method: "PUT", body: { room: r.id, light: x.light, band, level: v === "" ? null : Number(v) } });
       await load();
-      say(v === "" ? `${x.name} in ${r.name}: back to its learned level.` : `${x.name} in ${r.name} now turns on at ${v}% at this time of day.`);
+      say(v === "" ? `${x.name} in ${r.name}: back to its learned level.` : v === "0" ? `${x.name} in ${r.name} now stays off at this time of day.` : `${x.name} in ${r.name} now turns on at ${v}% at this time of day.`);
     } catch (e) { say(e.message, true); }
   }
   return <>
@@ -333,7 +333,7 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
               <select className="level-pick" value={x.set != null ? String(x.set) : ""} aria-label={`${x.name}: level in ${r.name}`} onChange={e => setLevel(r, x, e.target.value)}
                 title="The level it turns on to here at this time of day: learned from how people set it, or the level you choose">
                 <option value="">{x.level ? `Learned: ${x.level}%` : "Learned: not yet"}</option>
-                {[...new Set([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ...(x.set != null ? [x.set] : [])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{`Set: ${v}%`}</option>)}
+                {[...new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ...(x.set != null ? [x.set] : [])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{v === 0 ? "Set: 0% (stays off)" : `Set: ${v}%`}</option>)}
               </select></div>)
               : <span className="muted">Nothing yet</span>}</td>
             <td className="num">{t.s ? <span className={t.learned || r.dwell ? "" : "muted"} title={r.dwell ? "Its dwell time, set on the Setup tab" : t.learned ? "Learned from how long people sit still here" : "Not learned yet: the default"}>{r.dwell && r.dwell * 60 > t.s ? `${dur(r.dwell * 60)} (dwell)` : `${dur(t.s)}${t.learned ? "" : " (default)"}`}</span> : "–"}
@@ -344,7 +344,7 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
       </table>
     </div>
     <p className="muted small-note">A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.
-      Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). It applies while the light is linked.</p>
+      Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). It applies while the light is linked. <b>Set: 0%</b> keeps that light off here at this time of day; visits then don't count against it, so its link is kept for when you go back to Learned.</p>
   </>;
 }
 

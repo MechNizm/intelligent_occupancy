@@ -52,13 +52,28 @@ T.eq(link("land", 204, "we:morning") and link("land", 204, "we:morning").set, ni
 -- checked
 T.eq((mock.api("PUT", "/api/levels", { room = "nowhere", light = 204, band = "wd:morning", level = 50 })), 400, "an unknown room")
 T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:never", level = 50 })), 400, "an unknown time of day")
-T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 0 })), 400, "0% isn't a level to turn on to")
+T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = -1 })), 400, "nor under 0%")
 T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 101 })), 400, "nor over 100%")
 
 -- kept through a restart (settings: persist + settings.json)
 OnDriverDestroyed()
 mock.boot()
 T.eq(link("land", 204, "wd:morning").set, 70, "kept after a restart")
+
+-- 0%: kept off there then (0.6.5), without losing its link
+T.eq((mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning", level = 0 })), 200, "0% set")
+T.eq(link("land", 204, "wd:morning").set, 0, "0% shows")
+local before = link("land", 204, "wd:morning").n
+for _ = 1, 6 do T.eq(landing_on(), nil, "kept off at 0%") end
+x = link("land", 204, "wd:morning")
+T.ok(x.linked, "still linked after visits kept dark at 0%")
+T.ok(x.n <= before + 0.01, "those visits aren't counted against it")
+do
+  local _, i = mock.api("GET", "/api/insights")
+  local why
+  for _, e in ipairs(i.recent) do if e.what == "stayed dark" and e.name == "Landing" then why = why or e.why end end
+  T.ok(why and why:find("set to 0%", 1, true), "stayed dark says it's set to 0%: " .. tostring(why))
+end
 
 -- back to learned
 mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "wd:morning" })

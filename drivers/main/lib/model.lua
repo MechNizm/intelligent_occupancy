@@ -89,7 +89,7 @@ function M.leave(m, key, r, visit, w)
   x.visits = x.visits + w
   hadd(x.stay, math.max(0, (visit.last or visit.t0) - visit.t0), w)
   for _, l in ipairs(visit.lights or {}) do
-    if not visit.before[l] then
+    if not visit.before[l] and not (visit.held and visit.held[l] and not visit.on[l]) then
       local k = tostring(l)
       local s = x.lights[k] or { on = 0, no = 0, lvl = {} }
       x.lights[k] = s

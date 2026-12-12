@@ -6,6 +6,11 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Set: 0% keeps a light off (0.6.5)
+
+- The level picker on the Insights Rooms page now has **Set: 0% (stays off)**: Auto mode doesn't turn that light on in that room at that time of day, nor light the way with it. Other lights in the room work as before. If that leaves the room with nothing to turn on, its **stayed dark** entry says the linked lights are set to 0%.
+- Visits while it's kept off don't count against the light (unless someone turns it on by hand, which still counts), so its link and learned level are kept for when you choose Learned again.
+
 ## Hours beside the time of day (0.6.4)
 
 - On the Insights Rooms and Routes pages, the hours of the chosen time of day show beside its picker ("Monday to Friday, 12:00 to 17:00"), from the band start hours in Learning settings.
