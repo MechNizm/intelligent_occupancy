@@ -99,9 +99,16 @@ function bandHours(b) {
   return `${days}, ${hh(b.from)} to ${hh(b.to)}${b.to >= 24 ? " (midnight)" : ""}`;
 }
 function BandPicker({ d, band, setBand }) {
-  const cur = arr(d.bands).find(b => b.key === band);
+  const list = arr(d.bands);
+  const cur = list.find(b => b.key === band);
+  // the previous or next time of day, round from the last to the first (0.6.18)
+  const step = n => { if (!list.length) return; const i = list.findIndex(b => b.key === band); setBand(list[((i < 0 ? 0 : i) + n + list.length) % list.length].key); };
   return <div className="band-row"><label className="f band-pick"><span>Time of day</span>
-    <select value={band || ""} onChange={e => setBand(e.target.value)}>{arr(d.bands).map(b => <option key={b.key} value={b.key}>{b.label}</option>)}</select></label>
+    <div className="band-step">
+      <button type="button" className="btn band-arrow" aria-label="Previous time of day" title="Previous time of day" onClick={() => step(-1)}>&#8249;</button>
+      <select value={band || ""} onChange={e => setBand(e.target.value)}>{list.map(b => <option key={b.key} value={b.key}>{b.label}</option>)}</select>
+      <button type="button" className="btn band-arrow" aria-label="Next time of day" title="Next time of day" onClick={() => step(1)}>&#8250;</button>
+    </div></label>
     {cur && bandHours(cur) && <span className="band-hours num">{bandHours(cur)}</span>}</div>;
 }
 
@@ -303,6 +310,19 @@ function WhatIf({ sh, g, per, useLevel }) {
 }
 
 function Rooms({ d, band, setBand, say, setSheet, load }) {
+  // the header (title and Time of day) stays at the top while the rooms scroll under it, and the table's column
+  // headings stay just below it (0.6.18)
+  const headRef = useRef(null);
+  const [headH, setHeadH] = useState(0);
+  useEffect(() => {
+    const el = headRef.current;
+    if (!el) return;
+    const measure = () => setHeadH(el.offsetHeight);
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro) ro.observe(el); else window.addEventListener("resize", measure);
+    return () => { if (ro) ro.disconnect(); else window.removeEventListener("resize", measure); };
+  }, []);
   function forget(r) {
     setSheet(<><h3>Forget {r.name}?</h3><p className="muted">Everything learned about {r.name} goes: its visits, lights, timers and the moves into and out of it. The event log is kept, so Relearn from history can bring it back.</p>
       <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button>
@@ -339,9 +359,11 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
   const AllBtn = ({ label, onClick }) => <button type="button" className="btn small all-btn" title="Use this choice at every time of day" aria-label={label} onClick={onClick}>All times</button>;
   const choices = (list, cur) => [...new Set([...list, ...(cur != null ? [cur] : [])])].sort((a, b) => a - b);
   return <>
-    <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there and at what level, how long a still room counts as occupied, and its dwell time.</Head>
-    <BandPicker d={d} band={band} setBand={setBand} />
-    <div className="card table-card">
+    <div className="sticky-head" ref={headRef}>
+      <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there and at what level, how long a still room counts as occupied, and its dwell time.</Head>
+      <BandPicker d={d} band={band} setBand={setBand} />
+    </div>
+    <div className="card table-card rooms-card" style={{ "--head-h": `${headH}px` }}>
       <table className="rooms-table">
         <thead><tr><th>Room</th><th className="num">Visits</th><th>Light</th><th title="How often people turned it on in visits here at this time of day">Turned on</th>
           <th title="The level learned from how people set it here at this time of day">Learned</th><th>Level used</th><th>Counts as empty after</th><th>Dwell time</th></tr></thead>

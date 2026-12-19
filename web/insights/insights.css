@@ -60,3 +60,16 @@ tr.now td{background:color-mix(in srgb,var(--accent, #7fb3d5) 10%,transparent)}
 .chip.learned.over{color:var(--muted);border-style:dashed;opacity:.75}
 .rooms-table .forget-btn{margin-top:4px;padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .rooms-table .forget-btn:hover{color:var(--fg)}
+/* Time of day: previous / next arrows beside the list (0.6.18) */
+.band-step{display:flex;align-items:center;gap:6px}
+.band-step select{flex:1;min-width:0}
+.band-arrow{min-width:38px;min-height:38px;padding:0 10px;font-size:20px;line-height:1;font-weight:700}
+.band-row .band-pick{flex:0 1 340px}
+/* Rooms: the title and Time of day stay at the top of the scrolling area; the column headings stay below them */
+.sticky-head{position:sticky;top:-16px;z-index:5;margin:-16px -16px 0;padding:16px 16px 12px;display:grid;gap:12px;
+  background:color-mix(in srgb,var(--bg) 96%,var(--fg) 4%);border-bottom:1px solid var(--line);
+  box-shadow:0 8px 18px -12px rgba(0,0,0,.6)}
+.sticky-head .page-head p{max-width:none}
+.rooms-card{overflow:visible}
+.rooms-table thead th{position:sticky;top:calc(var(--head-h, 0px) - 16px);z-index:4;
+  background:color-mix(in srgb,var(--bg) 90%,var(--fg) 10%)}

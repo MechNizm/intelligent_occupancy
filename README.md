@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Rooms page: arrows and a header that stays put (0.6.18)
+
+- **Time of day** has ‹ and › buttons either side of the list, to step to the previous or next time of day (round from the last to the first). The Routes page has them too.
+- On the Rooms page, the title, its note and **Time of day** stay at the top while the rooms scroll under them, with the table's column headings just below.
+- The note under the title uses the page's full width: one line where it fits, two where it doesn't.
+
 ## Sensors that cover more than one room (0.6.17)
 
 - Motion on a sensor that covers several rooms now counts in every room it covers. Before, it counted in only one of them (the room someone was already in, or the first one ticked), so a room it shared, like a kitchen seen by the hall or living room sensor, wasn't turned on or kept on.
