@@ -2,7 +2,7 @@
 .big{font-size:44px;font-weight:700;line-height:1.1;margin:2px 0 6px}
 .bars{display:grid;gap:6px;margin-top:10px}
 .bar{display:grid;grid-template-columns:120px 1fr 44px;gap:8px;align-items:center;font-size:13px}
-.bar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar span{white-space:nowrap}
 .bar i{display:block;height:8px;border-radius:4px;background:var(--panel2);overflow:hidden}
 .bar i b{display:block;height:100%;background:var(--accent);border-radius:4px}
 .bar em{font-style:normal;text-align:right;color:var(--muted)}
@@ -66,10 +66,15 @@ tr.now td{background:color-mix(in srgb,var(--accent, #7fb3d5) 10%,transparent)}
 .band-arrow{min-width:38px;min-height:38px;padding:0 10px;font-size:20px;line-height:1;font-weight:700}
 .band-row .band-pick{flex:0 1 340px}
 /* Rooms: the title and Time of day stay at the top of the scrolling area; the column headings stay below them */
-.sticky-head{position:sticky;top:-16px;z-index:5;margin:-16px -16px 0;padding:16px 16px 12px;display:grid;gap:12px;
-  background:color-mix(in srgb,var(--bg) 96%,var(--fg) 4%);border-bottom:1px solid var(--line);
-  box-shadow:0 8px 18px -12px rgba(0,0,0,.6)}
+.sticky-head{position:sticky;top:-16px;z-index:5;padding:12px 18px 14px;display:grid;gap:12px;border-radius:22px;
+  background:var(--glass, var(--panel));border:1px solid var(--edge, var(--line));
+  -webkit-backdrop-filter:blur(var(--blur, 22px)) saturate(140%);backdrop-filter:blur(var(--blur, 22px)) saturate(140%);
+  box-shadow:0 10px 40px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.06)}
 .sticky-head .page-head p{max-width:none}
 .rooms-card{overflow:visible}
-.rooms-table thead th{position:sticky;top:calc(var(--head-h, 0px) - 16px);z-index:4;
-  background:color-mix(in srgb,var(--bg) 90%,var(--fg) 10%)}
+/* the table's own headings keep the column widths but take no room: they're drawn in the header above */
+.rooms-table thead th{padding-top:0;padding-bottom:0;height:0;line-height:0;font-size:12px;color:transparent;border-bottom:0;overflow:hidden}
+.col-heads{position:relative;height:16px;margin-top:2px}
+.col-heads span{position:absolute;top:0;padding:0 6px;box-sizing:border-box;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+/* without the blur (touchscreens and the app), solid enough that the rows scrolling under it don't show through */
+html[data-noblur] .sticky-head{background:color-mix(in srgb,var(--bg) 94%,var(--fg) 6%)}

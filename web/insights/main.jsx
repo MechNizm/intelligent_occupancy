@@ -309,20 +309,26 @@ function WhatIf({ sh, g, per, useLevel }) {
   </div>;
 }
 
+const ROOM_COLS = [["Room"], ["Visits"], ["Light"], ["Turned on", "How often people turned it on in visits here at this time of day"],
+  ["Learned", "The level learned from how people set it here at this time of day"], ["Level used"], ["Counts as empty after"], ["Dwell time"]];
 function Rooms({ d, band, setBand, say, setSheet, load }) {
-  // the header (title and Time of day) stays at the top while the rooms scroll under it, and the table's column
-  // headings stay just below it (0.6.18)
-  const headRef = useRef(null);
-  const [headH, setHeadH] = useState(0);
+  // the header (title, Time of day and the column headings) stays at the top while the rooms scroll under it
+  // (0.6.18). The headings are drawn in it, over the table's own columns: measured from the table's (hidden) headings
+  const tableRef = useRef(null), colsRef = useRef(null);
+  const [cols, setCols] = useState([]);
   useEffect(() => {
-    const el = headRef.current;
-    if (!el) return;
-    const measure = () => setHeadH(el.offsetHeight);
+    const table = tableRef.current, box = colsRef.current;
+    if (!table || !box) return;
+    const measure = () => {
+      const b = box.getBoundingClientRect();
+      const next = [...table.querySelectorAll("thead th")].map(th => { const r = th.getBoundingClientRect(); return { left: Math.round(r.left - b.left), width: Math.round(r.width) }; });
+      setCols(c => JSON.stringify(c) === JSON.stringify(next) ? c : next);
+    };
     measure();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    if (ro) ro.observe(el); else window.addEventListener("resize", measure);
+    if (ro) { ro.observe(table); ro.observe(box); } else window.addEventListener("resize", measure);
     return () => { if (ro) ro.disconnect(); else window.removeEventListener("resize", measure); };
-  }, []);
+  });
   function forget(r) {
     setSheet(<><h3>Forget {r.name}?</h3><p className="muted">Everything learned about {r.name} goes: its visits, lights, timers and the moves into and out of it. The event log is kept, so Relearn from history can bring it back.</p>
       <div className="row"><button className="btn" type="button" onClick={() => setSheet(null)}>Cancel</button>
@@ -359,14 +365,14 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
   const AllBtn = ({ label, onClick }) => <button type="button" className="btn small all-btn" title="Use this choice at every time of day" aria-label={label} onClick={onClick}>All times</button>;
   const choices = (list, cur) => [...new Set([...list, ...(cur != null ? [cur] : [])])].sort((a, b) => a - b);
   return <>
-    <div className="sticky-head" ref={headRef}>
+    <div className="sticky-head">
       <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there and at what level, how long a still room counts as occupied, and its dwell time.</Head>
       <BandPicker d={d} band={band} setBand={setBand} />
+      <div className="col-heads" ref={colsRef} aria-hidden="true">{ROOM_COLS.map((c, i) => cols[i] ? <span key={c[0]} title={c[1]} style={{ left: cols[i].left, width: cols[i].width }}>{c[0]}</span> : null)}</div>
     </div>
-    <div className="card table-card rooms-card" style={{ "--head-h": `${headH}px` }}>
-      <table className="rooms-table">
-        <thead><tr><th>Room</th><th className="num">Visits</th><th>Light</th><th title="How often people turned it on in visits here at this time of day">Turned on</th>
-          <th title="The level learned from how people set it here at this time of day">Learned</th><th>Level used</th><th>Counts as empty after</th><th>Dwell time</th></tr></thead>
+    <div className="card table-card rooms-card">
+      <table className="rooms-table" ref={tableRef}>
+        <thead><tr>{ROOM_COLS.map(c => <th key={c[0]} title={c[1]}>{c[0]}</th>)}</tr></thead>
         {arr(d.rooms).map(r => {
           const t = (r.timers || {})[band] || {};
           // the same order at every time of day: by name, then id

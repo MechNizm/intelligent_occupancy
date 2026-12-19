@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Rooms page: a glass header (0.6.19)
+
+- The Rooms page's header (title, Time of day and the column headings) is now frosted glass like the other panels, instead of a solid dark band. The column headings are drawn in it, lined up over the table's columns, so the whole header is one panel. On touchscreens and in the app, where the pages draw no blur, it stays solid so the rooms scrolling under it don't show through.
+
 ## Rooms page: arrows and a header that stays put (0.6.18)
 
 - **Time of day** has ‹ and › buttons either side of the list, to step to the previous or next time of day (round from the last to the first). The Routes page has them too.
