@@ -108,6 +108,8 @@ Each room's name (with its control state) and its TV and speaker have a usual pl
 
 Rooms drawn so their edges touch are one open-plan space; a gap between rooms is a wall. A motion sensor sees only within its own space: its room and the rooms open plan to it, not through a wall or a door. So the rooms it covers (worked out from its range) stop at the walls, and on the plan its range is drawn only inside that space. A light's glow is drawn the same way (plus any rooms it's marked as lighting). If a sensor really sees further, through a doorway that's always open, tick the rooms by hand on its panel.
 
+A sensor that covers more than one room counts its motion in every one of them: each of those rooms becomes occupied, and stays occupied while the sensor shows motion, so each room's lights come on and stay on. For learning moves it picks one room (the room someone is already in, or one next to it), since it can't tell which room they're in. A room that counted as occupied only through such a sensor, with nobody switching a light there and no motion from a sensor of its own, isn't learned from. To keep a room's lights off when only the next room is in use, untick that room on the sensor's panel.
+
 When you first open the Setup tab after updating to 0.3.20, sensors whose rooms change under this rule show as unsaved changes; check them and Save.
 
 ## Rooms without a sensor

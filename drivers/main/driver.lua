@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.16"
+DRIVER_VERSION = "0.6.17"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -682,7 +682,7 @@ end
 local function motion_age(room, t)
   local tr = L.tracker
   if not tr then return nil end
-  for sid in pairs(tr.active) do if tr.chosen[sid] == room then return 0 end end
+  if TR.sees(tr, room) then return 0 end
   local last = math.max(tr.last[room] or 0, tr.cleared[room] or 0)
   return last > 0 and t - last or nil
 end
@@ -854,6 +854,9 @@ local function sink_for(m, w_of, live)
       for _, l in ipairs(visit.lights or {}) do
         if level_set(room, l, band_of(visit.t0)) == 0 then visit.held = visit.held or {}; visit.held[l] = true end
       end
+      -- (0.6.17) occupied only through a sensor that also covers another room, with nobody switching a light there:
+      -- maybe nobody was in here, so nothing is learned from it
+      if visit.shared and not next(visit.on or {}) then return end
       MD.leave(m, band_of(visit.t0), room, visit, w_of(t))
     end,
     off = function(room, light, gap, t)

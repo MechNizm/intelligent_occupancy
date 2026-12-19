@@ -6,6 +6,12 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Sensors that cover more than one room (0.6.17)
+
+- Motion on a sensor that covers several rooms now counts in every room it covers. Before, it counted in only one of them (the room someone was already in, or the first one ticked), so a room it shared, like a kitchen seen by the hall or living room sensor, wasn't turned on or kept on.
+- Moves are still learned from the one room it chooses. A room that counted as occupied only through a shared sensor, with nobody switching a light there and no motion of its own, isn't learned from.
+- To keep a room's lights off when only the next room is in use, untick it on the sensor's panel.
+
 ## Rooms page tidied (0.6.16)
 
 - The Insights Rooms page has one row per light, with its own columns: **Light**, **Turned on** (how often people turned it on there), **Learned** (the learned level, as a tag) and **Level used** (the picker). The room's name, visits, **Counts as empty after** and **Dwell time** span its lights, so every column lines up.

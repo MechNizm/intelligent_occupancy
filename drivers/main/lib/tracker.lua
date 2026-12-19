@@ -37,7 +37,7 @@ T.BUSY_MAX = 600       -- s: a sensor still showing motion counts as someone jus
 function T.new(fp, sink, timer, levels, hold, dwell)
   local tr = { sink = sink or {}, timer = timer or function() return 300 end, holdf = hold or function() return nil end, hold_set = {}, seen = {}, cleared = {},
     covers = {}, rooms_of = {}, programmed = {}, adj = {}, names = {}, kind = {},
-    occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, levels = {}, cur = nil, prev = nil, started = {},
+    occupied = {}, last = {}, visit = {}, active = {}, chosen = {}, also = {}, levels = {}, cur = nil, prev = nil, started = {},
     auto_lit = {}, auto_at = {} }   -- auto_lit: lights this driver turned on (Auto mode) that nobody has touched since: { [light] = level }
   -- rooms joined by openings or open plan (lib/floorplan.lua)
   tr.adj = require("lib.floorplan").graph(fp)
@@ -147,6 +147,16 @@ local function busy(tr, room, t)
   return false
 end
 
+--- is a sensor showing motion in room now: the room it chose, or (0.6.17) another room it covers. For keeping a
+--- room occupied, not for moves (a sensor seeing two rooms can't tell which one they're in)
+function T.sees(tr, room)
+  for s in pairs(tr.active) do
+    if tr.chosen[s] == room then return true end
+    for _, r in ipairs(tr.also[s] or {}) do if r == room then return true end end
+  end
+  return false
+end
+
 -- was there motion in room just now (within MOVE_WINDOW, or a sensor there started showing it that recently)?
 local function just_here(tr, room, t)
   local last = math.max(tr.last[room] or 0, tr.cleared[room] or 0)
@@ -197,6 +207,20 @@ local function here(tr, room, t)
   if tr.occupied[room] and tr.last[room] and t - tr.last[room] > 5 then call(tr, "still", room, t - tr.last[room], t) end
   enter(tr, room, t)
   tr.last[room] = t
+  if tr.visit[room] then tr.visit[room].last = t; tr.visit[room].shared = nil end
+end
+
+-- (0.6.17) a sensor that covers more than one room: motion counts in its other rooms too, so their lights come on
+-- and stay on. Only the room it chose is used for moves; a visit begun this way is marked shared (nobody may be in
+-- there) and isn't learned from unless someone switches a light there or motion is seen there by itself
+local function also_here(tr, room, t)
+  local q = tr.quiet and tr.quiet[room]
+  if q then if t < q then return end; tr.quiet[room] = nil end
+  if not tr.occupied[room] then
+    enter(tr, room, t)
+    if tr.visit[room] then tr.visit[room].shared = true end
+  end
+  tr.last[room] = t
   if tr.visit[room] then tr.visit[room].last = t end
 end
 
@@ -211,6 +235,9 @@ function T.motion(tr, t, sensor, on)
     for _, r in ipairs(covers) do if r == tr.cur then room = r end end
     if room ~= tr.cur and tr.cur then for _, r in ipairs(covers) do if tr.adj[tr.cur] and tr.adj[tr.cur][r] then room = r; break end end end
     tr.chosen[sensor] = room
+    local also = {}
+    for _, r in ipairs(covers) do if r ~= room then also[#also + 1] = r end end
+    tr.also[sensor] = #also > 0 and also or nil
     -- did another sensor covering this room see motion just now?
     local agree, others = false, false
     for s, cs in pairs(tr.covers) do
@@ -221,6 +248,7 @@ function T.motion(tr, t, sensor, on)
     end
     tr.started[sensor] = t
     here(tr, room, t)
+    for _, r in ipairs(also) do also_here(tr, r, t) end
     call(tr, "sensor", sensor, room, others and agree or nil, t)
   else
     if not tr.active[sensor] then return end
@@ -235,10 +263,15 @@ function T.motion(tr, t, sensor, on)
     tr.seen[sensor] = seen
     local room = tr.chosen[sensor]
     if room then tr.cleared[room] = t end
-    if room and tr.occupied[room] then
-      tr.last[room] = math.max(tr.last[room] or seen, seen)
-      if tr.visit[room] then tr.visit[room].last = math.max(tr.visit[room].last or seen, seen) end
+    local rs = { room }
+    for _, r in ipairs(tr.also[sensor] or {}) do rs[#rs + 1] = r end
+    for _, r in ipairs(rs) do
+      if tr.occupied[r] then
+        tr.last[r] = math.max(tr.last[r] or seen, seen)
+        if tr.visit[r] then tr.visit[r].last = math.max(tr.visit[r].last or seen, seen) end
+      end
     end
+    tr.also[sensor] = nil
   end
 end
 
@@ -291,7 +324,7 @@ function T.light(tr, t, light, level, prev, who)
     local v = tr.visit[room]
     if level > 0 then
       -- turned on (or changed) during a visit: what they wanted in this room
-      if v and tr.last[room] and t - tr.last[room] <= T.LIGHT_WINDOW then v.on[light] = level end
+      if v and tr.last[room] and t - tr.last[room] <= T.LIGHT_WINDOW then v.on[light] = level; v.shared = nil end
     elseif prev > 0 then
       -- (turned off on the way out still counts as turned on for this visit)
       if tr.last[room] then call(tr, "off", room, light, t - tr.last[room], t) end
@@ -355,7 +388,7 @@ function T.tick(tr, t)
     local limit = tr.via[room] and T.VIA_MAX or math.max(tr.timer(room, t), (tr.dwellf and tr.dwellf(room, t)) or tr.dwell[room] or 0)
     local v = tr.visit[room]
     if tr.until_exit[room] and v and not v.exited then limit = math.max(limit, tr.until_exit[room]) end
-    if occ and not busy(tr, room) and tr.last[room] and t - tr.last[room] > limit then leave(tr, room, t) end
+    if occ and not T.sees(tr, room) and tr.last[room] and t - tr.last[room] > limit then leave(tr, room, t) end
   end
 end
 
