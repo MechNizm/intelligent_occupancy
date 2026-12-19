@@ -6,6 +6,13 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Rooms page tidied (0.6.16)
+
+- The Insights Rooms page has one row per light, with its own columns: **Light**, **Turned on** (how often people turned it on there), **Learned** (the learned level, as a tag) and **Level used** (the picker). The room's name, visits, **Counts as empty after** and **Dwell time** span its lights, so every column lines up.
+- The **Learned** tag stays when you choose your own level (shown dimmed), so you can see which lights have a learned level to go back to.
+- Lights are in the same order (by name) at every time of day.
+- **Forget…** for a room is now a small link under its name.
+
 ## Every light listed on the Rooms page (0.6.15)
 
 - The Insights Rooms page now lists every light and scene placed in a room on the plan, not only the ones people have turned on there. A light with nothing learned yet reads **not yet**, and its level can be set by hand straight away (which links it there, as in 0.6.13). A room with no lights on the plan says so.

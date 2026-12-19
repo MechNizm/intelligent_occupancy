@@ -342,43 +342,52 @@ function Rooms({ d, band, setBand, say, setSheet, load }) {
     <Head title="Rooms">For one time of day: how often each room is used, which lights people turn on there and at what level, how long a still room counts as occupied, and its dwell time.</Head>
     <BandPicker d={d} band={band} setBand={setBand} />
     <div className="card table-card">
-      <table>
-        <thead><tr><th>Room</th><th>Visits</th><th>Lights people turn on</th><th>Counts as empty after</th><th>Dwell time</th><th /></tr></thead>
-        <tbody>{arr(d.rooms).map(r => {
+      <table className="rooms-table">
+        <thead><tr><th>Room</th><th className="num">Visits</th><th>Light</th><th title="How often people turned it on in visits here at this time of day">Turned on</th>
+          <th title="The level learned from how people set it here at this time of day">Learned</th><th>Level used</th><th>Counts as empty after</th><th>Dwell time</th></tr></thead>
+        {arr(d.rooms).map(r => {
           const t = (r.timers || {})[band] || {};
-          const links = arr(r.links).filter(x => x.band === band);
-          return <tr key={r.id}>
-            <td><b>{r.name}</b>{r.occupied && <span className="chip ok">occupied</span>}</td>
-            <td className="num">{n1(t.visits || 0)}</td>
-            <td>{links.length ? links.map(x => <div key={x.light} className={"link" + (x.linked ? " on" : "")}>
-              <span>{x.name}</span> {x.n > 0 ? <span className="num muted">{pct(x.p)} of {n1(x.n)}</span> : <span className="muted" title="Not turned on by people in this room at this time of day yet">not yet</span>}{x.linked && <span className="chip ok" title={x.learned === false ? "Linked because its level is set: Auto turns it on here at this time of day" : "Linked: people turn it on in most visits here at this time of day"}>{x.learned === false ? "linked (set)" : "linked"}</span>}
-              <select className="level-pick" value={x.set != null ? String(x.set) : ""} aria-label={`${x.name}: level in ${r.name}`} onChange={e => setLevel(r, x, e.target.value)}
-                title="The level it turns on to here at this time of day: learned from how people set it, or the level you choose">
-                <option value="">{x.level ? `Learned: ${x.level}%` : "Learned: not yet"}</option>
-                {[...new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ...(x.set != null ? [x.set] : [])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{v === 0 ? "Set: 0% (stays off)" : `Set: ${v}%`}</option>)}
-              </select>
-              <AllBtn label={`${x.name} in ${r.name}: this level at every time of day`} onClick={() => toAll(`${x.name} in ${r.name}`, x.set == null ? "learned level" : x.set === 0 ? "Set: 0% (stays off)" : `Set: ${x.set}%`, () => setLevel(r, x, x.set == null ? "" : String(x.set), true))} /></div>)
-              : <span className="muted">No lights in this room on the plan</span>}</td>
-            <td>{t.s ? <select className="level-pick time-pick" value={t.set != null ? String(t.set) : ""} aria-label={`${r.name}: counts as empty after`} onChange={e => setTime(r, "empty", e.target.value)}
+          // the same order at every time of day: by name, then id
+          const links = arr(r.links).filter(x => x.band === band)
+            .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true, sensitivity: "base" }) || String(a.light).localeCompare(String(b.light)));
+          const span = Math.max(1, links.length);
+          const roomCells = <>
+            <td rowSpan={span} className="room-cell"><b>{r.name}</b>{r.occupied && <div><span className="chip ok" style={{ marginLeft: 0 }}>occupied</span></div>}
+              <div><button type="button" className="forget-btn" onClick={() => forget(r)} aria-label={`Forget ${r.name}`}>Forget…</button></div></td>
+            <td rowSpan={span} className="num">{n1(t.visits || 0)}</td></>;
+          const timeCells = <>
+            <td rowSpan={span}><div className="pick-row">{t.s ? <select className="level-pick time-pick" value={t.set != null ? String(t.set) : ""} aria-label={`${r.name}: counts as empty after`} onChange={e => setTime(r, "empty", e.target.value)}
                 title="How long the room may be still before it counts as empty at this time of day: learned from how long people sit still here, or the time you choose">
                 <option value="">{t.learned ? `Learned: ${dur(t.s)}` : `Default: ${dur(t.s)}`}</option>
                 {choices([1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], t.set).map(v => <option key={v} value={String(v)}>{`Set: ${dur(v * 60)}`}</option>)}
               </select> : "–"}
-              {t.s ? <AllBtn label={`${r.name}: this empty-after time at every time of day`} onClick={() => toAll(`${r.name}, counts as empty after`, t.set == null ? "learned" : `Set: ${dur(t.set * 60)}`, () => setTime(r, "empty", t.set == null ? "" : String(t.set), true))} /> : null}
-              {t.dwell * 60 > (t.set != null ? t.set * 60 : t.s || 0) && <div className="small-note muted" style={{ fontFamily: "inherit" }}>stays {dur(t.dwell * 60)}: its dwell time is longer</div>}
-              {r.until_exit != null && <div className="small-note muted" style={{ fontFamily: "inherit" }}>once they've left (up to {dur(r.until_exit * 60)}){r.waiting && <span className="chip ok">waiting for them to leave</span>}</div>}</td>
-            <td><select className="level-pick time-pick" value={t.dwell_set != null ? String(t.dwell_set) : ""} aria-label={`${r.name}: dwell time`} onChange={e => setTime(r, "dwell", e.target.value)}
+              {t.s ? <AllBtn label={`${r.name}: this empty-after time at every time of day`} onClick={() => toAll(`${r.name}, counts as empty after`, t.set == null ? "learned" : `Set: ${dur(t.set * 60)}`, () => setTime(r, "empty", t.set == null ? "" : String(t.set), true))} /> : null}</div>
+              {t.dwell * 60 > (t.set != null ? t.set * 60 : t.s || 0) && <div className="cell-note">stays {dur(t.dwell * 60)}: its dwell time is longer</div>}
+              {r.until_exit != null && <div className="cell-note">once they've left (up to {dur(r.until_exit * 60)}){r.waiting && <span className="chip ok">waiting for them to leave</span>}</div>}</td>
+            <td rowSpan={span}><div className="pick-row"><select className="level-pick time-pick" value={t.dwell_set != null ? String(t.dwell_set) : ""} aria-label={`${r.name}: dwell time`} onChange={e => setTime(r, "dwell", e.target.value)}
                 title="The shortest time the room stays occupied after its last motion, for people who sit still here: from the room's Setup panel, or the time you choose for this time of day">
                 <option value="">{r.dwell ? `Setup: ${dur(r.dwell * 60)}` : "Setup: none"}</option>
                 {choices([0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], t.dwell_set).map(v => <option key={v} value={String(v)}>{v === 0 ? "Set: none" : `Set: ${dur(v * 60)}`}</option>)}
               </select>
-              <AllBtn label={`${r.name}: this dwell time at every time of day`} onClick={() => toAll(`${r.name}, dwell time`, t.dwell_set == null ? "from its Setup panel" : t.dwell_set === 0 ? "Set: none" : `Set: ${dur(t.dwell_set * 60)}`, () => setTime(r, "dwell", t.dwell_set == null ? "" : String(t.dwell_set), true))} /></td>
-            <td><button type="button" className="btn small" onClick={() => forget(r)}>Forget…</button></td>
-          </tr>;
-        })}</tbody>
+              <AllBtn label={`${r.name}: this dwell time at every time of day`} onClick={() => toAll(`${r.name}, dwell time`, t.dwell_set == null ? "from its Setup panel" : t.dwell_set === 0 ? "Set: none" : `Set: ${dur(t.dwell_set * 60)}`, () => setTime(r, "dwell", t.dwell_set == null ? "" : String(t.dwell_set), true))} /></div></td></>;
+          const lightCells = (x, inner) => <>
+            <td className={"light-name" + (inner ? " inner" : "")}><span className={x.linked ? "strong" : ""}>{x.name}</span>{x.linked && <span className="chip ok" title={x.learned === false ? "Linked because its level is set: Auto turns it on here at this time of day" : "Linked: people turn it on in most visits here at this time of day"}>{x.learned === false ? "linked (set)" : "linked"}</span>}</td>
+            <td className={"num" + (inner ? " inner" : "")}>{x.n > 0 ? <>{pct(x.p)} <span className="muted">of {n1(x.n)}</span></> : <span className="muted" title="Not turned on by people in this room at this time of day yet">not yet</span>}</td>
+            <td className={inner ? "inner" : ""}>{x.level ? <span className={"chip learned" + (x.set != null ? " over" : "")} style={{ marginLeft: 0 }} title={x.set != null ? `Learned ${x.level}%, but the level set by hand is used` : `Learned from how people set it: ${x.level}%`}>{x.level}%</span> : <span className="muted">–</span>}</td>
+            <td className={inner ? "inner" : ""}><div className="pick-row"><select className={"level-pick" + (x.set != null ? " is-set" : "")} value={x.set != null ? String(x.set) : ""} aria-label={`${x.name}: level in ${r.name}`} onChange={e => setLevel(r, x, e.target.value)}
+                title="The level it turns on to here at this time of day: learned from how people set it, or the level you choose">
+                <option value="">{x.level ? `Learned: ${x.level}%` : "Learned: not yet"}</option>
+                {[...new Set([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, ...(x.set != null ? [x.set] : [])])].sort((a, b) => a - b).map(v => <option key={v} value={String(v)}>{v === 0 ? "Set: 0% (stays off)" : `Set: ${v}%`}</option>)}
+              </select>
+              <AllBtn label={`${x.name} in ${r.name}: this level at every time of day`} onClick={() => toAll(`${x.name} in ${r.name}`, x.set == null ? "learned level" : x.set === 0 ? "Set: 0% (stays off)" : `Set: ${x.set}%`, () => setLevel(r, x, x.set == null ? "" : String(x.set), true))} /></div></td></>;
+          return <tbody key={r.id} className="room-group">
+            {links.length ? links.map((x, i) => <tr key={x.light}>{i === 0 && roomCells}{lightCells(x, i < links.length - 1)}{i === 0 && timeCells}</tr>)
+              : <tr>{roomCells}<td colSpan={4} className="muted">No lights in this room on the plan</td>{timeCells}</tr>}
+          </tbody>;
+        })}
       </table>
     </div>
-    <p className="muted small-note">Every light and scene placed in a room on the plan is listed, so you can set its level before anything is learned. A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.
+    <p className="muted small-note">Every light and scene placed in a room on the plan is listed, so you can set its level before anything is learned. <b>Turned on</b>: how often people turned the light on in visits there at that time of day. <b>Learned</b>: the level learned from how people set it, kept even while you use your own (then shown dimmed). A light is <b>linked</b> to a room once people turned it on in at least 70% of 8 or more visits at that time of day. Counts fade by half every {d.settings.fade_days} days, so they can show fractions.
       Each light's level is learned from how people set it; choose <b>Set</b> to have Auto mode use your level instead at this time of day (lighting the way uses the lower of it and the path level). Choosing a <b>Set</b> level also links the light (<b>linked (set)</b>), so Auto turns it on here at this time of day even before it has learned to. <b>Set: 0%</b> keeps that light off here at this time of day; visits then don't count against it, so its link is kept for when you go back to Learned.<br />
       <b>Counts as empty after</b>: how long the room may be still (no motion) before it counts as empty, learned from how long people sit still there. <b>Dwell time</b>: the shortest time the room stays occupied after its last motion, whatever was learned; it comes from the room's Setup panel. The longer of the two applies. Choose <b>Set</b> on either to use your own time instead at this time of day, and the first choice to go back. <b>All times</b> beside any picker uses its choice at every time of day.</p>
   </>;
