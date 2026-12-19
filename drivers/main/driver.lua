@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.14"
+DRIVER_VERSION = "0.6.15"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -1353,8 +1353,20 @@ local function insights()
       -- (0.6.13) lights with a level set there and nothing learned there yet: linked by the level set
       for _, x in ipairs(levels_set_in(r.id, key)) do
         if not shown[x.light] and not (L.tracker and L.tracker.programmed[x.light]) then
+          shown[x.light] = true
           links[#links + 1] = { band = key, light = x.light, name = device_name(x.light), p = 0, n = 0, level = J.null, linked = x.level > 0, learned = false, set = x.level }
         end
+      end
+      -- (0.6.15) every other light and scene placed in the room, nothing learned or set yet, so a level can be set by hand
+      local rest = {}
+      for id, rs in pairs(L.tracker and L.tracker.rooms_of or {}) do
+        if not shown[id] and not L.tracker.programmed[id] then
+          for _, x in ipairs(rs) do if x == r.id then rest[#rest + 1] = id; break end end
+        end
+      end
+      table.sort(rest, function(a, b) return tostring(device_name(a)):lower() < tostring(device_name(b)):lower() end)
+      for _, id in ipairs(rest) do
+        links[#links + 1] = { band = key, light = id, name = device_name(id), p = 0, n = 0, level = J.null, linked = false, learned = false, set = J.null }
       end
       local b = m.bands[key]
       local rv = b and b.rooms[r.id]

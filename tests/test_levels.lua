@@ -111,7 +111,10 @@ local function weekend_on()
   H.wait(1500); mock.set_var(204, 1001, "0"); H.next_day()
   return lv
 end
-T.eq(link("land", 204, "we:morning"), nil, "nothing learned for weekend mornings")
+x = link("land", 204, "we:morning")
+T.ok(x, "listed even with nothing learned (0.6.15), so a level can be set")
+T.eq(x.n, 0, "nothing learned for weekend mornings"); T.eq(x.linked, false, "not linked"); T.eq(x.set, nil, "nothing set")
+T.eq(link("hall", 204, "we:morning"), nil, "only in the rooms it's placed in")
 T.eq(weekend_on(), nil, "so it stays dark")
 mock.api("PUT", "/api/levels", { room = "land", light = 204, band = "we:morning", level = 45 })
 x = link("land", 204, "we:morning")

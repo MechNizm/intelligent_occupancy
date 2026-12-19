@@ -6,6 +6,10 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Every light listed on the Rooms page (0.6.15)
+
+- The Insights Rooms page now lists every light and scene placed in a room on the plan, not only the ones people have turned on there. A light with nothing learned yet reads **not yet**, and its level can be set by hand straight away (which links it there, as in 0.6.13). A room with no lights on the plan says so.
+
 ## Dropdown lists easier to read (0.6.14)
 
 - The open list of a dropdown (such as **Time of day**) was drawn light grey with light text in Composer's tab browser, which ignores the page's dark theme there. Its options now have solid colours of their own on every page: dark with light text in the dark theme, white with dark text in the light theme.
