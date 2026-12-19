@@ -46,4 +46,15 @@ T.eq(tr.visit.liv.shared, true, "shared")
 TR.light(tr, 5, 203, 100, 0, "person")
 T.eq(tr.visit.liv.shared, nil, "a light switched on there: a real visit")
 
+-- (0.6.20) a room left dark by hand: for a minute, motion it only shares with the room next door (them walking out)
+-- doesn't bring it back; after that it does, and motion counted in it does straight away
+tr = tracker()
+TR.motion(tr, 0, 302, true); TR.motion(tr, 2, 302, false)
+TR.vacate(tr, "liv", 10, 20)
+T.eq(tr.occupied.liv, false, "left dark")
+TR.motion(tr, 30, 302, true); TR.motion(tr, 32, 302, false)
+T.eq(tr.chosen[302], "kit", "302 chose the kitchen"); T.eq(tr.occupied.liv, false, "the living room isn't brought back in the minute")
+TR.motion(tr, 80, 302, true); TR.motion(tr, 82, 302, false)
+T.eq(tr.occupied.liv, true, "after it, shared motion counts there again")
+
 return T.n

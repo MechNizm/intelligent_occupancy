@@ -6,6 +6,14 @@ A Control4 DriverWorks driver that learns how a household moves through the home
 
 It started from the battery-c4 template (`lib/c4io.lua`, `lib/json.lua`, `lib/pagelink.lua`, `lib/http.lua` and `web/shared/`), with the command prefix changed to `IO_`. `CLAUDE.md` holds the Control4 driver notes from that project.
 
+## Turned dark by hand: the lights come back at the next motion (0.6.20)
+
+- Turning every light in an occupied room off by hand used to keep that room dark until it emptied, so someone coming back before then got no lights. Now the room counts as empty straight away (no hold), and the next motion there after the **Manual Off Delay** (10 s) turns its lights on again.
+- Each room's Setup panel has a new **Turned dark by hand** setting: **Lights back on at the next motion**, or **Stay dark until empty** (as before). Bedrooms stay dark unless set, so turning the lights off to sleep and then moving in bed doesn't turn them back on.
+- Turning off only some of a room's lights still holds it until it's empty. A Manual Off Delay of 0 keeps the old behaviour everywhere.
+- For a minute after a room is turned dark, motion seen only by a sensor it shares with the room next door (someone walking out) doesn't bring it back.
+- The Shadow report's latest decisions show it as **turned dark**.
+
 ## Rooms page: a glass header (0.6.19)
 
 - The Rooms page's header (title, Time of day and the column headings) is now frosted glass like the other panels, instead of a solid dark band. The column headings are drawn in it, lined up over the table's columns, so the whole header is one panel. On touchscreens and in the app, where the pages draw no blur, it stays solid so the rooms scrolling under it don't show through.

@@ -240,6 +240,7 @@ function Shadow({ d, setD, say }) {
     if (e.kind === "warn") return <>{e.room} empty: dimmed {L} before turning off</>;
     if (e.kind === "came_back") return <>Back in {e.room} during the warning: lights back on, and it waits longer next time</>;
     if (e.kind === "walked_out") return <>Left {e.room} after turning it dark: the next visit turns its lights on</>;
+    if (e.kind === "dark_end") return <>{e.room} turned dark by hand: it counts as empty now, and the next motion there turns its lights on</>;
     if (e.kind === "fan_off") return <>{e.room} empty {Math.round(e.after || 0)} min: extract fan turned off ({L})</>;
     if (e.kind === "stayed_on") return <>{e.room} empty: {e.why}</>;
     if (e.kind === "dark") return <>Into {e.room}: stayed dark, {e.why}</>;
@@ -281,7 +282,7 @@ function Shadow({ d, setD, say }) {
     <WhatIf sh={sh} g={g} per={per} useLevel={useLevel} />
     <div className="card table-card"><h2>Latest decisions</h2>
       {arr(sh.recent).length ? <table><tbody>{arr(sh.recent).slice(0, 40).map((e, i) => <tr key={i}>
-        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold", walked_out: "left dark", dark: "stayed dark", stayed_on: "stayed on", fan_off: "fan off" }[e.kind] || e.kind}</span></td>
+        <td className="num">{hm(e.t).slice(0, 5)}</td><td><span className={"chip " + (e.kind === "wrong" || e.kind === "early" ? "bad" : good.includes(e.kind) ? "ok" : "")}>{{ predict: "expects", right: "right", wrong: "wrong", on: "would turn on", off: "would turn off", early: "too early", ahead: "lit ahead", ahead_off: "unused", auto_on: "turned on", auto_off: "turned off", warn: "warning", came_back: "came back", hold: "on hold", walked_out: "left dark", dark_end: "turned dark", dark: "stayed dark", stayed_on: "stayed on", fan_off: "fan off" }[e.kind] || e.kind}</span></td>
         <td>{said(e)}{e.ctl_off ? <span className="muted"> (control off: not done)</span> : null}</td></tr>)}</tbody></table>
         : <p className="muted">{sh.active ? "Nothing decided since the driver started." : "Only kept while in Shadow mode."}</p>}</div>
   </>;
@@ -551,7 +552,7 @@ function LearnSettings({ d, setD, say, setSheet, load }) {
         <small className="muted">The lights dim to half first. Motion in that time brings them back, and the room waits longer next time. 0: straight off.</small></label>
       <label className="f"><span>Hold after a change by hand (min)</span>
         <input type="number" min="1" max="240" defaultValue={d.auto.hold_min ?? 30} onBlur={e => Number(e.target.value) !== d.auto.hold_min && put({ auto: { hold_min: Number(e.target.value) } })} />
-        <small className="muted">Changing a light puts its room on hold: nothing turned on or off there for this long, or until the room is empty. A light turned off by hand in an occupied room stays off until it's empty.</small></label>
+        <small className="muted">Changing a light puts its room on hold: nothing turned on or off there for this long, or until the room is empty. Every light turned off by hand in an occupied room: it counts as empty, and the next motion lights it again, or (bedrooms, and rooms set to on their Setup panel) it stays dark until it's empty.</small></label>
       <label className="f"><span>Stay off after turned off by hand (s)</span>
         <input type="number" min="0" max="120" defaultValue={d.auto.quiet_s ?? 10} onBlur={e => Number(e.target.value) !== d.auto.quiet_s && put({ auto: { quiet_s: Number(e.target.value) } })} />
         <small className="muted">Time to walk out after turning a room's lights off: motion there in this time doesn't turn them back on. If they leave the room dark, their next visit is a new one, with the lights on as usual. 0: off. Also the Manual Off Delay property.</small></label>

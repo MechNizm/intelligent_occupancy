@@ -11,7 +11,7 @@
   Pages reach the driver through the controller REST API (Composer tabs: IO_API, replies in IO_API_REPLY_1..8)
   or the Navigator bridge (C4.sendCommand IO_API { DATA }, replies through SendDataToUI IO_API_REPLY).
 ]]
-DRIVER_VERSION = "0.6.19"
+DRIVER_VERSION = "0.6.20"
 
 local IO = require("lib.c4io")
 local J = require("lib.json")
@@ -993,12 +993,28 @@ function S.heard(d, kind, value, prev)
   end
 end
 
+-- (0.6.20) rooms turned dark by hand while occupied, in rooms set to end the visit then (AU.touched): the visit
+-- ends now; motion in the Manual Off Delay (at least TR.EXIT_SETTLE) is them on the way out, and after that it's a
+-- new visit that lights the room again
+local function end_dark(rooms, t)
+  if not (L.tracker and rooms and #rooms > 0) then return end
+  local q = math.max(S.settings.auto.quiet_s or 10, TR.EXIT_SETTLE)
+  for _, room in ipairs(rooms) do
+    if L.tracker.occupied[room] then
+      TR.vacate(L.tracker, room, t, t + q)
+      log(3, "Auto: %s turned dark by hand: it counts as empty now, and the next motion there (after %d s) turns its lights on again", room_name(room), q)
+    end
+  end
+end
+
 function S.tag_lights(all)
   local rooms_of = L.tracker and function(l) return L.tracker.rooms_of[l] end or nil
   local programmed = L.tracker and function(l) return L.tracker.programmed[l] == true end or nil
   for _, ev in ipairs(RC.ready(L.rec, now(), all, rooms_of, programmed)) do
-    if L.auto and ev.w ~= "driver" then AU.touched(L.auto, autoing() and auto_env() or nil, ev.l, tonumber(ev.v) or 0, ev.w, ev.t) end   -- someone else set it: it's theirs now
+    local ends
+    if L.auto and ev.w ~= "driver" then ends = AU.touched(L.auto, autoing() and auto_env() or nil, ev.l, tonumber(ev.v) or 0, ev.w, ev.t) end   -- someone else set it: it's theirs now
     LG.add(L.log, ev); TR.event(L.tracker, ev)
+    end_dark(ends, ev.t)
     L.model_dirty = true
   end
   if #L.rec.pending > 0 and not L.tag_timer then L.tag_timer = IO.timer(2000, function() L.tag_timer = nil; S.tag_lights() end, false) end
@@ -1237,8 +1253,10 @@ function OnDeviceEvent(firingDeviceId, eventId)
   local who = (sent and t - sent <= RC.DRIVER_S and t >= sent) and "driver" or RC.scene_who(L.rec, t)
   local ev = { t = t, sc = key, a = l.on and 1 or 0, w = who }
   if L.auto and who ~= "driver" and not l.on and autoing() then AU.light_off(L.auto, auto_env(), key, t) end   -- (Manual Off Delay)
-  if L.auto and who ~= "driver" then AU.touched(L.auto, autoing() and auto_env() or nil, key, l.on and 100 or 0, who, t) end
+  local ends
+  if L.auto and who ~= "driver" then ends = AU.touched(L.auto, autoing() and auto_env() or nil, key, l.on and 100 or 0, who, t) end
   LG.add(L.log, ev); TR.event(L.tracker, ev)
+  end_dark(ends, t)
   L.model_dirty = true
 end
 

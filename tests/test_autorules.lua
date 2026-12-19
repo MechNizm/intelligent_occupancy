@@ -22,6 +22,7 @@ local function setup(rooms, o)
     level = function(l) return E.levels[l] or 0 end,
     occupied = function(r) return E.occ[r] == true end,
     rooms_of = function(l) return ({ [1] = { "bed" }, [2] = { "garden" }, [3] = { "study" } })[l] end,
+    room_lights = function(r) return ({ bed = { 1 }, garden = { 2 }, study = { 3, 4 } })[r] end,
     room = function(r) return AU.room_policy(rooms[r]) end,
     paused = function() return E.paused end,
     night_band = function() return E.night end,
@@ -29,7 +30,7 @@ local function setup(rooms, o)
     motion_age = function(r) return E.ages[r] end,
     skip_path = function(l) return E.switches[l] == true end,
     is_switch = function(l) return E.switches[l] == true end,
-    path_s = 45, hold_s = 1800, warn_s = o.warn_s or 0, off_empty = true,
+    path_s = 45, hold_s = 1800, warn_s = o.warn_s or 0, off_empty = true, quiet_s = 10,
     override = function(r) E.over = r end, count = function() end, note = function() end,
   }
   local ctx = { band = function() return "b" end, path_level = function() return 40 end, levels = E.levels,
@@ -114,6 +115,7 @@ T.eq(st.hold.study.why, "changed", "held after a change")
 AU.enter(st, env, m, ctx, "study", 200)
 T.eq(last(E, 3), nil, "on hold: nothing turned on")
 T.eq(AU.held(st, "study", 100 + 1801), false, "the hold ends after 30 minutes")
+rooms.study.dark_ends = false   -- (Turned dark by hand: stay dark until empty)
 AU.touched(st, env, 3, 0, "person", 3000)
 T.eq(st.hold.study.why, "dark", "off by hand in an occupied room: held dark")
 T.eq(AU.held(st, "study", 3000 + 99999), true, "until the room is vacant, however long")
@@ -121,6 +123,23 @@ AU.leave(st, env, ctx, "study", { lights = { 3 } }, 99999)
 T.eq(st.hold.study, nil, "vacant: the hold is over")
 AU.touched(st, env, 3, 50, "scene", 100000)
 T.eq(st.hold.study, nil, "a scene's change is no hold")
+
+-- turned dark by hand (0.6.20): rooms other than bedrooms end the visit; bedrooms stay dark until empty
+rooms.study.dark_ends = nil
+T.eq(AU.room_policy(rooms.study).dark_ends, true, "a study: lights back on at the next motion")
+T.eq(AU.room_policy(rooms.bed).dark_ends, false, "a bedroom: stays dark")
+T.eq(AU.room_policy({ type = "bedroom", dark_ends = true }).dark_ends, true, "unless set")
+st, env, ctx, E = setup(rooms)
+E.occ.study = true; E.levels[4] = 60
+local ends = AU.touched(st, env, 3, 0, "person", 100)
+T.eq(#ends, 0, "another light still on: not dark, no end"); T.eq(st.hold.study.why, "dark", "held dark as before")
+st, env, ctx, E = setup(rooms)
+E.occ.study = true
+ends = AU.touched(st, env, 3, 0, "person", 100)
+T.eq(ends[1], "study", "every light off: the visit ends"); T.eq(st.hold.study, nil, "no hold")
+E.occ.bed = true
+ends = AU.touched(st, env, 1, 0, "person", 100)
+T.eq(#ends, 0, "a bedroom doesn't end"); T.eq(st.hold.bed.why, "dark", "held dark until empty")
 
 -- pause: nothing on or off
 st, env, ctx, E = setup(rooms)

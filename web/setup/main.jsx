@@ -690,6 +690,9 @@ function AutoRoomFields({ r, set }) {
     <Field label="Night mode" hint="At night (the Night and Late bands) the lights aren't turned on automatically: only the dim path light ahead. Lights a person turned on are never turned off at a vacancy. Bedrooms are night mode rooms unless set.">
       <select value={byType(r.night)} onChange={e => set("night", pick(e.target.value))}>
         <option value="">{r.type === "bedroom" ? "On (a bedroom)" : "Off (not a bedroom)"}</option><option value="yes">On</option><option value="no">Off</option></select></Field>
+    <Field label="Turned dark by hand" hint="When someone turns every light in this room off while it's occupied. Lights back on: the room counts as empty straight away, so the next motion there (after the Manual Off Delay) turns its lights on again. Stay dark: it stays occupied and dark until it empties, for someone who turned the lights off to sleep or watch a film. Bedrooms stay dark unless set.">
+      <select value={byType(r.dark_ends)} onChange={e => set("dark_ends", pick(e.target.value))}>
+        <option value="">{r.type === "bedroom" ? "Stay dark until empty (a bedroom)" : "Lights back on at the next motion"}</option><option value="yes">Lights back on at the next motion</option><option value="no">Stay dark until empty</option></select></Field>
     <Field label="Only after dark" hint="Nothing is turned on here between sunrise and sunset (the Latitude and Longitude properties; without them, the evening to early-morning bands). Outside rooms are after dark only unless set.">
       <select value={byType(r.after_dark)} onChange={e => set("after_dark", pick(e.target.value))}>
         <option value="">{r.type === "outside" ? "Yes (outside)" : "No (indoors)"}</option><option value="yes">Yes</option><option value="no">No</option></select></Field>

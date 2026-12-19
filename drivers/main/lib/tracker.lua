@@ -30,6 +30,7 @@ T.AGREE_WINDOW = 20
 T.EXIT_MAX = 240 * 60  -- s: a room that stays occupied until they leave does so at most this long by default
 T.EXIT_SETTLE = 10     -- s: motion in it this soon after they walked out is them on the way out, not back in
 T.DECLINE_WINDOW = 120   -- s: a light this driver turned on, turned off by a person this soon: not wanted
+T.LEFT_DARK_S = 60     -- s: after a room is left dark, motion it only shares with the room next door doesn't count there
 T.BUSY_MAX = 600       -- s: a sensor still showing motion counts as someone just there, for at most this long
 
 --- fp: the floorplan (lib/floorplan.lua). levels: { [light id] = level } where the lights are now.
@@ -127,6 +128,10 @@ end
 --- before quiet_until is them on the way out: ignored. Safe to call from a sink callback.
 function T.vacate(tr, room, t, quiet_until)
   if tr.visit[room] then tr.visit[room].walked_out = true end
+  -- (0.6.20) left dark: for LEFT_DARK_S, a sensor that also covers this room (seeing them walk out next door)
+  -- doesn't bring it back; motion counted in it does
+  tr.left_dark = tr.left_dark or {}
+  tr.left_dark[room] = t
   leave(tr, room, t)
   tr.quiet = tr.quiet or {}
   tr.quiet[room] = quiet_until
@@ -179,6 +184,7 @@ end
 local function here(tr, room, t)
   local q = tr.quiet and tr.quiet[room]
   if q then if t < q then return end; tr.quiet[room] = nil end   -- (T.vacate: them on the way out)
+  if tr.left_dark then tr.left_dark[room] = nil end
   exits(tr, room, t)
   local v0 = tr.visit[room]
   if v0 and v0.exited and t - v0.exited > T.EXIT_SETTLE then v0.exited = nil end   -- someone is still in there
@@ -214,6 +220,8 @@ end
 -- and stay on. Only the room it chose is used for moves; a visit begun this way is marked shared (nobody may be in
 -- there) and isn't learned from unless someone switches a light there or motion is seen there by itself
 local function also_here(tr, room, t)
+  local ld = tr.left_dark and tr.left_dark[room]
+  if ld and t - ld < T.LEFT_DARK_S then return end
   local q = tr.quiet and tr.quiet[room]
   if q then if t < q then return end; tr.quiet[room] = nil end
   if not tr.occupied[room] then

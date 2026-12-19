@@ -109,7 +109,9 @@ function F.clean(raw)
           -- unless set): true / false, null = by the room's type (lib/auto.lua AU.room_policy)
           automation = ({ full = true, off_only = true, on_only = true, none = true })[r.automation] and r.automation or "full",
           vacancy_all = r.vacancy_all == true,
-          night = J.null, after_dark = J.null,   -- (set below: false must survive)
+          -- dark_ends (0.6.20): turned dark by hand, the visit ends (true) or it stays dark until empty (false); null =
+          -- by the room's type (bedrooms stay dark)
+          night = J.null, after_dark = J.null, dark_ends = J.null,   -- (set below: false must survive)
           -- Light ahead (Auto mode, lib/shadow.lua SH.threshold): 0 only once someone is in it, up to 100 lit ahead
           -- whenever they might be heading here; null = the home's Prediction Confidence
           ahead = (tonumber(r.ahead) and tonumber(r.ahead) >= 0 and tonumber(r.ahead) <= 100) and math.floor(tonumber(r.ahead) + 0.5) or J.null,
@@ -120,6 +122,7 @@ function F.clean(raw)
         local room = fp.rooms[#fp.rooms]
         if type(r.night) == "boolean" then room.night = r.night end
         if type(r.after_dark) == "boolean" then room.after_dark = r.after_dark end
+        if type(r.dark_ends) == "boolean" then room.dark_ends = r.dark_ends end
         -- where the room's name, AV icons and control badge are drawn, when moved by hand (metres; missing = the default place)
         local m = type(r.marks) == "table" and r.marks or {}
         local marks, any = {}, false

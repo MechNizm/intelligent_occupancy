@@ -111,7 +111,10 @@ T.ok(not find(sent(), 202), "nobody was in the kitchen: no vacancy, still theirs
 H.light(202, 0)
 H.next_day()
 
--- 5. turned off by hand in an occupied room: held dark until the room is vacant
+-- 5. turned off by hand in an occupied room set to stay dark: held dark until the room is vacant
+plan.rooms[1].dark_ends = false
+T.eq((mock.api("PUT", "/api/floorplan", { floorplan = plan, base_rev = S.fp.rev })), 200, "the hall stays dark when turned dark by hand")
+T.eq(S.fp.rooms[1].dark_ends, false, "kept")
 morning()
 H.motion(303); sent()
 H.wait(8); H.motion(301)
@@ -126,6 +129,25 @@ H.wait(1500); sent()
 local _, i5b = mock.api("GET", "/api/insights")
 T.ok(not hold_of(i5b, "hall"), "the hold ended when the hall emptied")
 H.next_day()
+
+-- 5b. (0.6.20) by default (not a bedroom): turned dark by hand, the hall counts as empty, and the next motion after
+-- the Manual Off Delay lights it again
+plan.rooms[1].dark_ends = nil
+T.eq((mock.api("PUT", "/api/floorplan", { floorplan = plan, base_rev = S.fp.rev })), 200, "back to the default")
+morning()
+H.motion(303); sent()
+H.wait(8); H.motion(301)
+T.ok(find(sent(), 201), "hall on")
+H.light(201, 0)
+H.wait(4)
+T.eq(S.L.tracker.occupied.hall, false, "turned dark by hand: the hall counts as empty")
+local _, i5c = mock.api("GET", "/api/insights")
+T.ok(not hold_of(i5c, "hall"), "and isn't on hold")
+H.motion(301)
+T.ok(not find(sent(), 201), "motion in the Manual Off Delay: them on the way out")
+H.wait(30); H.motion(301)
+T.ok(find(sent(), 201), "the next motion turns it on again")
+done_day()
 
 -- 6. only what it turned on goes off at a vacancy, unless the room's Vacancy applies to all lights
 morning()
@@ -209,7 +231,7 @@ T.ok(not find(sent(), 201), "not turned back on in the delay")
 T.eq(S.L.tracker.occupied.hall, false, "and not a new visit")
 mock.set_var(301, 1000, "1")
 local found = false
-for _, e in ipairs(S.L.shadow.recent) do if e.kind == "walked_out" and e.room == "hall" then found = true end end
+for _, e in ipairs(S.L.shadow.recent) do if (e.kind == "walked_out" or e.kind == "dark_end") and e.room == "hall" then found = true end end
 T.ok(found, "reported in the latest decisions")
 H.wait(40); H.motion(301)
 s = sent()

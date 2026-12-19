@@ -317,24 +317,34 @@ end
 
 --- someone (or a scene, or programming) changed a light. A person's change puts its rooms on hold.
 --- who: the recorder's tag (person, quiet, scene, programmed)
+--- Returns the rooms whose visit ends (0.6.20): turned dark by hand while occupied, in a room set to end it there
+--- (TR.vacate: the next motion after the Manual Off Delay is a new visit, and turns its lights on again)
 function A.touched(st, env, light, level, who, t)
+  local ends = {}
   st.lit[light] = nil
   if (level or 0) == 0 then st.mine[light] = nil end
-  if who ~= "person" or not env then return end
+  if who ~= "person" or not env then return ends end
   for _, room in ipairs(env.rooms_of(light) or {}) do
     -- (turned dark and walked out before this change was tagged: that visit is over, no hold)
     local gone = (level or 0) == 0 and st.walked and st.walked[room] and st.walked[room] >= t
     if policy(env, room).automation ~= "none" and not gone then
       local occ = env.occupied(room)
       local h = st.hold[room]
+      local dark = (level or 0) == 0
+      if dark then for _, l in ipairs(env.room_lights and env.room_lights(room) or {}) do if (env.level(l) or 0) > 0 then dark = false end end end
+      -- (a Manual Off Delay of 0 turns this off, as it does the walk-out: no time to leave before motion counts)
+      if dark and occ and policy(env, room).dark_ends and (env.quiet_s or 0) > 0 then
+        -- turned dark by hand: that visit is over (no hold); the driver ends it, and the next one lights it again
+        st.hold[room], st.warn[room], st.ahead[room] = nil, nil, nil
+        ends[#ends + 1] = room
+        env.note({ t = t, kind = "dark_end", room = room })
       -- off by hand in an occupied room: held (dark) until vacant; otherwise for the Hold Time, or until vacant
-      if (level or 0) == 0 and occ then st.hold[room] = { t = t, why = "dark" }
+      elseif (level or 0) == 0 and occ then st.hold[room] = { t = t, why = "dark" }
       elseif not (h and h.until_t == nil) then st.hold[room] = { t = t, until_t = t + (env.hold_s or 1800), why = "changed" } end
-      st.warn[room] = nil
-      st.ahead[room] = nil
-      if not h then env.count("holds", t); env.note({ t = t, kind = "hold", room = room, why = st.hold[room].why }); env.override(room) end
+      if st.hold[room] then st.warn[room] = nil; st.ahead[room] = nil end
+      if not h and st.hold[room] then env.count("holds", t); env.note({ t = t, kind = "hold", room = room, why = st.hold[room].why }); env.override(room) end
     end
-  end
+  end  return ends
 end
 
 --- a room's settings with the defaults: night mode for bedrooms, after dark for outside rooms
@@ -345,7 +355,11 @@ function A.room_policy(r)
   if type(night) ~= "boolean" then night = r.type == "bedroom" end
   local dark = r.after_dark
   if type(dark) ~= "boolean" then dark = r.type == "outside" end
-  return { automation = auto, vacancy_all = r.vacancy_all == true, night = night, after_dark = dark }
+  -- (0.6.20) turned dark by hand: the visit ends (true), or it stays dark until the room is empty (false); bedrooms
+  -- stay dark unless set, so someone who turned the lights off to sleep doesn't get them back when they move
+  local ends = r.dark_ends
+  if type(ends) ~= "boolean" then ends = r.type ~= "bedroom" end
+  return { automation = auto, vacancy_all = r.vacancy_all == true, night = night, after_dark = dark, dark_ends = ends }
 end
 
 return A
